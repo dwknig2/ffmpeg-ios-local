@@ -17,9 +17,17 @@ python3 serve.py
 
 Open http://localhost:8000 on the same device. For a-Shell, keep the server available while Safari loads the engine; iOS can suspend background apps. Loading as file:// or in Quick Look cannot supply the isolation headers required by this threaded core. Plain LAN HTTP from another device is not a secure context; use trusted HTTPS. The server binds to loopback by default; Codespaces uses `--bind 0.0.0.0` inside the container.
 
+## Studio dashboard
+
+Responsive editing dashboard with source preview and playhead, drag/drop, trim markers, aspect/pixel crops and crop position sliders, rotation/flip, scaling methods, FPS, denoise algorithms/strength, temporal window, sharpening, deinterlacing, color controls/looks, audio gain/channels/sample rate/fades/normalization, x264/x265/VP8, bitrate or quality control, metadata stripping, custom arguments, command copying, named downloads, settings saved in browser storage, quick presets, cancellation, and source/result playback. Source preview is unfiltered; use the **10-second test** to inspect a real render. The entire input is still loaded for tests, so a short trim does not eliminate source memory costs.
+
+Select **Run with → a-Shell hardware H.264 / HEVC** to generate a native VideoToolbox MP4 command. Source folder access can use a path or an a-Shell bookmark (`jump`). Direct a-Shell and Shortcuts launch links, plus copy-command, are included. Native encoding uses bitrate, not CRF. The generated command is executed in a-Shell; no native output/progress automatically appears in Safari. Existing bookmark permissions are reused.
+
+See [a-Shell handoff](docs/ASHELL-HANDOFF.md) and [capability roadmap](docs/CAPABILITIES.md).
+
 ## Encoding and cleanup
 
-MP4 uses software x264. WebM uses VP8/Vorbis; MP3 and WAV extract audio. Visual controls include CRF, width, frame rate, thread count, encoding preset, audio settings, rotation, stream copy, brightness, contrast, gamma, saturation, and mild/medium hqdn3d. Stream copy bypasses filters and encoding settings, requires compatible codecs/container, and trims can land on keyframes. Reset settings restores neutral color and default encoding options. Custom mode replaces visual output settings: enter options only, without `ffmpeg`, `-i`, or filenames. Start and duration remain active. One input and one output are managed. Filters unavailable in the core or incompatible codec/container combinations fail with details in the log. Custom arguments are passed directly to FFmpeg, never a shell.
+MP4 uses software x264. WebM uses VP8/Vorbis; MP3 and WAV extract audio. Visual controls build the filter and encoding chain shown in the command preview. Cleanup choices include HQDN3D, NLMeans, adaptive temporal averaging, and combined NLMeans/temporal. Stream copy bypasses filters and encoding settings, requires compatible codecs/container, and trims can land on keyframes. Reset settings restores neutral color and default encoding options. Custom mode replaces visual output settings: enter options only, without `ffmpeg`, `-i`, or filenames. Start and duration remain active. One input and one output are managed. Filters unavailable in the core or incompatible codec/container combinations fail with details in the log. Custom arguments are passed directly to FFmpeg, never a shell.
 
 Example output arguments:
 
@@ -40,6 +48,7 @@ Upstream: https://github.com/ffmpegwasm/ffmpeg.wasm and https://github.com/ffmpe
 ```sh
 node --check web/app.js
 python3 -m py_compile serve.py scripts/fetch_assets.py
+python3 tests/check_commands.py
 ```
 
-Browser execution and iPhone device checks are still needed for this reconstructed version. Server assets/headers and JavaScript/Python syntax were checked when creating the repo.
+Browser execution and iPhone cross-app checks are still needed. Command generation, DOM references, quoting, URL encoding, bookmark handling, and native hardware targets are checked. System FFmpeg accepts the generated combined crop/noise/color/audio filter chains; that is not a bundled WASM codec execution test. The command checks require Node and a system ffmpeg executable. Server isolation headers and WASM MIME type were checked.

@@ -6,3 +6,7 @@ __pycache__/
 *.mp4
 *.mov
 *.mkv
+ios/*.xcodeproj/
+build/
+*.ipa
+*.xcresult/

@@ -1,3 +1,7 @@
+# Native iOS app
+
+The Swift app and unsigned IPA workflow are now in [`ios/`](ios/README.md). Use **Actions → Build iOS IPA** for your personal signing/sideloading workflow. The web studio below remains available.
+
 # Local Cut — FFmpeg on iPhone
 
 Browser-local FFmpeg conversion with visual controls, denoising, editable output arguments, command preview, logs, cancellation, downloads, and iOS sharing. Media is processed in browser memory; the Python server only serves app files. No media uploads or cloud transcoding.

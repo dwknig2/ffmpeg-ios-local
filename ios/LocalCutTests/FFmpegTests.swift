@@ -15,12 +15,12 @@ final class FFmpegTests: XCTestCase {
         for (codec, denoise) in [("H.264", "Combined"), ("HEVC", "HQDN3D")] {
             var options = FFmpegOptions()
             options.codec = codec; options.denoise = denoise; options.preset = "ultrafast"
-            options.strength = 0.5 // Exercises the NLMeans minimum without constraining HQDN3D.
+            options.strength = 2
             options.threads = 1; options.contrast = 1.05; options.sharpen = 0.2
             options.volume = -2; options.normalize = true
             let output = folder.appendingPathComponent(codec + ".mp4")
             let args = try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .landscape, position: 0.5)
-            try await service.execute(args)
+            try await service.execute(args, log: { print($0) })
             XCTAssertGreaterThan(try Data(contentsOf: output).count, 500)
             let asset = AVURLAsset(url: output)
             let tracks = try await asset.loadTracks(withMediaType: .video)
@@ -37,6 +37,9 @@ final class FFmpegTests: XCTestCase {
         let input = URL(fileURLWithPath: "/source with spaces.mov"), output = URL(fileURLWithPath: "/output.mp4")
         var args = try options.arguments(input: input, output: output, start: 5, duration: 10, crop: .original, position: 0.5)
         XCTAssertTrue(args.contains("hevc_videotoolbox")); XCTAssertTrue(args.contains("6000k"))
+        options.denoise = "NLMeans"; options.strength = 0.5
+        let lowStrength = try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .original, position: 0.5)
+        XCTAssertTrue(lowStrength.contains { $0.contains("nlmeans=s=1.0") })
         XCTAssertFalse(args.contains("-crf")); XCTAssertFalse(args.contains("-preset"))
         XCTAssertTrue(args.contains(input.path)); XCTAssertTrue(args.contains("hvc1"))
         options.useCustom = true; options.custom = "-vf \"scale=640:-2\" -c:v libx264 -an"

@@ -64,8 +64,9 @@ struct FFmpegControls: View {
                         Picker("Bitrate", selection: $model.ffmpeg.audioBitrate) {
                             ForEach([64,96,128,160,192,256,320], id: \.self) { Text("\($0) kb/s").tag($0) }
                         }
-                        valueSlider("Gain dB", value: $model.ffmpeg.volume, range: -24...12, step: 1)
+                        valueSlider("Gain dB", value: $model.ffmpeg.volume, range: -24...12, step: 1).disabled(model.ffmpeg.normalize)
                         Toggle("Normalize loudness (-16 LUFS)", isOn: $model.ffmpeg.normalize)
+                        Text("Normalization replaces manual gain; disable it to set gain yourself.").font(.caption)
                         Picker("Channels", selection: $model.ffmpeg.channels) {
                             Text("Keep original").tag(0); Text("Mono").tag(1); Text("Stereo").tag(2)
                         }

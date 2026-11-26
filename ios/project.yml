@@ -8,8 +8,8 @@ settings:
     SWIFT_VERSION: '5.0'
     TARGETED_DEVICE_FAMILY: '1,2'
     CODE_SIGNING_ALLOWED: NO
-    MARKETING_VERSION: '0.1.1'
-    CURRENT_PROJECT_VERSION: '2'
+    MARKETING_VERSION: '0.2.0'
+    CURRENT_PROJECT_VERSION: '3'
 targets:
   LocalCut:
     type: application
@@ -20,6 +20,32 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.dwknig2.LocalCut
         INFOPLIST_FILE: LocalCut/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+        SWIFT_OBJC_BRIDGING_HEADER: LocalCut/FFmpegBridge.h
+    dependencies:
+      - framework: Vendor/Frameworks/ffmpegkit.xcframework
+        embed: true
+        codeSign: false
+      - framework: Vendor/Frameworks/libavcodec.xcframework
+        embed: true
+        codeSign: false
+      - framework: Vendor/Frameworks/libavdevice.xcframework
+        embed: true
+        codeSign: false
+      - framework: Vendor/Frameworks/libavfilter.xcframework
+        embed: true
+        codeSign: false
+      - framework: Vendor/Frameworks/libavformat.xcframework
+        embed: true
+        codeSign: false
+      - framework: Vendor/Frameworks/libavutil.xcframework
+        embed: true
+        codeSign: false
+      - framework: Vendor/Frameworks/libswresample.xcframework
+        embed: true
+        codeSign: false
+      - framework: Vendor/Frameworks/libswscale.xcframework
+        embed: true
+        codeSign: false
   LocalCutTests:
     type: bundle.unit-test
     platform: iOS

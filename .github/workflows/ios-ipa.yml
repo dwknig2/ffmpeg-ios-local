@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install project generator
         run: brew install xcodegen
+      - name: Fetch pinned full-GPL FFmpeg frameworks
+        run: python3 ios/fetch_ffmpeg.py
       - name: Generate Xcode project
         working-directory: ios
         run: xcodegen generate
@@ -27,7 +29,7 @@ jobs:
         run: >-
           xcodebuild test -project ios/LocalCut.xcodeproj -scheme LocalCut
           -destination "platform=iOS Simulator,id=$SIMULATOR_ID"
-          -resultBundlePath build/TestResults.xcresult CODE_SIGNING_ALLOWED=NO
+          -parallel-testing-enabled NO -resultBundlePath build/TestResults.xcresult CODE_SIGNING_ALLOWED=NO
       - name: Build unsigned device app
         run: >-
           xcodebuild build -project ios/LocalCut.xcodeproj -scheme LocalCut
@@ -46,6 +48,8 @@ jobs:
           with zipfile.ZipFile('build/LocalCut-unsigned.ipa') as ipa:
               info = plistlib.loads(ipa.read('Payload/LocalCut.app/Info.plist'))
               assert len(ipa.read('Payload/LocalCut.app/' + info['CFBundleExecutable'])) > 0
+              for name in ['ffmpegkit','libavcodec','libavfilter','libavformat','libavutil','libswscale','libswresample','libavdevice']:
+                  assert any('/Frameworks/' + name + '.framework/' in path for path in ipa.namelist()), name + ' is missing from IPA'
               scenes = info['UIApplicationSceneManifest']['UISceneConfigurations']
               assert scenes['UIWindowSceneSessionRoleApplication'][0]['UISceneDelegateClassName'].endswith('.StudioSceneDelegate')
               print('Verified executable and primary scene in IPA', info['CFBundleShortVersionString'])

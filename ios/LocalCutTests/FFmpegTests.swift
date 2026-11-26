@@ -1,0 +1,48 @@
+import AVFoundation
+import XCTest
+@testable import LocalCut
+
+@MainActor
+final class FFmpegTests: XCTestCase {
+    func testBundledCodecsAndEditingPipelineActuallyEncode() async throws {
+        XCTAssertFalse(FFmpegService.version.isEmpty)
+        let service = FFmpegService()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let input = folder.appendingPathComponent("source with spaces.mp4")
+        try await service.execute(["-y", "-f", "lavfi", "-i", "testsrc2=size=64x96:rate=10", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1", "-pix_fmt", "yuv420p", "-c:a", "aac", input.path])
+        for (codec, denoise) in [("H.264", "Combined"), ("HEVC", "HQDN3D")] {
+            var options = FFmpegOptions()
+            options.codec = codec; options.denoise = denoise; options.preset = "ultrafast"
+            options.threads = 1; options.contrast = 1.05; options.sharpen = 0.2
+            options.volume = -2; options.normalize = true
+            let output = folder.appendingPathComponent(codec + ".mp4")
+            let args = try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .landscape, position: 0.5)
+            try await service.execute(args)
+            XCTAssertGreaterThan(try Data(contentsOf: output).count, 500)
+            let asset = AVURLAsset(url: output)
+            let tracks = try await asset.loadTracks(withMediaType: .video)
+            let size = try await tracks[0].load(.naturalSize)
+            XCTAssertEqual(size.width, 64)
+            XCTAssertEqual(size.height, 36)
+            let audio = try await asset.loadTracks(withMediaType: .audio)
+            XCTAssertFalse(audio.isEmpty)
+        }
+    }
+    func testArgumentsAndCustomQuoting() throws {
+        var options = FFmpegOptions()
+        options.encoder = "VideoToolbox"; options.codec = "HEVC"; options.bitrate = 6000
+        let input = URL(fileURLWithPath: "/source with spaces.mov"), output = URL(fileURLWithPath: "/output.mp4")
+        var args = try options.arguments(input: input, output: output, start: 5, duration: 10, crop: .original, position: 0.5)
+        XCTAssertTrue(args.contains("hevc_videotoolbox")); XCTAssertTrue(args.contains("6000k"))
+        XCTAssertFalse(args.contains("-crf")); XCTAssertFalse(args.contains("-preset"))
+        XCTAssertTrue(args.contains(input.path)); XCTAssertTrue(args.contains("hvc1"))
+        options.useCustom = true; options.custom = "-vf \"scale=640:-2\" -c:v libx264 -an"
+        args = try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .square, position: 0.5)
+        XCTAssertTrue(args.contains("scale=640:-2")); XCTAssertFalse(args.contains("hevc_videotoolbox"))
+        XCTAssertThrowsError(try FFmpegOptions.tokenize("-vf \"unfinished"))
+        options.custom = "-i another.mov"
+        XCTAssertThrowsError(try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .original, position: 0.5))
+    }
+}

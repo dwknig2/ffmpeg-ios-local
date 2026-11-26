@@ -23,6 +23,16 @@ The source preview is unfiltered. Export a test to inspect the actual crop. Expo
 
 This foundation uses AVAssetExportSession's system-managed HEVC/highest-quality presets. It is not a custom VideoToolbox encoder with forced hardware selection or adjustable bitrate. Unsupported source formats or export presets return errors. HDR/color fidelity, long recordings, crop orientation and audio synchronization need real-device validation before important recordings. Files unsupported by AVFoundation need a future FFmpeg playback/decoding integration.
 
-Next slices: Core Image color/cleanup with preview parity; explicit VideoToolbox bitrate/hardware policies; software FFmpeg backend; richer library/network sources; multiple clips/timeline; result playback on the external canvas. There are no placeholder feature buttons for those unimplemented modules.
+Next slices: live processed-preview parity; broader playback/import compatibility; richer library/network sources; multiple clips/timeline; result playback on the external canvas. There are no placeholder feature buttons for those unimplemented modules.
 
-On macOS: `brew install xcodegen`, then `cd ios && xcodegen generate`; open LocalCut.xcodeproj. Tests live in LocalCutTests. Linux cannot compile Apple frameworks, so the macOS Actions result is the build authority.
+On macOS: `brew install xcodegen`, run `python3 ios/fetch_ffmpeg.py`, then `cd ios && xcodegen generate`; open LocalCut.xcodeproj. Tests live in LocalCutTests. Linux cannot compile Apple frameworks, so the macOS Actions result is the build authority.
+
+## Native FFmpeg editing/export (0.2)
+
+FFmpeg is now physically embedded as eight full-GPL XCFrameworks. `python3 ios/fetch_ffmpeg.py` retrieves a fixed Git commit before project generation. The app displays the native version and can list filters/encoders. Sources, pinned binary provenance, and library license notices are bundled under Notices. The retired FFmpegKit 6.0 build is a third-party binary mirror; this is not a fresh source rebuild.
+
+The editing block includes HQDN3D/NLMeans/temporal/combined denoising, strength/window controls, sharpening, brightness/contrast/gamma/saturation, crop/rotation/flip/resize/frame rate, software x264/x265 or VideoToolbox encoding, CRF/bitrate/preset/thread settings, audio copy/remove/AAC bitrate/gain/loudness/channels, metadata stripping, custom output arguments, exact command display, bounded logs, statistics-based progress and session cancellation. Source preview remains original; render a test to compare the processed result. The existing Apple preset export is retained as a separate engine and does not apply FFmpeg-only settings.
+
+Inputs still use AVFoundation for library metadata and source preview in this version. Bundling FFmpeg does not yet add a universal player, unsupported-file import fallback, multiple-clip timeline, or subtitle editor. FFmpeg exports run in-process on native files, without a-Shell, localhost or WASM. Hardware export availability depends on the device; the simulator tests software encoding, not VideoToolbox. Rotation metadata is auto-applied by FFmpeg before the explicit crop/rotation filters. Output is MP4; custom arguments must target that one output and cannot introduce more inputs/outputs. No shell is invoked.
+
+For sideloading, your signing tool must also re-sign the embedded FFmpeg frameworks. They substantially increase the IPA size. iOS unit tests execute real x264 and x265 encodes with denoising and verify video dimensions and audio; launch UI tests verify FFmpeg is loaded. Keep original media and validate on your iPhone before processing valuable recordings. Native memory/thermal limits and iOS foreground execution rules still apply.

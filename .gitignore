@@ -10,3 +10,4 @@ ios/*.xcodeproj/
 build/
 *.ipa
 *.xcresult/
+ios/Vendor/

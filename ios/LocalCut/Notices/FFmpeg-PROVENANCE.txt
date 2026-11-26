@@ -1,0 +1,11 @@
+Native full-GPL FFmpegKit 6.0 binaries (FFmpeg 6.0 generation).
+Binary mirror: https://github.com/NooruddinLakhani/ffmpeg-kit-ios-full-gpl
+Pinned commit: 8006263515e85a382052fd6388ed57b6a019811c
+Directory: ffmpeg-kit-ios-full-gpl/6.0-80adc
+Original source/build scripts: https://github.com/arthenica/ffmpeg-kit/tree/v6.0
+FFmpeg source: https://ffmpeg.org/releases/ffmpeg-6.0.tar.xz
+FFmpegKit is retired; this is a pinned third-party binary mirror, not a fresh source rebuild.
+The app includes GPL FFmpeg components, libx264/libx265 and additional libraries.
+Upstream license notices are included here and within the embedded frameworks.
+Simulator tests verify real x264/x265 encoding and denoise processing; they are not an independent binary/source reproducibility audit.
+Intended for this user's personally signed installation. Before redistribution, review the applicable GPL/LGPL source, relinking and notice obligations for the whole combined app and all libraries; these source links alone are not a corresponding-source distribution.

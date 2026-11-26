@@ -11,7 +11,7 @@ struct StudioView: View {
             Form {
                 Section {
                     Button { showImporter = true } label: { Label("Import from Files", systemImage: "plus.rectangle.on.folder") }
-                        .disabled(model.exporting || model.importing)
+                        .disabled(model.exporting || model.importing || model.inspecting)
                     Text("Imports are copied into Local Cut so access survives relaunch.")
                         .font(.caption).foregroundStyle(.secondary)
                     ForEach(model.library) { item in
@@ -21,9 +21,19 @@ struct StudioView: View {
                             HStack { Text(item.title).lineLimit(2); Spacer()
                                 if item.id == model.selectedID { Image(systemName: "checkmark.circle.fill") }
                             }
-                        }.disabled(model.exporting || model.importing)
+                        }.disabled(model.exporting || model.importing || model.inspecting)
                     }
                 } header: { Text("Library") }
+                Section("Processing engine") {
+                    Picker("Export engine", selection: $model.exportEngine) {
+                        Text("Native FFmpeg · editing & codecs").tag("FFmpeg")
+                        Text("Apple · basic crop/export").tag("Apple")
+                    }.disabled(model.exporting || model.inspecting)
+                    Text("FFmpeg " + FFmpegService.version + " · full-GPL native libraries bundled")
+                        .font(.caption).accessibilityIdentifier("ffmpegVersion")
+                    Button("Inspect native filters & encoders") { Task { await model.inspectFFmpeg() } }
+                        .disabled(model.exporting || model.inspecting || model.importing)
+                }
                 if model.loaded {
                     Section("Source preview") {
                         if model.externalDisplays == 0 {
@@ -46,7 +56,7 @@ struct StudioView: View {
                             Button("Mark start") { model.markStart() }; Spacer()
                             Button("Mark end") { model.markEnd() }
                         }
-                    }.disabled(model.exporting)
+                    }.disabled(model.exporting || model.inspecting)
                     Section("Crop & output") {
                         Picker("Framing", selection: $model.crop) { ForEach(CropMode.allCases) { Text($0.rawValue).tag($0) } }
                         if model.crop != .original {
@@ -58,9 +68,10 @@ struct StudioView: View {
                             Text("HEVC · space efficient").tag("HEVC")
                             Text("H.264 · compatible").tag("H.264")
                         }
-                        Text("Native Apple export at the cropped resolution. No intentional upscaling. Encoder selection is system-managed; this version does not expose bitrate or software encoding.")
+                        Text(model.exportEngine == "Apple" ? "Apple preset export at the cropped resolution. Encoder selection is system-managed." : "Crop and trim apply to FFmpeg output. Source preview is unfiltered; render a test for comparison.")
                             .font(.caption).foregroundStyle(.secondary)
-                    }.disabled(model.exporting)
+                    }.disabled(model.exporting || model.inspecting)
+                    if model.exportEngine == "FFmpeg" { FFmpegControls(model: model) }
                     Section("Export") {
                         if model.exporting {
                             ProgressView(value: Double(model.progress))
@@ -74,6 +85,12 @@ struct StudioView: View {
                 Section("Activity") {
                     if model.importing { ProgressView("Importing…") }
                     Text(model.status).font(.callout).textSelection(.enabled)
+                }
+                if !model.engineLog.isEmpty {
+                    Section("FFmpeg log") {
+                        ScrollView { Text(model.engineLog).font(.system(.caption2, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 240)
+                        Button("Copy engine log") { UIPasteboard.general.string = model.engineLog }
+                    }
                 }
                 if let result = model.result {
                     Section("Result") {

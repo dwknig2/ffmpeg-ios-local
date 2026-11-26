@@ -29,6 +29,12 @@ final class StudioModel: ObservableObject {
     @Published var crop: CropMode = .original
     @Published var cropPosition: Double = 0.5
     @Published var codec = "HEVC"
+    @Published var exportEngine = "FFmpeg"
+    @Published var ffmpeg = FFmpegOptions()
+    @Published var engineLog = ""
+    @Published var inspecting = false
+    private let nativeFFmpeg = FFmpegService()
+    private var cancelRequested = false
     @Published var sourceInfo = "Import a recording to begin."
     @Published var status = "Ready"
     @Published var exporting = false
@@ -54,7 +60,7 @@ final class StudioModel: ObservableObject {
     }
 
     func importFile(_ url: URL) async {
-        guard !exporting && !importing else { return }
+        guard !exporting && !importing && !inspecting else { return }
         importing = true
         defer { importing = false }
         status = "Copying recording into the library…"
@@ -82,7 +88,7 @@ final class StudioModel: ObservableObject {
     }
 
     func select(_ item: MediaItem) async {
-        guard !exporting else { return }
+        guard !exporting && !inspecting else { return }
         let token = UUID(); selectionToken = token
         selectedID = item.id; loaded = false; result = nil
         player.pause(); player.replaceCurrentItem(with: nil)
@@ -112,7 +118,8 @@ final class StudioModel: ObservableObject {
     func markEnd() { end = min(duration, max(start + 0.1, player.currentTime().seconds.isFinite ? player.currentTime().seconds : duration)) }
 
     func export(test: Bool) async {
-        guard let asset, loaded, !exporting && !importing else { return }
+        if exportEngine == "FFmpeg" { await exportFFmpeg(test: test); return }
+        guard let asset, loaded, !exporting && !importing && !inspecting else { return }
         guard FrameGeometry.validRange(start: start, end: end, duration: duration) else { status = "Choose a valid start and end."; return }
         exporting = true; progress = 0; result = nil; player.pause()
         UIApplication.shared.isIdleTimerDisabled = true
@@ -170,5 +177,53 @@ final class StudioModel: ObservableObject {
             status = "Export failed: \(error.localizedDescription)"
         }
     }
-    func cancelExport() { exporter?.cancelExport() }
+    func cancelExport() { cancelRequested = true; exporter?.cancelExport(); nativeFFmpeg.cancel() }
+
+    var commandPreview: String {
+        guard let asset else { return "Import a recording to build a command." }
+        do {
+            var options = ffmpeg; options.codec = codec
+            return FFmpegOptions.display(try options.arguments(input: asset.url, output: URL(fileURLWithPath: "/output.mp4"), start: start, duration: end - start, crop: crop, position: cropPosition))
+        } catch { return error.localizedDescription }
+    }
+    func inspectFFmpeg() async {
+        guard !exporting && !importing && !inspecting else { return }
+        inspecting = true; engineLog = "Native FFmpeg " + FFmpegService.version + "\n"
+        defer { inspecting = false }
+        do {
+            try await nativeFFmpeg.execute(["-hide_banner", "-filters"], log: { [weak self] in self?.appendLog($0) })
+            try await nativeFFmpeg.execute(["-hide_banner", "-encoders"], log: { [weak self] in self?.appendLog($0) })
+            status = "Native filters and encoders listed below."
+        } catch { status = "Inspection: \(error.localizedDescription)" }
+    }
+    private func appendLog(_ text: String) { engineLog = String((engineLog + text + "\n").suffix(60000)) }
+    private func exportFFmpeg(test: Bool) async {
+        guard let asset, loaded, !exporting && !importing && !inspecting else { return }
+        guard FrameGeometry.validRange(start: start, end: end, duration: duration) else { status = "Choose a valid start and end."; return }
+        exporting = true; cancelRequested = false; progress = 0; result = nil; player.pause(); engineLog = ""
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { exporting = false; UIApplication.shared.isIdleTimerDisabled = false }
+        var destination: URL?
+        do {
+            let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Exports", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let url = folder.appendingPathComponent("LocalCut-FFmpeg-\(test ? "test" : "export")-\(UUID().uuidString.prefix(8)).mp4")
+            destination = url
+            let seconds = test ? min(10, end - start) : end - start
+            var options = ffmpeg; options.codec = codec
+            let args = try options.arguments(input: asset.url, output: url, start: start, duration: seconds, crop: crop, position: cropPosition)
+            appendLog(FFmpegOptions.display(args))
+            status = "FFmpeg \(options.encoder) \(codec)… Keep Local Cut open."
+            try await nativeFFmpeg.execute(args, log: { [weak self] in self?.appendLog($0) }, progress: { [weak self] elapsed in
+                self?.progress = Float(min(0.99, max(0, elapsed / seconds)))
+            })
+            guard FileManager.default.fileExists(atPath: url.path), (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) > 0 else {
+                throw StudioError.message("FFmpeg produced no output.")
+            }
+            result = url; progress = 1; status = "FFmpeg \(test ? "test" : "export") ready. Saved in Files → Local Cut → Exports."
+        } catch {
+            if let destination { try? FileManager.default.removeItem(at: destination) }
+            status = error is CancellationError ? "Export cancelled." : "FFmpeg failed: \(error.localizedDescription)"
+        }
+    }
 }

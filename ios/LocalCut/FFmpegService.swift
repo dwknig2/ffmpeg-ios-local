@@ -74,7 +74,7 @@ struct FFmpegOptions {
         if flip == "Horizontal" || flip == "Both" { filters.append("hflip") }
         if flip == "Vertical" || flip == "Both" { filters.append("vflip") }
         if denoise == "HQDN3D" { filters.append("hqdn3d=\(strength):\(strength * 0.75):\(strength * 1.5):\(strength * 1.125)") }
-        if denoise == "NLMeans" || denoise == "Combined" { filters.append("nlmeans=s=\(strength):p=7:r=15") }
+        if denoise == "NLMeans" || denoise == "Combined" { filters.append("nlmeans=s=\(max(1, strength)):p=7:r=15") }
         if denoise == "Temporal" || denoise == "Combined" { filters.append("atadenoise=s=\(temporalWindow)") }
         if brightness != 0 || contrast != 1 || gamma != 1 || saturation != 1 {
             filters.append("eq=brightness=\(brightness):contrast=\(contrast):gamma=\(gamma):saturation=\(saturation)")
@@ -98,8 +98,8 @@ struct FFmpegOptions {
         else {
             args += ["-c:a", "aac", "-b:a", "\(audioBitrate)k"]
             var af: [String] = []
-            if volume != 0 { af.append("volume=\(volume)dB") }
             if normalize { af.append("loudnorm=I=-16:TP=-1.5:LRA=11") }
+            if volume != 0 { af.append("volume=\(volume)dB") }
             if !af.isEmpty { args += ["-af", af.joined(separator: ",")] }
             if channels > 0 { args += ["-ac", String(channels)] }
         }

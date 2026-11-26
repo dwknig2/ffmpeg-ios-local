@@ -18,7 +18,7 @@ struct FFmpegControls: View {
                         Text("5 frames").tag(5); Text("9 frames").tag(9); Text("17 frames").tag(17)
                     }
                     valueSlider("Sharpen", value: $model.ffmpeg.sharpen, range: 0...1.5, step: 0.1)
-                    Text("Combined uses NLMeans then temporal averaging. Check moving faces for trails. Higher strength can erase texture.").font(.caption)
+                    Text("Combined uses NLMeans then temporal averaging. Check moving faces for trails. Higher strength can erase texture. NLMeans uses a minimum strength of 1.").font(.caption)
                 }
                 DisclosureGroup("Color & exposure") {
                     valueSlider("Brightness", value: $model.ffmpeg.brightness, range: -0.2...0.2, step: 0.01)

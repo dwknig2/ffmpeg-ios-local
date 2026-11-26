@@ -15,6 +15,7 @@ final class FFmpegTests: XCTestCase {
         for (codec, denoise) in [("H.264", "Combined"), ("HEVC", "HQDN3D")] {
             var options = FFmpegOptions()
             options.codec = codec; options.denoise = denoise; options.preset = "ultrafast"
+            options.strength = 0.5 // Exercises the NLMeans minimum without constraining HQDN3D.
             options.threads = 1; options.contrast = 1.05; options.sharpen = 0.2
             options.volume = -2; options.normalize = true
             let output = folder.appendingPathComponent(codec + ".mp4")

@@ -99,7 +99,7 @@ struct FFmpegOptions {
             args += ["-c:a", "aac", "-b:a", "\(audioBitrate)k"]
             var af: [String] = []
             if normalize { af.append("loudnorm=I=-16:TP=-1.5:LRA=11") }
-            if volume != 0 { af.append("volume=\(volume)dB") }
+            if volume != 0 { af.append(normalize ? "volume=\(volume)dB:precision=double" : "volume=\(volume)dB") }
             if !af.isEmpty { args += ["-af", af.joined(separator: ",")] }
             if channels > 0 { args += ["-ac", String(channels)] }
         }

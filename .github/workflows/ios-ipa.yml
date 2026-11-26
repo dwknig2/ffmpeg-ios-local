@@ -7,7 +7,7 @@ on:
   pull_request:
     paths: ['ios/**', '.github/workflows/ios-ipa.yml']
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: macos-15
@@ -23,7 +23,7 @@ jobs:
         run: |
           SIMULATOR_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for devices in d["devices"].values() for x in devices if "iPhone" in x["name"]))')
           echo "SIMULATOR_ID=$SIMULATOR_ID" >> "$GITHUB_ENV"
-      - name: Run geometry and trim tests
+      - name: Run geometry, trim and UI launch tests
         run: >-
           xcodebuild test -project ios/LocalCut.xcodeproj -scheme LocalCut
           -destination "platform=iOS Simulator,id=$SIMULATOR_ID"
@@ -39,6 +39,24 @@ jobs:
           cp -R build/device/Build/Products/Release-iphoneos/LocalCut.app build/package/Payload/
           cd build/package
           zip -r ../LocalCut-unsigned.ipa Payload
+      - name: Verify packaged app
+        run: |
+          python3 - <<'PYTHON'
+          import plistlib, zipfile
+          with zipfile.ZipFile('build/LocalCut-unsigned.ipa') as ipa:
+              info = plistlib.loads(ipa.read('Payload/LocalCut.app/Info.plist'))
+              assert len(ipa.read('Payload/LocalCut.app/' + info['CFBundleExecutable'])) > 0
+              scenes = info['UIApplicationSceneManifest']['UISceneConfigurations']
+              assert scenes['UIWindowSceneSessionRoleApplication'][0]['UISceneDelegateClassName'].endswith('.StudioSceneDelegate')
+              print('Verified executable and primary scene in IPA', info['CFBundleShortVersionString'])
+          PYTHON
+      - name: Publish direct IPA download
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" build/LocalCut-unsigned.ipa --prerelease --title "Local Cut iOS build ${GITHUB_RUN_NUMBER}" --notes "Unsigned personal-sideload IPA. Sign it using your own tool before installation."
       - uses: actions/upload-artifact@v4
         with:
           name: LocalCut-unsigned-IPA

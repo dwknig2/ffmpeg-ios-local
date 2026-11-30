@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@openai/codex": "^0.166.0",
+    "codex-monorepo": "github:openai/codex"
+  }
+}

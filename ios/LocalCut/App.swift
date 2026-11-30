@@ -1,9 +1,15 @@
 import SwiftUI
 import UIKit
+import AVFAudio
 
 @main
 @MainActor
 final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // Explicit playback audio session for AVPlayerLayer + route picker, without hidden player controllers.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        return true
+    }
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let external = session.role != .windowApplication

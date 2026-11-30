@@ -78,13 +78,14 @@ final class PlaybackController: ObservableObject {
     }
     func play() {
         guard hasSelection else { return }
+        try? AVAudioSession.sharedInstance().setActive(true)
         if duration > 0 && time >= duration - 0.1 { seek(to: 0, resume: true) }
         else { activePlayer.playImmediately(atRate: rate); isPlaying = true }
     }
     func pause() { activePlayer.pause(); isPlaying = false }
-    func toggle() { if activePlayer.timeControlStatus == .playing { pause() } else { play() } }
+    func toggle() { if activePlayer.rate > 0 { pause() } else { play() } }
     func beginScrub() {
-        resumeAfterScrub = activePlayer.timeControlStatus == .playing
+        resumeAfterScrub = activePlayer.rate > 0
         isScrubbing = true
         pause()
     }
@@ -93,7 +94,7 @@ final class PlaybackController: ObservableObject {
         isScrubbing = false; resumeAfterScrub = false
         seek(to: seconds, resume: resume)
     }
-    func skip(_ seconds: Double) { seek(to: time + seconds, resume: activePlayer.timeControlStatus == .playing) }
+    func skip(_ seconds: Double) { seek(to: time + seconds, resume: activePlayer.rate > 0) }
     func seek(to seconds: Double, resume: Bool = false) {
         guard hasSelection, seconds.isFinite else { return }
         let position = max(0, min(duration > 0 ? duration : seconds, seconds))
@@ -113,7 +114,7 @@ final class PlaybackController: ObservableObject {
         let length = player.currentItem?.duration.seconds ?? 0
         if !isScrubbing { time = seconds.isFinite ? max(0, seconds) : 0 }
         duration = length.isFinite ? max(0, length) : 0
-        isPlaying = player.timeControlStatus == .playing
+        isPlaying = player.rate > 0
         isExternalPlayback = player.isExternalPlaybackActive
         error = player.currentItem?.error?.localizedDescription
     }

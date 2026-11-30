@@ -81,7 +81,7 @@ struct StudioView: View {
                 }
                 if let result = model.result {
                     Section("Result") {
-                        Button("Watch output on player / canvas") { model.playback.select(.output) }
+                        Button("Watch output on player / canvas") { model.playback.select(.output); model.playback.play() }
                         ShareLink(item: result) { Label("Share / Save to Files", systemImage: "square.and.arrow.up") }
                     }
                 }

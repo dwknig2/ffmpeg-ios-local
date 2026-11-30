@@ -18,7 +18,8 @@ enum StudioError: LocalizedError {
 @MainActor
 final class StudioModel: ObservableObject {
     static let shared = StudioModel()
-    let player = AVPlayer()
+    let playback = PlaybackController()
+    var player: AVPlayer { playback.sourcePlayer }
     @Published var library: [MediaItem] = []
     @Published var selectedID: UUID?
     @Published var importing = false
@@ -39,8 +40,8 @@ final class StudioModel: ObservableObject {
     @Published var status = "Ready"
     @Published var exporting = false
     @Published var progress: Float = 0
-    @Published var result: URL?
-    @Published var externalDisplays = 0
+    @Published var result: URL? { didSet { playback.setOutput(result) } }
+    @Published var externalDisplays = 0 { didSet { playback.setCanvasConnected(externalDisplays > 0) } }
     private var asset: AVURLAsset?
     private var selectionToken = UUID()
     private var exporter: AVAssetExportSession?
@@ -56,7 +57,6 @@ final class StudioModel: ObservableObject {
             try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
             if let data = try? Data(contentsOf: manifest) { library = try JSONDecoder().decode([MediaItem].self, from: data) }
         } catch { status = "Library setup: \(error.localizedDescription)" }
-        player.allowsExternalPlayback = false // A separate app scene owns the external canvas.
     }
 
     func importFile(_ url: URL) async {
@@ -91,7 +91,7 @@ final class StudioModel: ObservableObject {
         guard !exporting && !inspecting else { return }
         let token = UUID(); selectionToken = token
         selectedID = item.id; loaded = false; result = nil
-        player.pause(); player.replaceCurrentItem(with: nil)
+        playback.setSource(nil)
         let next = AVURLAsset(url: storage.appendingPathComponent(item.filename))
         asset = nil
         status = "Reading recording…"
@@ -109,19 +109,19 @@ final class StudioModel: ObservableObject {
             duration = time.seconds; start = 0; end = duration
             crop = .original; cropPosition = 0.5
             asset = next
-            player.replaceCurrentItem(with: AVPlayerItem(asset: next))
+            playback.setSource(AVPlayerItem(asset: next))
             loaded = true; status = "Source ready. Preview shows the original; export a test to see the crop."
         } catch { if token == selectionToken { status = "Cannot open: \(error.localizedDescription)" } }
     }
 
-    func markStart() { start = max(0, min(player.currentTime().seconds.isFinite ? player.currentTime().seconds : 0, end - 0.1)) }
-    func markEnd() { end = min(duration, max(start + 0.1, player.currentTime().seconds.isFinite ? player.currentTime().seconds : duration)) }
+    func markStart() { guard playback.selection == .source else { status = "Select Source in playback before marking trim points."; return }; start = max(0, min(player.currentTime().seconds.isFinite ? player.currentTime().seconds : 0, end - 0.1)) }
+    func markEnd() { guard playback.selection == .source else { status = "Select Source in playback before marking trim points."; return }; end = min(duration, max(start + 0.1, player.currentTime().seconds.isFinite ? player.currentTime().seconds : duration)) }
 
     func export(test: Bool) async {
         if exportEngine == "FFmpeg" { await exportFFmpeg(test: test); return }
         guard let asset, loaded, !exporting && !importing && !inspecting else { return }
         guard FrameGeometry.validRange(start: start, end: end, duration: duration) else { status = "Choose a valid start and end."; return }
-        exporting = true; progress = 0; result = nil; player.pause()
+        exporting = true; progress = 0; result = nil; playback.pauseAll()
         UIApplication.shared.isIdleTimerDisabled = true
         defer {
             progressTask?.cancel(); progressTask = nil; exporter = nil; exporting = false
@@ -200,7 +200,7 @@ final class StudioModel: ObservableObject {
     private func exportFFmpeg(test: Bool) async {
         guard let asset, loaded, !exporting && !importing && !inspecting else { return }
         guard FrameGeometry.validRange(start: start, end: end, duration: duration) else { status = "Choose a valid start and end."; return }
-        exporting = true; cancelRequested = false; progress = 0; result = nil; player.pause(); engineLog = ""
+        exporting = true; cancelRequested = false; progress = 0; result = nil; playback.pauseAll(); engineLog = ""
         UIApplication.shared.isIdleTimerDisabled = true
         defer { exporting = false; UIApplication.shared.isIdleTimerDisabled = false }
         var destination: URL?

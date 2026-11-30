@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 struct StudioView: View {
     @ObservedObject var model: StudioModel
     @State private var showImporter = false
-    @State private var resultPlayer: AVPlayer?
     var body: some View {
         NavigationStack {
             Form {
@@ -35,20 +34,8 @@ struct StudioView: View {
                         .disabled(model.exporting || model.inspecting || model.importing)
                 }
                 if model.loaded {
-                    Section("Source preview") {
-                        if model.externalDisplays == 0 {
-                            VideoPlayer(player: model.player).frame(minHeight: 220)
-                        } else {
-                            Label("Canvas on external display", systemImage: "display.2")
-                        }
-                        Text(model.sourceInfo).font(.caption).foregroundStyle(.secondary)
-                        HStack {
-                            Button("Play") { model.player.play() }
-                            Spacer()
-                            Button("Pause") { model.player.pause() }
-                        }
-                        Text("Original preview. Render a test to inspect the crop.").font(.caption)
-                    }
+                    PlaybackDesk(playback: model.playback, externalCanvas: model.externalDisplays > 0)
+                    Text(model.sourceInfo).font(.caption).foregroundStyle(.secondary)
                     Section("Trim") {
                         HStack { Text("Start (seconds)"); Spacer(); TextField("0", value: $model.start, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
                         HStack { Text("End (seconds)"); Spacer(); TextField("End", value: $model.end, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
@@ -94,7 +81,7 @@ struct StudioView: View {
                 }
                 if let result = model.result {
                     Section("Result") {
-                        VideoPlayer(player: resultPlayer).frame(minHeight: 220)
+                        Button("Watch output on player / canvas") { model.playback.select(.output) }
                         ShareLink(item: result) { Label("Share / Save to Files", systemImage: "square.and.arrow.up") }
                     }
                 }
@@ -112,44 +99,8 @@ struct StudioView: View {
                 case .failure(let error): model.status = "Import: \(error.localizedDescription)"
                 }
             }
-            .onChange(of: model.result) { _, url in
-                resultPlayer?.pause()
-                resultPlayer = url.map { AVPlayer(url: $0) }
-            }
-            .onDisappear { resultPlayer?.pause() }
+
         }
     }
 }
 
-struct ExternalCanvas: View {
-    @ObservedObject var model: StudioModel
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if model.loaded {
-                CanvasPlayer(player: model.player).ignoresSafeArea()
-            } else {
-                VStack(spacing: 20) {
-                    Image(systemName: "film.stack").font(.system(size: 70))
-                    Text("Local Cut Canvas").font(.largeTitle)
-                    Text("Choose a recording on your iPhone.").foregroundStyle(.secondary)
-                }.foregroundStyle(.white)
-            }
-        }
-    }
-}
-
-struct CanvasPlayer: UIViewControllerRepresentable {
-    let player: AVPlayer
-    func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let controller = AVPlayerViewController()
-        controller.player = player
-        controller.showsPlaybackControls = false
-        controller.videoGravity = .resizeAspect
-        return controller
-    }
-    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
-        controller.player = player
-    }
-    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) { controller.player = nil }
-}

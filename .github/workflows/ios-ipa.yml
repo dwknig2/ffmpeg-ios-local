@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Install project generator
         run: brew install xcodegen
       - name: Fetch pinned full-GPL FFmpeg frameworks
@@ -61,12 +61,12 @@ jobs:
         run: |
           TAG="ios-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
           gh release create "$TAG" build/LocalCut-unsigned.ipa --prerelease --title "Local Cut iOS build ${GITHUB_RUN_NUMBER}" --notes "Unsigned personal-sideload IPA. Sign it using your own tool before installation."
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: LocalCut-unsigned-IPA
           path: build/LocalCut-unsigned.ipa
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: iOS-test-results

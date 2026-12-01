@@ -2,105 +2,254 @@ import AVKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum EditorPanel: String, Identifiable, CaseIterable {
+    case crop = "Crop", cleanup = "Cleanup", color = "Color", audio = "Audio", export = "Export"
+    var id: String { rawValue }
+    var symbol: String {
+        switch self { case .crop: "crop.rotate"; case .cleanup: "sparkles"; case .color: "slider.horizontal.3"; case .audio: "waveform"; case .export: "square.and.arrow.up" }
+    }
+}
+
 struct StudioView: View {
     @ObservedObject var model: StudioModel
     @State private var showImporter = false
+    @State private var showLibrary = false
+    @State private var showFullscreen = false
+    @State private var panel: EditorPanel?
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Button { showImporter = true } label: { Label("Import from Files", systemImage: "plus.rectangle.on.folder") }
-                        .disabled(model.exporting || model.importing || model.inspecting)
-                    Text("Imports are copied into Local Cut so access survives relaunch.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    ForEach(model.library) { item in
-                        Button {
-                            Task { await model.select(item) }
-                        } label: {
-                            HStack { Text(item.title).lineLimit(2); Spacer()
-                                if item.id == model.selectedID { Image(systemName: "checkmark.circle.fill") }
-                            }
-                        }.disabled(model.exporting || model.importing || model.inspecting)
-                    }
-                } header: { Text("Library") }
-                Section("Processing engine") {
-                    Picker("Export engine", selection: $model.exportEngine) {
-                        Text("Native FFmpeg · editing & codecs").tag("FFmpeg")
-                        Text("Apple · basic crop/export").tag("Apple")
-                    }.disabled(model.exporting || model.inspecting)
-                    Text("FFmpeg " + FFmpegService.version + " · full-GPL native libraries bundled")
-                        .font(.caption).accessibilityIdentifier("ffmpegVersion")
-                    Button("Inspect native filters & encoders") { Task { await model.inspectFFmpeg() } }
-                        .disabled(model.exporting || model.inspecting || model.importing)
+            Group {
+                if model.loaded { editor }
+                else { libraryLanding }
+            }
+            .background(Color.black)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showLibrary = true } label: { Image(systemName: "square.stack.3d.up") }
+                        .accessibilityLabel("Media library")
                 }
-                if model.loaded {
-                    PlaybackDesk(playback: model.playback, externalCanvas: model.externalDisplays > 0)
-                    Text(model.sourceInfo).font(.caption).foregroundStyle(.secondary)
-                    Section("Trim") {
-                        HStack { Text("Start (seconds)"); Spacer(); TextField("0", value: $model.start, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
-                        HStack { Text("End (seconds)"); Spacer(); TextField("End", value: $model.end, format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
-                        HStack {
-                            Button("Mark start") { model.markStart() }; Spacer()
-                            Button("Mark end") { model.markEnd() }
-                        }
-                    }.disabled(model.exporting || model.inspecting)
-                    Section("Crop & output") {
-                        Picker("Framing", selection: $model.crop) { ForEach(CropMode.allCases) { Text($0.rawValue).tag($0) } }
-                        if model.crop != .original {
-                            Text("Vertical framing · \(Int(model.cropPosition * 100))%")
-                            Slider(value: $model.cropPosition, in: 0...1)
-                            Text("0% keeps the top; 100% keeps the bottom. Horizontal framing is centered.").font(.caption)
-                        }
-                        Picker("Encoding", selection: $model.codec) {
-                            Text("HEVC · space efficient").tag("HEVC")
-                            Text("H.264 · compatible").tag("H.264")
-                        }
-                        Text(model.exportEngine == "Apple" ? "Apple preset export at the cropped resolution. Encoder selection is system-managed." : "Crop and trim apply to FFmpeg output. Source preview is unfiltered; render a test for comparison.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }.disabled(model.exporting || model.inspecting)
-                    if model.exportEngine == "FFmpeg" { FFmpegControls(model: model) }
-                    Section("Export") {
-                        if model.exporting {
-                            ProgressView(value: Double(model.progress))
-                            Button("Cancel export", role: .destructive) { model.cancelExport() }
-                        } else {
-                            Button("Render 10-second test") { Task { await model.export(test: true) } }
-                            Button("Export selected range") { Task { await model.export(test: false) } }
-                        }
-                    }
-                }
-                Section("Activity") {
-                    if model.importing { ProgressView("Importing…") }
-                    Text(model.status).font(.callout).textSelection(.enabled)
-                }
-                if !model.engineLog.isEmpty {
-                    Section("FFmpeg log") {
-                        ScrollView { Text(model.engineLog).font(.system(.caption2, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 240)
-                        Button("Copy engine log") { UIPasteboard.general.string = model.engineLog }
-                    }
-                }
-                if let result = model.result {
-                    Section("Result") {
-                        Button("Watch output on player / canvas") { model.playback.select(.output); model.playback.play() }
-                        ShareLink(item: result) { Label("Share / Save to Files", systemImage: "square.and.arrow.up") }
-                    }
-                }
-                Section("External canvas") {
-                    Label(model.externalDisplays > 0 ? "External scene connected" : "No external scene connected", systemImage: "display.2")
-                    Text("Connect a compatible wired display or AirPlay receiver. When iOS offers an external app scene, Local Cut uses it for the canvas while this screen keeps the controls. AirPlay support depends on the receiver; mirroring alone does not guarantee an independent scene.")
-                        .font(.caption).foregroundStyle(.secondary)
+                ToolbarItem(placement: .principal) { Text("LOCAL CUT").font(.caption.weight(.bold).monospaced()).tracking(2) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showImporter = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("Import video")
                 }
             }
-            .navigationTitle("Local Cut")
-            .tint(.mint)
+            .toolbarBackground(.black, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .sheet(isPresented: $showLibrary) { librarySheet.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
+            .sheet(item: $panel) { selected in panelSheet(selected) }
+            .fullScreenCover(isPresented: $showFullscreen) { fullscreenPlayer }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.movie], allowsMultipleSelection: false) { result in
                 switch result {
                 case .success(let urls): if let url = urls.first { Task { await model.importFile(url) } }
                 case .failure(let error): model.status = "Import: \(error.localizedDescription)"
                 }
             }
+        }
+        .preferredColorScheme(.dark)
+        .tint(.mint)
+    }
 
+    private var editor: some View {
+        VStack(spacing: 0) {
+            viewer
+                .frame(maxWidth: .infinity)
+                .frame(height: 300)
+                .background(.black)
+            timeline
+                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 18)
+                .background(Color(uiColor: .secondarySystemBackground))
+            HStack {
+                Text(model.library.first(where: { $0.id == model.selectedID })?.title ?? "Video")
+                    .font(.headline).lineLimit(1)
+                Spacer()
+                Text(model.sourceInfo).font(.caption).foregroundStyle(.secondary)
+            }.padding(.horizontal, 18).padding(.vertical, 12)
+            Spacer(minLength: 0)
+            toolBar
+        }
+        .background(Color(uiColor: .systemBackground))
+    }
+
+    private var viewer: some View {
+        ZStack(alignment: .topTrailing) {
+            if model.externalDisplays == 0 && model.playback.hasSelection {
+                PlayerSurface(player: model.playback.activePlayer).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.externalDisplays > 0 {
+                VStack(spacing: 10) { Image(systemName: "display.2").font(.largeTitle); Text("Playing on external canvas") }
+                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            VStack {
+                HStack {
+                    Picker("Playback source", selection: Binding(get: { model.playback.selection }, set: { model.playback.select($0) })) {
+                        Text("Original").tag(PlaybackController.Selection.source)
+                        if model.playback.hasOutput { Text("Result").tag(PlaybackController.Selection.output) }
+                    }.pickerStyle(.segmented).frame(maxWidth: 220)
+                    Spacer()
+                    Button { showFullscreen = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").padding(10).background(.black.opacity(0.65), in: Circle()) }
+                        .accessibilityLabel("Expand video fullscreen")
+                }
+                Spacer()
+                HStack {
+                    Text(model.playback.selection == .source ? "ORIGINAL · UNFILTERED" : "RENDERED RESULT")
+                        .font(.caption2.weight(.bold)).tracking(1).padding(8).background(.black.opacity(0.65), in: Capsule())
+                    Spacer()
+                    if !model.playback.isPlaying {
+                        Button { model.playback.play() } label: { Image(systemName: "play.fill").font(.title2).padding(14).background(.black.opacity(0.65), in: Circle()) }
+                            .accessibilityLabel("Play video")
+                    }
+                }
+            }.padding(14)
+        }
+        .foregroundStyle(.white)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var timeline: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text(PlaybackController.timestamp(model.playback.time)).monospacedDigit()
+                Spacer()
+                Text("IN  \(PlaybackController.timestamp(model.start))   ·   OUT  \(PlaybackController.timestamp(model.end))").foregroundStyle(.mint)
+                Spacer()
+                Text(PlaybackController.timestamp(model.playback.duration)).monospacedDigit()
+            }.font(.caption2.weight(.medium))
+            Slider(value: Binding(get: { model.playback.time }, set: { model.playback.seek(to: $0) }), in: 0...max(0.01, model.playback.duration))
+                .accessibilityLabel("Timeline playhead")
+            HStack(spacing: 16) {
+                Button { model.markStart() } label: { Label("Set In", systemImage: "lefttriangle") }
+                Button { model.playback.skip(-10) } label: { Image(systemName: "gobackward.10") }.accessibilityLabel("Back 10 seconds")
+                Button { model.playback.toggle() } label: { Image(systemName: model.playback.isPlaying ? "pause.fill" : "play.fill").font(.title3).frame(width: 38, height: 38).background(.mint, in: Circle()).foregroundStyle(.black) }.accessibilityLabel(model.playback.isPlaying ? "Pause" : "Play")
+                Button { model.playback.skip(10) } label: { Image(systemName: "goforward.10") }.accessibilityLabel("Forward 10 seconds")
+                Button { model.markEnd() } label: { Label("Set Out", systemImage: "righttriangle") }
+            }.buttonStyle(.plain).font(.caption.weight(.semibold))
+        }
+        .disabled(model.exporting || model.inspecting)
+    }
+
+    private var toolBar: some View {
+        HStack(spacing: 0) {
+            ForEach(EditorPanel.allCases) { item in
+                Button { panel = item } label: {
+                    VStack(spacing: 6) {
+                        Image(systemName: item.symbol).font(.system(size: 19, weight: .medium))
+                        Text(item.rawValue).font(.caption2.weight(.medium))
+                    }.frame(maxWidth: .infinity).contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(item == .export ? .mint : .primary)
+                    .accessibilityHint("Opens \(item.rawValue.lowercased()) controls")
+            }
+        }.padding(.top, 12).padding(.bottom, 8).background(Color(uiColor: .secondarySystemBackground))
+    }
+
+    private var libraryLanding: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "film.stack").font(.system(size: 48)).foregroundStyle(.mint)
+            Text("Your video workspace").font(.title2.weight(.semibold))
+            Text("FFmpeg \(FFmpegService.version) · native editing ready")
+                .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("ffmpegVersion")
+            Text(model.status).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button { showImporter = true } label: { Label("Import from Files", systemImage: "plus.rectangle.on.folder").fontWeight(.semibold).padding(.horizontal, 20).padding(.vertical, 12).background(.mint, in: Capsule()).foregroundStyle(.black) }
+            if !model.library.isEmpty { Button("Browse library") { showLibrary = true }.foregroundStyle(.mint) }
+        }.padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var librarySheet: some View {
+        NavigationStack {
+            List(model.library) { item in
+                Button {
+                    Task { await model.select(item); showLibrary = false }
+                } label: {
+                    HStack { Image(systemName: "video").foregroundStyle(.mint); VStack(alignment: .leading) { Text(item.title).lineLimit(1); Text(item.imported, style: .date).font(.caption).foregroundStyle(.secondary) }; Spacer(); if item.id == model.selectedID { Image(systemName: "checkmark.circle.fill").foregroundStyle(.mint) } }
+                }.disabled(model.exporting || model.importing || model.inspecting)
+            }.navigationTitle("Library").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showLibrary = false } } }
+        }.preferredColorScheme(.dark)
+    }
+
+    private func panelSheet(_ selected: EditorPanel) -> some View {
+        NavigationStack {
+            Group {
+                switch selected {
+                case .crop:
+                    Form {
+                        Picker("Frame", selection: $model.crop) { ForEach(CropMode.allCases) { Text($0.rawValue).tag($0) } }
+                        if model.crop != .original { Slider(value: $model.cropPosition, in: 0...1); Text("Vertical position · \(Int(model.cropPosition * 100))%") }
+                        Picker("Rotation", selection: $model.ffmpeg.rotation) { ForEach(["None", "90°", "180°", "270°"], id: \.self) { Text($0) } }
+                        Picker("Flip", selection: $model.ffmpeg.flip) { ForEach(["None", "Horizontal", "Vertical", "Both"], id: \.self) { Text($0) } }
+                    }
+                case .cleanup:
+                    Form { FFmpegControls(model: model) }
+                case .color:
+                    Form { FFmpegControls(model: model) }
+                case .audio:
+                    Form { FFmpegControls(model: model) }
+                case .export:
+                    exportPanel
+                }
+            }
+            .navigationTitle(selected.rawValue)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { panel = nil } } }
+        }
+        .presentationDetents(selected == .export ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+        .preferredColorScheme(.dark)
+    }
+
+    private var exportPanel: some View {
+        Form {
+            Section("Output") {
+                Picker("Engine", selection: $model.exportEngine) { Text("FFmpeg · editing & codecs").tag("FFmpeg"); Text("Apple · basic export").tag("Apple") }
+                Picker("Codec", selection: $model.codec) { Text("HEVC").tag("HEVC"); Text("H.264").tag("H.264") }
+                if model.exportEngine == "FFmpeg" { FFmpegControls(model: model) }
+                else { Text("Apple manages encoder quality. Crop and trim apply; FFmpeg adjustments are unavailable.").font(.caption) }
+            }
+            Section("Render") {
+                if model.exporting {
+                    ProgressView(value: Double(model.progress))
+                    Button("Cancel export", role: .destructive) { model.cancelExport() }
+                } else {
+                    Button("Render 10-second test") { Task { await model.export(test: true) } }.disabled(!model.loaded)
+                    Button("Export selected range") { Task { await model.export(test: false) } }.disabled(!model.loaded)
+                }
+                Text(model.status).font(.caption).foregroundStyle(.secondary)
+            }
+            if let result = model.result {
+                Section("Rendered result") {
+                    Button { model.playback.select(.output); model.playback.play(); panel = nil } label: { Label("Watch result", systemImage: "play.rectangle") }
+                    ShareLink(item: result) { Label("Share or save to Files", systemImage: "square.and.arrow.up") }
+                }
+            }
+            Section("Advanced") {
+                Button("Inspect FFmpeg filters & encoders") { Task { await model.inspectFFmpeg() } }.disabled(model.exporting || model.inspecting)
+                if !model.engineLog.isEmpty { Text(model.engineLog).font(.system(.caption2, design: .monospaced)).textSelection(.enabled); Button("Copy log") { UIPasteboard.general.string = model.engineLog } }
+                Text(model.commandPreview).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
+            }
         }
     }
-}
 
+    private var fullscreenPlayer: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if model.externalDisplays == 0 && model.playback.hasSelection { PlayerSurface(player: model.playback.activePlayer).ignoresSafeArea() }
+            VStack {
+                HStack {
+                    Button { showFullscreen = false } label: { Label("Back to editor", systemImage: "chevron.down").padding(10).background(.black.opacity(0.65), in: Capsule()) }
+                    Spacer()
+                    Picker("Playback source", selection: Binding(get: { model.playback.selection }, set: { model.playback.select($0) })) {
+                        Text("Original").tag(PlaybackController.Selection.source)
+                        if model.playback.hasOutput { Text("Result").tag(PlaybackController.Selection.output) }
+                    }.pickerStyle(.segmented).frame(maxWidth: 220)
+                }
+                Spacer()
+                HStack {
+                    Button { model.playback.skip(-10) } label: { Image(systemName: "gobackward.10") }
+                    Spacer()
+                    Button { model.playback.toggle() } label: { Image(systemName: model.playback.isPlaying ? "pause.fill" : "play.fill").font(.largeTitle) }
+                    Spacer()
+                    Button { model.playback.skip(10) } label: { Image(systemName: "goforward.10") }
+                }.padding(.horizontal, 42).padding(.bottom, 30)
+            }.padding(.top, 12).foregroundStyle(.white)
+        }.statusBarHidden().accessibilityIdentifier("fullscreenPlayer")
+    }
+}

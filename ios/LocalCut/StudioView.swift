@@ -181,7 +181,10 @@ struct StudioView: View {
                         .frame(width: 28, height: 32)
                 }
                 .accessibilityLabel(model.playback.muted ? "Unmute" : "Mute")
-                Slider(value: $model.playback.volume, in: 0...1)
+                Slider(value: Binding(
+                    get: { model.playback.volume },
+                    set: { model.playback.volume = $0 }
+                ), in: 0...1)
                     .frame(maxWidth: 110)
                     .accessibilityLabel("Playback volume")
                 Spacer(minLength: 0)

@@ -40,7 +40,7 @@ struct StudioView: View {
             .sheet(isPresented: $showLibrary) { librarySheet.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
             .sheet(item: $panel) { selected in panelSheet(selected) }
             .fullScreenCover(isPresented: $showFullscreen) { fullscreenPlayer }
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.movie], allowsMultipleSelection: false) { result in
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
                 switch result {
                 case .success(let urls): if let url = urls.first { Task { await model.importFile(url) } }
                 case .failure(let error): model.status = "Import: \(error.localizedDescription)"
@@ -115,8 +115,10 @@ struct StudioView: View {
                 Spacer()
                 Text(PlaybackController.timestamp(model.playback.duration)).monospacedDigit()
             }.font(.caption2.weight(.medium))
-            Slider(value: Binding(get: { model.playback.time }, set: { model.playback.seek(to: $0) }), in: 0...max(0.01, model.playback.duration))
-                .accessibilityLabel("Timeline playhead")
+            TrimRangeTimeline(start: $model.start, end: $model.end, duration: model.duration,
+                              playhead: model.playback.time, seek: { model.playback.seek(to: $0) })
+                .frame(height: 34)
+                .disabled(model.playback.selection != .source)
             HStack(spacing: 16) {
                 Button { model.markStart() } label: { Label("Set In", systemImage: "lefttriangle") }
                 Button { model.playback.skip(-10) } label: { Image(systemName: "gobackward.10") }.accessibilityLabel("Back 10 seconds")
@@ -174,15 +176,19 @@ struct StudioView: View {
                     Form {
                         Picker("Frame", selection: $model.crop) { ForEach(CropMode.allCases) { Text($0.rawValue).tag($0) } }
                         if model.crop != .original { Slider(value: $model.cropPosition, in: 0...1); Text("Vertical position · \(Int(model.cropPosition * 100))%") }
-                        Picker("Rotation", selection: $model.ffmpeg.rotation) { ForEach(["None", "90°", "180°", "270°"], id: \.self) { Text($0) } }
-                        Picker("Flip", selection: $model.ffmpeg.flip) { ForEach(["None", "Horizontal", "Vertical", "Both"], id: \.self) { Text($0) } }
+                        if model.exportEngine == "FFmpeg" {
+                            Picker("Rotation", selection: $model.ffmpeg.rotation) { ForEach(["None", "90°", "180°", "270°"], id: \.self) { Text($0) } }
+                            Picker("Flip", selection: $model.ffmpeg.flip) { ForEach(["None", "Horizontal", "Vertical", "Both"], id: \.self) { Text($0) } }
+                        } else {
+                            Text("Rotation and flip are available with the FFmpeg export engine.").font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 case .cleanup:
-                    Form { FFmpegControls(model: model) }
+                    Form { FFmpegControls(model: model, scope: .cleanup) }
                 case .color:
-                    Form { FFmpegControls(model: model) }
+                    Form { FFmpegControls(model: model, scope: .color) }
                 case .audio:
-                    Form { FFmpegControls(model: model) }
+                    Form { FFmpegControls(model: model, scope: .audio) }
                 case .export:
                     exportPanel
                 }
@@ -199,9 +205,9 @@ struct StudioView: View {
     private var exportPanel: some View {
         Form {
             Section("Output") {
-                Picker("Engine", selection: $model.exportEngine) { Text("FFmpeg · editing & codecs").tag("FFmpeg"); Text("Apple · basic export").tag("Apple") }
+                Picker("Engine", selection: $model.exportEngine) { Text("FFmpeg · editing & codecs").tag("FFmpeg"); Text("Apple · basic export").tag("Apple").disabled(!model.appleExportAvailable) }
                 Picker("Codec", selection: $model.codec) { Text("HEVC").tag("HEVC"); Text("H.264").tag("H.264") }
-                if model.exportEngine == "FFmpeg" { FFmpegControls(model: model) }
+                if model.exportEngine == "FFmpeg" { FFmpegControls(model: model, scope: .export) }
                 else { Text("Apple manages encoder quality. Crop and trim apply; FFmpeg adjustments are unavailable.").font(.caption) }
             }
             Section("Render") {
@@ -221,9 +227,6 @@ struct StudioView: View {
                 }
             }
             Section("Advanced") {
-                Button("Inspect FFmpeg filters & encoders") { Task { await model.inspectFFmpeg() } }.disabled(model.exporting || model.inspecting)
-                if !model.engineLog.isEmpty { Text(model.engineLog).font(.system(.caption2, design: .monospaced)).textSelection(.enabled); Button("Copy log") { UIPasteboard.general.string = model.engineLog } }
-                Text(model.commandPreview).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
             }
         }
     }
@@ -251,5 +254,44 @@ struct StudioView: View {
                 }.padding(.horizontal, 42).padding(.bottom, 30)
             }.padding(.top, 12).foregroundStyle(.white)
         }.statusBarHidden().accessibilityIdentifier("fullscreenPlayer")
+    }
+}
+
+private struct TrimRangeTimeline: View {
+    @Binding var start: Double
+    @Binding var end: Double
+    let duration: Double
+    let playhead: Double
+    let seek: (Double) -> Void
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = max(1, proxy.size.width)
+            let length = max(0.1, duration)
+            let inX = CGFloat(start / length) * width
+            let outX = CGFloat(end / length) * width
+            let headX = CGFloat(playhead / length) * width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.gray.opacity(0.35)).frame(height: 6)
+                Rectangle().fill(Color.mint.opacity(0.45)).frame(width: max(0, outX - inX), height: 8).offset(x: inX)
+                Rectangle().fill(Color.white).frame(width: 2, height: 24).offset(x: headX)
+                Circle().fill(.mint).frame(width: 14, height: 14).offset(x: max(0, min(width - 14, inX - 7)))
+                    .contentShape(Rectangle().size(width: 28, height: 34).offset(x: -7, y: -10))
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                        start = min(max(0, Double(inX + value.translation.width) / Double(width) * length), end - 0.1)
+                    })
+                    .accessibilityLabel("Trim start")
+                Circle().fill(.mint).frame(width: 14, height: 14).offset(x: max(0, min(width - 14, outX - 7)))
+                    .contentShape(Rectangle().size(width: 28, height: 34).offset(x: -7, y: -10))
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                        end = max(start + 0.1, min(length, Double(outX + value.translation.width) / Double(width) * length))
+                    })
+                    .accessibilityLabel("Trim end")
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture { location in seek(max(0, min(length, Double(location.x / width) * length))) }
+        }
+        .accessibilityElement(children: .contain)
     }
 }

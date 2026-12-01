@@ -325,7 +325,7 @@ struct StudioView: View {
                     ProgressView(value: Double(model.progress))
                     Button("Cancel export", role: .destructive) { model.cancelExport() }
                 } else {
-                    Button("Render 10-second test") { Task { await model.export(test: true) } }.disabled(!model.loaded)
+                    Button("Render and play 10-second test") { renderTestPreview() }.disabled(!model.loaded)
                     Button("Export selected range") { Task { await model.export(test: false) } }.disabled(!model.loaded)
                 }
                 Text(model.status).font(.caption).foregroundStyle(.secondary)
@@ -337,6 +337,17 @@ struct StudioView: View {
                 }
             }
             AdvancedFFmpegControls(model: model)
+        }
+    }
+
+    private func renderTestPreview() {
+        Task {
+            let previousResult = model.result
+            await model.export(test: true)
+            guard let result = model.result, result != previousResult else { return }
+            model.playback.select(.output)
+            model.playback.play()
+            panel = nil
         }
     }
 

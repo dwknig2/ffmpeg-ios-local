@@ -22,9 +22,10 @@ Requirements to build in coherent slices:
 - Rewrite branch: `rewrite/from-feature-request`.
 - The first slice replaces dual AVPlayers and custom AVPlayerLayer transport with one `AVPlayer` that swaps between Source and Output items.
 - Playback state is represented by phases (`loading`, `ready`, `playing`, `waiting`, `paused`, `ended`, `failed`) rather than inferred from `rate`.
-- `AVPlayerViewController` owns native transport and fullscreen controls; `AVRoutePickerView` provides the native AirPlay route picker. SwiftUI models use `@Observable` / `@Bindable` for narrow state updates.
-- Playback unit tests now check one-player identity, item switching, route policy, output clearing, and transport settings.
-- This slice has not yet been compiled on the Mac runner. The previous successful runner check (`46607988850`) is for the legacy app before the rewrite.
+- `AVPlayerViewController` owns native transport inline and fullscreen; `AVRoutePickerView` provides the native AirPlay route picker. SwiftUI models use `@Observable` / `@Bindable` for narrow state updates.
+- The same playback controller is handed between inline and fullscreen; only one player controller is mounted at a time. Source trim handles are shown for the original, while the rendered result has its own playhead.
+- Playback unit tests check one-player identity, item switching, route policy, output clearing, transport settings, and a generated local movie that reaches ready, playing, seek, and ended states.
+- The module extraction passed the Mac runner at commit `a657804`; the playback lifecycle test and prior UI controls passed at `1564bb6`. Inline AVKit transport, source/result playheads, simulator tests, unsigned device build, and IPA verification passed at `f346ab3` in run `46618200466`.
 
 ## Rebuild guardrails
 
@@ -57,7 +58,7 @@ Requirements to build in coherent slices:
 
 The GitHub Actions workflow is the available macOS/Xcode runner. It fetches the pinned FFmpeg frameworks, generates the project, runs simulator/unit/UI tests, builds the unsigned device app, packages/verifies the IPA, and uploads the artifact. It publishes direct unsigned releases only on `main`.
 
-The module extraction at commit `a657804` passed the macOS runner: simulator tests, unsigned device build, IPA package verification, and artifact upload. The screen updates and trim-state tests are in progress on the rewrite branch. Next, move screen features onto their focused stores, improve the media catalog and test-render comparison flow, and add lifecycle tests for playback readiness/failure/end/reopen and scrub continuity. Then validate rotation, PiP, AirPlay, and the dedicated external display on the user's phone/receiver.
+Commits `a657804`, `1564bb6`, and `f346ab3` passed the macOS workflow, including simulator tests, unsigned device build, IPA package verification, and artifact upload. Next, move screen features onto their focused stores, improve the media catalog and test-render comparison flow, and add failure/reopen and scrub continuity coverage. Then validate rotation, PiP, AirPlay, and the dedicated external display on the user's phone/receiver.
 
 ## FFmpeg version status
 

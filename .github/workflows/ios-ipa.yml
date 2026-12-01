@@ -122,6 +122,13 @@ jobs:
           --enable-lib-ios-avfoundation
           --enable-lib-ios-videotoolbox
           --enable-lib-ios-zlib
+      - name: Upload FFmpeg build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: FFmpeg-qualification-build-log
+          path: build/ffmpeg-kit-next/build.log
+          if-no-files-found: warn
       - name: Verify candidate framework slices and stage for app validation
         run: |
           set -euo pipefail

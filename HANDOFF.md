@@ -36,8 +36,9 @@ Personal use means the user is willing to include GPL codecs/components under th
 - Private repository: https://github.com/dwknig2/ffmpeg-ios-local
 - Working branch: `work`.
 - Current editor polish commit: `902ffef0` (`Polish native editor landscape and trim controls`).
+- Workflow signing-removal commit: `281db98f` (`Remove signing steps from iOS workflow`). Signing is performed separately on the user's device/tool.
 - Native app: version **0.2.1**, build **4**, iOS **17+**.
-- Latest macOS runner validation: https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/46606249873. All 12 unit tests (including real FFmpeg encodes) and the UI launch/import test passed; the unsigned device build succeeded. The job then stopped in Xcode automatic provisioning (`No Accounts` / no matching development profile), before IPA packaging. This is outside the editor changes.
+- Latest macOS runner validation: https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/46607988850. All 12 unit tests (including real FFmpeg encodes) and the UI launch/import test passed; unsigned device build, IPA packaging, IPA verification and artifact upload succeeded. Release publishing is limited to `main`.
 - Latest verified release at handoff: `ios-build-10-1`; direct asset is `LocalCut-unsigned.ipa`. Query Releases again before handing out a link.
 - Source/output routing fix: `22bdd50`, followed by `4a5a8aa` for explicit audio session setup and output play action.
 - Native FFmpeg integration: `ece3e6f`, with follow-up audio/filter fixes through `df3d4f0`.
@@ -114,7 +115,7 @@ open LocalCut.xcodeproj
 
 The fetch script gets a **pinned** third-party binary mirror revision `8006263515e85a382052fd6388ed57b6a019811c` of FFmpegKit full-GPL 6.0. FFmpegKit is retired; these are not freshly rebuilt/audited binaries. Preserve provenance and license notices. `ios/Vendor/` and generated Xcode projects are ignored and must be fetched/generated in a fresh checkout.
 
-Existing workflow `Build iOS IPA` runs on pushes to main touching `ios/**` or the workflow, on matching PRs, or manual dispatch:
+Existing workflow `Build iOS IPA` runs on pushes to `main` or `work` touching `ios/**` or the workflow, on matching PRs, or manual dispatch. It performs no signing or provisioning:
 
 1. Fetch frameworks and generate Xcode project.
 2. Run geometry, FFmpeg and UI tests on an installed iPhone simulator.

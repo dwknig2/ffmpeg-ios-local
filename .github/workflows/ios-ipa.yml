@@ -112,10 +112,15 @@ jobs:
           if contents.count(obsolete) != 1:
               raise SystemExit('Expected one obsolete va_copy compatibility include in FFmpegKitNext')
           cmdutils.write_text(contents.replace(obsolete, '/* FFmpeg n9.1 no longer ships compat/va_copy.h; this file does not use it. */', 1))
+          contents = cmdutils.read_text()
+          obsolete = '#include "libavutil/libm.h"'
+          if contents.count(obsolete) != 1:
+              raise SystemExit('Expected one obsolete libm compatibility include in FFmpegKitNext')
+          cmdutils.write_text(contents.replace(obsolete, '/* FFmpeg n9.1 no longer ships libavutil/libm.h; this file does not use it. */', 1))
           PYTHON
           printf 'FFmpegKitNext commit: %s\n' "$(git -C build/ffmpeg-kit-next rev-parse HEAD)" >> build/provenance.txt
           printf 'FFmpeg source: arthenica/FFmpeg n9.1\n' >> build/provenance.txt
-          printf 'Compatibility patches: omit removed --disable-opengl option and unused compat/va_copy.h include\n' >> build/provenance.txt
+          printf 'Compatibility patches: omit removed --disable-opengl option and two unused headers removed in FFmpeg n9.1\n' >> build/provenance.txt
           printf 'Build: GPL, x264, x265, iOS VideoToolbox, arm64 device and simulator\n' >> build/provenance.txt
       - name: Install Nix
         uses: cachix/install-nix-action@v31

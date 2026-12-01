@@ -32,9 +32,104 @@ jobs:
           -parallel-testing-enabled NO -resultBundlePath build/TestResults.xcresult CODE_SIGNING_ALLOWED=NO
       - name: Build unsigned device app
         run: >-
-          xcodebuild build -project ios/LocalCut.xcodeproj -scheme LocalCut
+          xcodebuild build -project ios/LocalCut.xcodeproj -target LocalCut
           -configuration Release -sdk iphoneos -destination 'generic/platform=iOS'
           -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+      - name: Check signing secrets
+        id: signing
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          API_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY_BASE64 }}
+          DEVICE_UDIDS: ${{ secrets.IOS_DEVICE_UDID }}
+        run: |
+          values=("$CERTIFICATE" "$CERTIFICATE_PASSWORD" "$TEAM_ID" "$API_KEY_ID" "$API_ISSUER_ID" "$API_PRIVATE_KEY" "$DEVICE_UDIDS")
+          present=0; missing=0
+          for value in "${values[@]}"; do
+            if [[ -n "$value" ]]; then present=$((present + 1)); else missing=$((missing + 1)); fi
+          done
+          if (( present > 0 && missing > 0 )); then
+            echo "Signing secrets are incomplete; set certificate, password, team, API key ID/issuer/private key, and device UDIDs." >&2
+            exit 1
+          fi
+          if (( present == 7 )); then echo "enabled=true" >> "$GITHUB_OUTPUT"; else echo "enabled=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Install signing identity and Apple API key
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          API_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY_BASE64 }}
+        run: |
+          mkdir -p build/signing
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          Path('build/signing/ios-signing.p12').write_bytes(base64.b64decode(os.environ['CERTIFICATE']))
+          Path('build/signing/AuthKey.p8').write_bytes(base64.b64decode(os.environ['API_PRIVATE_KEY']))
+          PY
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "$KEYCHAIN_PASSWORD" > build/signing/keychain-password
+          security create-keychain -p "$KEYCHAIN_PASSWORD" build/signing/localcut.keychain-db
+          security set-keychain-settings -lut 21600 build/signing/localcut.keychain-db
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build/signing/localcut.keychain-db
+          security import build/signing/ios-signing.p12 -k build/signing/localcut.keychain-db -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" build/signing/localcut.keychain-db
+          security list-keychains -d user -s build/signing/localcut.keychain-db
+      - name: Register devices for development signing
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY_BASE64 }}
+          IOS_DEVICE_UDIDS: ${{ secrets.IOS_DEVICE_UDID }}
+        run: |
+          python3 -m pip install --disable-pip-version-check PyJWT cryptography
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          Path('build/signing/AuthKey.p8').write_bytes(base64.b64decode(os.environ['APP_STORE_CONNECT_PRIVATE_KEY']))
+          os.environ['APP_STORE_CONNECT_PRIVATE_KEY'] = Path('build/signing/AuthKey.p8').read_text()
+          import runpy
+          runpy.run_path('ios/register_devices.py', run_name='__main__')
+          PY
+      - name: Build signed device app with Xcode automatic provisioning
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: >-
+          xcodebuild build -project ios/LocalCut.xcodeproj -target LocalCut
+          -configuration Release -sdk iphoneos -destination 'generic/platform=iOS'
+          -derivedDataPath build/signed-device
+          -allowProvisioningUpdates
+          -authenticationKeyPath build/signing/AuthKey.p8
+          -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID"
+          -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
+          CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES
+          CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
+          CODE_SIGN_IDENTITY='Apple Development'
+      - name: Package and verify signed IPA
+        if: steps.signing.outputs.enabled == 'true'
+        run: |
+          APP=build/signed-device/Build/Products/Release-iphoneos/LocalCut.app
+          test -s "$APP/embedded.mobileprovision"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          mkdir -p build/signed-package/Payload
+          cp -R "$APP" build/signed-package/Payload/
+          cd build/signed-package
+          zip -qr ../LocalCut-signed.ipa Payload
+          python3 - <<'PY'
+          import plistlib, zipfile
+          with zipfile.ZipFile('../LocalCut-signed.ipa') as ipa:
+              info = plistlib.loads(ipa.read('Payload/LocalCut.app/Info.plist'))
+              assert 'Payload/LocalCut.app/embedded.mobileprovision' in ipa.namelist()
+              assert len(ipa.read('Payload/LocalCut.app/_CodeSignature/CodeResources')) > 0
+              print('Verified signed IPA for', info['CFBundleIdentifier'])
+          PY
       - name: Package unsigned IPA
         run: |
           mkdir -p build/package/Payload
@@ -65,6 +160,12 @@ jobs:
         with:
           name: LocalCut-unsigned-IPA
           path: build/LocalCut-unsigned.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        if: steps.signing.outputs.enabled == 'true'
+        with:
+          name: LocalCut-signed-IPA
+          path: build/LocalCut-signed.ipa
           if-no-files-found: error
       - uses: actions/upload-artifact@v7.0.2
         if: always()

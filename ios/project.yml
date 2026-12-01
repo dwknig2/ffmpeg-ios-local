@@ -7,7 +7,6 @@ settings:
   base:
     SWIFT_VERSION: '5.0'
     TARGETED_DEVICE_FAMILY: '1,2'
-    CODE_SIGNING_ALLOWED: NO
     MARKETING_VERSION: '0.2.1'
     CURRENT_PROJECT_VERSION: '4'
 targets:
@@ -24,28 +23,20 @@ targets:
     dependencies:
       - framework: Vendor/Frameworks/ffmpegkit.xcframework
         embed: true
-        codeSign: false
       - framework: Vendor/Frameworks/libavcodec.xcframework
         embed: true
-        codeSign: false
       - framework: Vendor/Frameworks/libavdevice.xcframework
         embed: true
-        codeSign: false
       - framework: Vendor/Frameworks/libavfilter.xcframework
         embed: true
-        codeSign: false
       - framework: Vendor/Frameworks/libavformat.xcframework
         embed: true
-        codeSign: false
       - framework: Vendor/Frameworks/libavutil.xcframework
         embed: true
-        codeSign: false
       - framework: Vendor/Frameworks/libswresample.xcframework
         embed: true
-        codeSign: false
       - framework: Vendor/Frameworks/libswscale.xcframework
         embed: true
-        codeSign: false
   LocalCutTests:
     type: bundle.unit-test
     platform: iOS

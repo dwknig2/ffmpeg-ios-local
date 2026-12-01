@@ -96,12 +96,14 @@ struct StudioView: View {
 
     private var viewer: some View {
         ZStack(alignment: .topTrailing) {
-            if model.externalDisplays == 0 && model.playback.hasSelection {
-                NativePlayerController(player: model.playback.player)
+            if model.externalDisplays == 0 && model.playback.hasSelection && !showFullscreen {
+                NativePlayerController(player: model.playback.player, showsPlaybackControls: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.externalDisplays > 0 {
                 VStack(spacing: 10) { Image(systemName: "display.2").font(.largeTitle); Text("Playing on external canvas") }
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if showFullscreen {
+                Color.black.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ContentUnavailableView("Choose a video", systemImage: "film", description: Text("Import a recording or open it from your library."))
             }
@@ -116,16 +118,11 @@ struct StudioView: View {
                         NativeRoutePicker().frame(width: 40, height: 40)
                             .accessibilityLabel("AirPlay route")
                     }
-                    Button { showFullscreen = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").padding(10).background(.black.opacity(0.65), in: Circle()) }
-                        .accessibilityLabel("Expand video fullscreen")
-                        .accessibilityIdentifier("fullscreenButton")
-                }
-                Spacer()
-                HStack {
-                    Text(model.playback.selection == .source ? "ORIGINAL · UNFILTERED" : "RENDERED RESULT")
-                        .font(.caption2.weight(.bold)).tracking(1).padding(8).background(.black.opacity(0.65), in: Capsule())
-                    Spacer()
-                    if model.playback.isWaiting { ProgressView().tint(.white).padding(8).background(.black.opacity(0.65), in: Circle()) }
+                    if model.externalDisplays == 0 {
+                        Button { showFullscreen = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").padding(10).background(.black.opacity(0.65), in: Circle()) }
+                            .accessibilityLabel("Expand video fullscreen")
+                            .accessibilityIdentifier("fullscreenButton")
+                    }
                 }
             }.padding(14)
         }
@@ -149,16 +146,26 @@ struct StudioView: View {
                 Spacer()
                 Text(PlaybackController.timestamp(model.playback.duration)).monospacedDigit()
             }.font(.caption2.weight(.medium))
-            TrimRangeTimeline(start: $model.start, end: $model.end, duration: model.duration,
-                              playhead: model.playback.time, seek: { model.playback.seek(to: $0) })
-                .frame(height: 34)
-                .disabled(model.playback.selection != .source)
+            if model.playback.selection == .source {
+                TrimRangeTimeline(start: $model.start, end: $model.end, duration: model.duration,
+                                  playhead: model.playback.time, seek: { model.playback.seek(to: $0) })
+                    .frame(height: 34)
+            } else {
+                Slider(value: Binding(
+                    get: { model.playback.time },
+                    set: { model.playback.seek(to: $0) }
+                ), in: 0...max(0.01, model.playback.duration))
+                    .accessibilityLabel("Rendered result playhead")
+            }
             HStack(spacing: 16) {
                 Button { model.markStart() } label: { Label("Set In", systemImage: "lefttriangle") }
-                Button { model.playback.skip(-10) } label: { Image(systemName: "gobackward.10") }.accessibilityLabel("Back 10 seconds")
-                Button { model.playback.toggle() } label: { Image(systemName: model.playback.isPlaying ? "pause.fill" : "play.fill").font(.title3).frame(width: 38, height: 38).background(.mint, in: Circle()).foregroundStyle(.black) }.accessibilityLabel(model.playback.isPlaying ? "Pause" : "Play")
-                Button { model.playback.skip(10) } label: { Image(systemName: "goforward.10") }.accessibilityLabel("Forward 10 seconds")
+                    .disabled(model.playback.selection != .source)
+                Spacer()
+                Text("Play and seek with the video controls")
+                    .font(.caption2).foregroundStyle(.secondary)
+                Spacer()
                 Button { model.markEnd() } label: { Label("Set Out", systemImage: "righttriangle") }
+                    .disabled(model.playback.selection != .source)
             }.buttonStyle(.plain).font(.caption.weight(.semibold))
             HStack(spacing: 10) {
                 Menu {

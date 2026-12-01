@@ -24,7 +24,7 @@ Requirements to build in coherent slices:
 - Playback state is represented by phases (`loading`, `ready`, `playing`, `waiting`, `paused`, `ended`, `failed`) rather than inferred from `rate`.
 - `AVPlayerViewController` owns native transport inline and fullscreen; `AVRoutePickerView` provides the native AirPlay route picker. SwiftUI models use `@Observable` / `@Bindable` for narrow state updates.
 - The same playback controller is handed between inline and fullscreen; only one player controller is mounted at a time. Source trim handles are shown for the original, while the rendered result has its own playhead.
-- Playback unit tests check one-player identity, item switching, route policy, output clearing, transport settings, and a generated local movie that reaches ready, playing, seek, and ended states.
+- Playback unit tests check one-player identity, item switching, route policy, output clearing, transport settings, a generated local movie that reaches ready, playing, seek, and ended states, playback resuming after a scrub, and reopening a valid source after an unreadable item.
 - The module extraction passed the Mac runner at commit `a657804`; the playback lifecycle test and prior UI controls passed at `1564bb6`. Inline AVKit transport, source/result playheads, simulator tests, unsigned device build, and IPA verification passed at `f346ab3` in run `46618200466`.
 
 ## Rebuild guardrails
@@ -58,7 +58,7 @@ Requirements to build in coherent slices:
 
 The GitHub Actions workflow is the available macOS/Xcode runner. It fetches the pinned FFmpeg frameworks, generates the project, runs simulator/unit/UI tests, builds the unsigned device app, packages/verifies the IPA, and uploads the artifact. It publishes direct unsigned releases only on `main`.
 
-Commits `a657804`, `1564bb6`, `f346ab3`, `5bb9c27`, and `7b921ce` passed the macOS workflow, including simulator tests, unsigned device build, IPA package verification, and artifact upload. Run `46627826146` executed 17 tests with no failures; run `46628747780` executed 19 with no failures, including legacy manifest decoding and catalog metadata round-trip. The current app head has searchable library metadata and backward-compatible catalog fields. Next, improve the test-render comparison flow and add playback failure/reopen and scrub continuity coverage. Then validate rotation, PiP, AirPlay, and the dedicated external display on a physical device.
+Commits `a657804`, `1564bb6`, `f346ab3`, `5bb9c27`, and `7b921ce` passed the macOS workflow, including simulator tests, unsigned device build, IPA package verification, and artifact upload. Run `46627826146` executed 17 tests with no failures; run `46628747780` executed 19 with no failures, including legacy manifest decoding and catalog metadata round-trip. Run `46630210120` executed 20 unit tests and 1 UI launch test with no failures, and passed the unsigned device build, IPA verification, and artifact upload. It includes scrub-resume and failed-item recovery coverage. Next, improve the test-render comparison flow. Then validate rotation, PiP, AirPlay, and the dedicated external display on a physical device.
 
 ## FFmpeg version status
 

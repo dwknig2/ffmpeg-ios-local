@@ -40,10 +40,13 @@ Requirements to build in coherent slices:
 
 - `ios/project.yml`: XcodeGen project, iOS 17 minimum, native test targets, and embedded FFmpeg frameworks.
 - `ios/LocalCut/App.swift` and `Info.plist`: UIKit lifecycle and external-display scene registration. Preserve external-scene support while rebuilding the UI.
-- `ios/LocalCut/PlaybackController.swift`: current rewrite playback session.
+- `ios/LocalCut/PlaybackController.swift`: shared rewrite playback session.
 - `ios/LocalCut/PlaybackDesk.swift`: AVKit player controller, route picker, and external canvas view.
-- `ios/LocalCut/StudioView.swift`: legacy editor UI being replaced in later slices.
-- `ios/LocalCut/StudioModel.swift`: legacy combined library/edit/export model; first state migration is in progress.
+- `ios/LocalCut/MediaLibraryStore.swift`: library persistence, import, source probing, and compatibility preview.
+- `ios/LocalCut/EditingProject.swift`: trim, crop, codec, and FFmpeg edit intent.
+- `ios/LocalCut/RenderCoordinator.swift`: Apple/FFmpeg export jobs and diagnostics.
+- `ios/LocalCut/StudioModel.swift`: composition root and temporary facade for the migrating screens.
+- `ios/LocalCut/StudioView.swift`: phone editor shell with timeline, playback settings, focused sheets, and fullscreen.
 - `ios/LocalCut/FFmpegService.swift`: native FFmpeg bridge and encoder/filter argument generation. Reassess and split its responsibilities as the export architecture is rebuilt.
 - `ios/LocalCut/Geometry.swift`: crop/trim geometry helpers; review before reusing.
 - `ios/LocalCut/Notices/`: bundled third-party license and provenance files.
@@ -54,4 +57,8 @@ Requirements to build in coherent slices:
 
 The GitHub Actions workflow is the available macOS/Xcode runner. It fetches the pinned FFmpeg frameworks, generates the project, runs simulator/unit/UI tests, builds the unsigned device app, packages/verifies the IPA, and uploads the artifact. It publishes direct unsigned releases only on `main`.
 
-The editor/player rewrite still needs a full macOS runner pass. After the first build is green, add tests for playback readiness/failure/end/reopen, source-output switching, scrubbing, and inline/fullscreen transport continuity. Then validate rotation, PiP, AirPlay, and the dedicated external display on the user's phone/receiver.
+The module extraction at commit `a657804` passed the macOS runner: simulator tests, unsigned device build, IPA package verification, and artifact upload. The screen updates and trim-state tests are in progress on the rewrite branch. Next, move screen features onto their focused stores, improve the media catalog and test-render comparison flow, and add lifecycle tests for playback readiness/failure/end/reopen and scrub continuity. Then validate rotation, PiP, AirPlay, and the dedicated external display on the user's phone/receiver.
+
+## FFmpeg version status
+
+Upstream FFmpeg's newest stable tag observed on 2026-12-01 is `n9.1`. The app still builds the retired FFmpegKit `6.0-80adc` full-GPL XCFramework set from a pinned fork commit (`8006263515e85a382052fd6388ed57b6a019811c`). This is not current upstream FFmpeg. Do not change only the version label: replacing it requires building and validating iOS device/simulator XCFrameworks, confirming VideoToolbox encoders and the required filters, updating the Objective-C bridge, and retaining notices/provenance.

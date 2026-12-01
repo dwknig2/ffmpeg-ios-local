@@ -160,6 +160,34 @@ struct StudioView: View {
                 Button { model.playback.skip(10) } label: { Image(systemName: "goforward.10") }.accessibilityLabel("Forward 10 seconds")
                 Button { model.markEnd() } label: { Label("Set Out", systemImage: "righttriangle") }
             }.buttonStyle(.plain).font(.caption.weight(.semibold))
+            HStack(spacing: 10) {
+                Menu {
+                    ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { speed in
+                        Button {
+                            model.playback.rate = speed
+                            if model.playback.isPlaying { model.playback.play() }
+                        } label: {
+                            if model.playback.rate == speed { Label(String(format: "%g×", speed), systemImage: "checkmark") }
+                            else { Text(String(format: "%g×", speed)) }
+                        }
+                    }
+                } label: {
+                    Label(String(format: "%g×", model.playback.rate), systemImage: "speedometer")
+                        .frame(minHeight: 32)
+                }
+                .accessibilityLabel("Playback speed")
+                Button { model.playback.muted.toggle() } label: {
+                    Image(systemName: model.playback.muted || model.playback.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .frame(width: 28, height: 32)
+                }
+                .accessibilityLabel(model.playback.muted ? "Unmute" : "Mute")
+                Slider(value: $model.playback.volume, in: 0...1)
+                    .frame(maxWidth: 110)
+                    .accessibilityLabel("Playback volume")
+                Spacer(minLength: 0)
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
         }
         .disabled(model.exporting || model.inspecting)
     }
@@ -283,13 +311,6 @@ struct StudioView: View {
                     }.pickerStyle(.segmented).frame(maxWidth: 220)
                 }
                 Spacer()
-                HStack {
-                    Button { model.playback.skip(-10) } label: { Image(systemName: "gobackward.10") }
-                    Spacer()
-                    Button { model.playback.toggle() } label: { Image(systemName: model.playback.isPlaying ? "pause.fill" : "play.fill").font(.largeTitle) }
-                    Spacer()
-                    Button { model.playback.skip(10) } label: { Image(systemName: "goforward.10") }
-                }.padding(.horizontal, 42).padding(.bottom, 30)
             }.padding(.top, 12).foregroundStyle(.white)
         }.statusBarHidden().accessibilityIdentifier("fullscreenPlayer")
     }

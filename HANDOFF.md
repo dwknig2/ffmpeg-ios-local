@@ -4,18 +4,18 @@ Updated 2026-12-01. This file preserves project context; inspect the checkout, a
 
 ## Immediate task
 
-**Redesign the native iOS editor into a polished, video-first application.** The user has a working backend but finds the current long SwiftUI settings form clunky and substantially worse than familiar editors and the earlier web dashboard. The redesign was agreed upon but has NOT been implemented yet.
+**Continue finishing the native video-first editor.** The core redesign is implemented and merged: video viewer, phone fullscreen, source/result selection, timeline/transport, focused Crop/Cleanup/Color/Audio/Export panels, external canvas and both export backends are present. Preserve these working paths while polishing usability and fixing concrete bugs.
 
-Proceed with the coherent editor/playback UI block, preserving the functional native backends. Do not restart the app from scratch, substitute a web view for the native editor, or spend another milestone adding backend scaffolding without a usable interface.
+The latest polish improves landscape phone layout, anchors trim-handle drags to the gesture origin, adds VoiceOver adjustment/value support, and makes advanced FFmpeg diagnostics available from the export sheet for either engine. Keep building on this native editor. Do not restart the app from scratch, substitute a web view for the native editor, or reopen signing work unless a build failure blocks app validation.
 
 Use familiar interaction patterns from CapCut, VSCO, Darkroom and established media players. Original implementation and appropriately licensed open-source components are welcome; there is no requirement to copy proprietary code/assets. The user clarified that all reuse should respect licenses.
 
 ### Agreed design requirements
 
-- A large video viewer with an obvious **expand/fullscreen button on the phone**, portrait and landscape fullscreen, and a clear way back to editing. Phone fullscreen is missing today and is a basic requirement.
+- A large video viewer with an obvious **expand/fullscreen button on the phone**, portrait and landscape fullscreen, and a clear way back to editing. This is implemented; validate on a physical phone when available.
 - One authoritative Source/Output playback selection, shared by inline view, fullscreen, phone controls and external canvas. Avoid two AVPlayers/AVPlayerViewControllers independently attempting to AirPlay the source and output.
 - A timeline immediately under the viewer: scrubbing, playhead time, trim handles and transport controls together.
-- Bottom editing tools: **Crop, Cleanup, Color, Audio, Export**. Focused panels/sheets with appropriate sliders, dropdowns and presets instead of a long form.
+- Bottom editing tools: **Crop, Cleanup, Color, Audio, Export**. Focused panels/sheets with appropriate sliders, dropdowns and presets are implemented.
 - Easy original/result comparison and short processed preview renders. Clearly distinguish an unfiltered source preview from a rendered result; do not pretend a slider updates a filtered preview unless implemented.
 - A clear export sheet covering encoder, quality/bitrate, resolution, FPS, audio, progress and cancellation. Keep advanced FFmpeg arguments/logs accessible without putting implementation details in the normal editing path.
 - Preserve import/library, test/full export, result sharing, both export backends and external-display support.
@@ -34,10 +34,10 @@ Personal use means the user is willing to include GPL codecs/components under th
 ## Repository and verified state
 
 - Private repository: https://github.com/dwknig2/ffmpeg-ios-local
-- Working branch so far: `main`.
-- Base immediately before this handoff: `39761517dfef2ae79c4e30556610e56b8b5161cc` (Node 24 workflow action update).
+- Working branch: `work`.
+- Current editor polish commit: `902ffef0` (`Polish native editor landscape and trim controls`).
 - Native app: version **0.2.1**, build **4**, iOS **17+**.
-- Latest verified CI for that base: https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/46365974284 — success.
+- Latest macOS runner validation: https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/46606249873. All 12 unit tests (including real FFmpeg encodes) and the UI launch/import test passed; the unsigned device build succeeded. The job then stopped in Xcode automatic provisioning (`No Accounts` / no matching development profile), before IPA packaging. This is outside the editor changes.
 - Latest verified release at handoff: `ios-build-10-1`; direct asset is `LocalCut-unsigned.ipa`. Query Releases again before handing out a link.
 - Source/output routing fix: `22bdd50`, followed by `4a5a8aa` for explicit audio session setup and output play action.
 - Native FFmpeg integration: `ece3e6f`, with follow-up audio/filter fixes through `df3d4f0`.
@@ -51,11 +51,11 @@ The old browser prototype is retained in `web/`; focus this task on `ios/`.
 - `ios/project.yml`: XcodeGen project definition, iOS targets, embedded framework dependencies and versions. Generated `.xcodeproj` is ignored; edit the YAML/source, not only a generated project.
 - `ios/LocalCut/App.swift`: UIKit lifecycle, primary/external scene delegates, SwiftUI root hosting and playback audio session configuration.
 - `ios/LocalCut/Info.plist`: explicit scene registrations. Preserve them; an early build lacked an adequate launch verification and the user reported a blank app.
-- `ios/LocalCut/StudioView.swift`: current Form-based library/editor/export UI; main redesign target.
+- `ios/LocalCut/StudioView.swift`: native video-first editor, responsive viewer/timeline layout, focused editing sheets, fullscreen player and export sheet.
 - `ios/LocalCut/StudioModel.swift`: persistent library, imports, source metadata, edit/export state, Apple export, FFmpeg export, engine logs and inspection.
 - `ios/LocalCut/PlaybackController.swift`: owns source/output AVPlayers, explicit selection, route eligibility, transport state, seek/skip/speed/mute/volume and output replacement.
 - `ios/LocalCut/PlaybackDesk.swift`: current shared playback controls, AVPlayerLayer display surface, AirPlay route picker and external canvas.
-- `ios/LocalCut/FFmpegControls.swift`: current native editing/export settings. Reuse its options/bindings while redesigning presentation.
+- `ios/LocalCut/FFmpegControls.swift`: focused native editing/export settings and advanced FFmpeg diagnostics.
 - `ios/LocalCut/FFmpegService.swift`: native session wrapper plus FFmpegOptions argument builder/quoting.
 - `ios/LocalCut/FFmpegBridge.h` / `.m`: Objective-C bridge to the native FFmpegKit APIs; Swift bridging header set in project.yml.
 - `ios/LocalCut/Geometry.swift`: orientation-aware Apple crop/export geometry and trim validation.
@@ -128,9 +128,9 @@ Actions artifacts wrap even an IPA in another ZIP; **give the user the direct Re
 
 ## Validation and next-session execution
 
-The last full suite passed 11 tests: 4 geometry, 2 FFmpeg, 4 playback policy, 1 launch/import UI. FFmpeg tests generate actual media and encode via x264/x265 with crop/denoise/color/audio; they are not only mocks. Route policy tests do not reproduce a real receiver.
+The latest full suite passed 13 tests: 6 geometry, 2 FFmpeg, 4 playback policy, and 1 launch/import UI. FFmpeg tests generate actual media and encode via x264/x265 with crop/denoise/color/audio; they are not only mocks. Route policy tests do not reproduce a real receiver. The unsigned device build also passed; real-device orientation, fullscreen and AirPlay behavior still need phone validation.
 
-Before editing, inspect git status/branch and preserve user work. Implement the related UI/fullscreen/timeline/panel/export work as a coherent block, then run appropriate simulator checks and the existing media tests. Use real interactions/screenshots to assess layout, orientation, fullscreen enter/exit and transport ownership. Add meaningful regression coverage for fullscreen and shared playback; avoid tests that only repeat implementation details. Validate phone layouts in portrait/landscape and iPad if available. Clearly report what still needs physical-device testing.
+Before editing, inspect git status/branch and preserve user work. The core UI/fullscreen/timeline/panel/export work is already implemented. For current polish, run the existing simulator and media checks on the macOS GitHub runner. Use screenshots or UI interactions when available to assess layout/orientation/fullscreen enter/exit and transport ownership. Validate phone layouts in portrait/landscape and iPad if available. Clearly report what still needs physical-device testing.
 
 If working on a Mac, use the LocalCut scheme and an available iPhone simulator; `.github/workflows/ios-ipa.yml` contains the precise xcodebuild commands. If local host is Linux/Windows, do not claim local iOS compile success; use GitHub Actions when ready. GitHub authentication in the local CLI must come from the user's own `gh`/Git setup; Cloud credentials do not transfer.
 

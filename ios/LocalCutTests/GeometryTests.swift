@@ -28,4 +28,19 @@ final class GeometryTests: XCTestCase {
         XCTAssertFalse(FrameGeometry.validRange(start: 5, end: 41, duration: 40))
         XCTAssertFalse(FrameGeometry.validRange(start: .nan, end: 30, duration: 40))
     }
+
+    func testTimelineHandleTranslationUsesGestureOrigin() {
+        let firstUpdate = TrimTimelineMath.startValue(origin: 5, translation: 30, width: 300, duration: 60, end: 25)
+        let laterUpdate = TrimTimelineMath.startValue(origin: 5, translation: 60, width: 300, duration: 60, end: 25)
+        XCTAssertEqual(firstUpdate, 11, accuracy: 0.001)
+        XCTAssertEqual(laterUpdate, 17, accuracy: 0.001, "Drag translations are measured from the gesture start, not the last rendered position")
+    }
+
+    func testTimelineHandlesKeepValidRangeAtBounds() {
+        XCTAssertEqual(TrimTimelineMath.startValue(origin: 2, translation: -1000, width: 300, duration: 10, end: 4), 0)
+        XCTAssertEqual(TrimTimelineMath.startValue(origin: 3.9, translation: 1000, width: 300, duration: 10, end: 4), 3.9, accuracy: 0.001)
+        XCTAssertEqual(TrimTimelineMath.endValue(origin: 8, translation: 1000, width: 300, duration: 10, start: 4), 10)
+        XCTAssertEqual(TrimTimelineMath.endValue(origin: 4, translation: -1000, width: 300, duration: 10, start: 4), 4.1, accuracy: 0.001)
+        XCTAssertTrue(FrameGeometry.validRange(start: 4, end: 4.1, duration: 10))
+    }
 }

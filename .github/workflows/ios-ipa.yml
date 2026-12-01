@@ -32,7 +32,7 @@ jobs:
           -parallel-testing-enabled NO -resultBundlePath build/TestResults.xcresult CODE_SIGNING_ALLOWED=NO
       - name: Build unsigned device app
         run: >-
-          xcodebuild build -project ios/LocalCut.xcodeproj -target LocalCut
+          xcodebuild build -project ios/LocalCut.xcodeproj -scheme LocalCut
           -configuration Release -sdk iphoneos -destination 'generic/platform=iOS'
           -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
       - name: Check signing secrets
@@ -102,7 +102,7 @@ jobs:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
         run: >-
-          xcodebuild build -project ios/LocalCut.xcodeproj -target LocalCut
+          xcodebuild build -project ios/LocalCut.xcodeproj -scheme LocalCut
           -configuration Release -sdk iphoneos -destination 'generic/platform=iOS'
           -derivedDataPath build/signed-device
           -allowProvisioningUpdates

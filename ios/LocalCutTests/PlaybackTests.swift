@@ -93,8 +93,45 @@ final class PlaybackTests: XCTestCase {
         playback.play()
         let started = await waitUntil(timeout: 2) { playback.phase == .playing }
         XCTAssertTrue(started, "Play must move the shared player into the playing state")
+
+        playback.beginScrub()
+        XCTAssertTrue(playback.isScrubbing)
+        XCTAssertFalse(playback.isPlaying, "Scrubbing pauses transport while the user moves the playhead")
+        playback.endScrub(at: 0.8)
+        let resumed = await waitUntil(timeout: 2) { playback.phase == .playing && playback.time >= 0.7 }
+        XCTAssertTrue(resumed, "Finishing a scrub must resume playback when playback was active before the scrub")
+
         let ended = await waitUntil(timeout: 4) { playback.phase == .ended }
         XCTAssertTrue(ended, "End of item must be reflected in the shared playback phase")
+    }
+
+    func testFailedItemCanBeReopenedWithAPlayableSource() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fixture = folder.appendingPathComponent("reopened.mp4")
+        try await FFmpegService().execute([
+            "-y", "-f", "lavfi", "-i", "testsrc2=size=64x96:rate=12",
+            "-t", "1", "-an", "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p", fixture.path
+        ])
+
+        let playback = PlaybackController()
+        playback.setSource(AVPlayerItem(url: folder.appendingPathComponent("missing.mp4")))
+        let failed = await waitUntil(timeout: 5) {
+            if case .failed = playback.phase { return true }
+            return false
+        }
+        XCTAssertTrue(failed, "An unreadable local item must report a failed playback phase")
+        XCTAssertNotNil(playback.error)
+
+        playback.setSource(AVPlayerItem(url: fixture))
+        let reopened = await waitUntil(timeout: 5) { playback.phase == .ready || playback.phase == .paused }
+        XCTAssertTrue(reopened, "Opening a valid source after a failure must leave the failed phase")
+        XCTAssertNil(playback.error, "Opening a new item must clear the old failure")
+
+        playback.play()
+        let started = await waitUntil(timeout: 2) { playback.phase == .playing }
+        XCTAssertTrue(started, "A reopened source must be playable without recreating the playback controller")
     }
 
     private func waitUntil(timeout: TimeInterval, predicate: () -> Bool) async -> Bool {

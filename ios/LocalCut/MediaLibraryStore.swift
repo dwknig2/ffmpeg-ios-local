@@ -7,6 +7,17 @@ struct MediaItem: Codable, Identifiable {
     let filename: String
     let title: String
     let imported: Date
+    var duration: Double? = nil
+    var width: Int? = nil
+    var height: Int? = nil
+
+    var details: String {
+        let size: String?
+        if let width, let height { size = "\(width) × \(height)" }
+        else { size = nil }
+        let length = duration.map(PlaybackController.timestamp)
+        return [size, length].compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
 enum StudioError: LocalizedError {
@@ -78,7 +89,7 @@ final class MediaLibraryStore {
             let item = MediaItem(id: UUID(), filename: filename, title: url.lastPathComponent, imported: Date())
             var updated = items
             updated.insert(item, at: 0)
-            do { try JSONEncoder().encode(updated).write(to: manifest, options: .atomic) }
+            do { try persist(updated) }
             catch { try? FileManager.default.removeItem(at: destination); throw error }
             items = updated
             await select(item)
@@ -120,6 +131,7 @@ final class MediaLibraryStore {
 
             let oriented = CGRect(origin: .zero, size: natural).applying(preferred).standardized.size
             sourceInfo = "\(Int(oriented.width)) × \(Int(oriented.height)) · \(Int(mediaDuration.seconds)) seconds"
+            updateMetadata(for: item.id, duration: mediaDuration.seconds, width: Int(oriented.width), height: Int(oriented.height))
             duration = mediaDuration.seconds
             asset = next
             appleExportAvailable = true
@@ -143,6 +155,7 @@ final class MediaLibraryStore {
                 guard token == selectionToken else { return }
                 duration = previewDuration.seconds
                 sourceInfo = "FFmpeg preview · \(Int(size.width)) × \(Int(size.height)) · \(Int(duration)) seconds"
+                updateMetadata(for: item.id, duration: duration, width: Int(size.width), height: Int(size.height))
                 asset = previewAsset
                 appleExportAvailable = false
                 playback.setSource(AVPlayerItem(asset: previewAsset))
@@ -166,5 +179,24 @@ final class MediaLibraryStore {
             throw StudioError.message("FFmpeg could not decode this media into a preview.")
         }
         return proxy
+    }
+
+    private func updateMetadata(for id: UUID, duration: Double, width: Int, height: Int) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        var updated = items
+        updated[index].duration = duration
+        updated[index].width = width
+        updated[index].height = height
+        do {
+            try persist(updated)
+            items = updated
+        } catch {
+            status = "Could not save library details: \(error.localizedDescription)"
+        }
+    }
+
+    private func persist(_ items: [MediaItem]) throws {
+        let data = try JSONEncoder().encode(items)
+        try data.write(to: manifest, options: .atomic)
     }
 }

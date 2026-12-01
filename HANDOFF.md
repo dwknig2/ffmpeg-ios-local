@@ -43,7 +43,7 @@ Requirements to build in coherent slices:
 - `ios/LocalCut/App.swift` and `Info.plist`: UIKit lifecycle and external-display scene registration. Preserve external-scene support while rebuilding the UI.
 - `ios/LocalCut/PlaybackController.swift`: shared rewrite playback session.
 - `ios/LocalCut/PlaybackDesk.swift`: AVKit player controller, route picker, and external canvas view.
-- `ios/LocalCut/MediaLibraryStore.swift`: library persistence, import, source probing, and compatibility preview.
+- `ios/LocalCut/MediaLibraryStore.swift`: library persistence, import, source probing, compatibility preview, and backward-compatible duration/resolution metadata.
 - `ios/LocalCut/EditingProject.swift`: trim, crop, codec, and FFmpeg edit intent with a versioned per-video recipe in local preferences.
 - `ios/LocalCut/RenderCoordinator.swift`: Apple/FFmpeg export jobs and diagnostics.
 - `ios/LocalCut/StudioModel.swift`: composition root and temporary facade for the migrating screens.
@@ -58,7 +58,7 @@ Requirements to build in coherent slices:
 
 The GitHub Actions workflow is the available macOS/Xcode runner. It fetches the pinned FFmpeg frameworks, generates the project, runs simulator/unit/UI tests, builds the unsigned device app, packages/verifies the IPA, and uploads the artifact. It publishes direct unsigned releases only on `main`.
 
-Commits `a657804`, `1564bb6`, `f346ab3`, and `5bb9c27` passed the macOS workflow, including simulator tests, unsigned device build, IPA package verification, and artifact upload. Run `46627826146` executed 17 simulator tests with no failures, including per-video recipe restoration and trim clamping. Next, move screens onto their focused stores, improve the media catalog and test-render comparison flow, and add playback failure/reopen and scrub continuity coverage. Then validate rotation, PiP, AirPlay, and the dedicated external display on a physical device.
+Commits `a657804`, `1564bb6`, `f346ab3`, and `5bb9c27` passed the macOS workflow, including simulator tests, unsigned device build, IPA package verification, and artifact upload. Run `46627826146` executed 17 simulator tests with no failures, including per-video recipe restoration and trim clamping. The current slice adds searchable library metadata while preserving old manifests. Next, improve the test-render comparison flow and add playback failure/reopen and scrub continuity coverage. Then validate rotation, PiP, AirPlay, and the dedicated external display on a physical device.
 
 ## FFmpeg version status
 

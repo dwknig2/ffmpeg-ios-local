@@ -17,6 +17,7 @@ struct StudioView: View {
     @State private var showLibrary = false
     @State private var showFullscreen = false
     @State private var panel: EditorPanel?
+    @State private var libraryQuery = ""
 
     var body: some View {
         NavigationStack {
@@ -230,14 +231,49 @@ struct StudioView: View {
 
     private var librarySheet: some View {
         NavigationStack {
-            List(model.library) { item in
-                Button {
-                    Task { await model.select(item); showLibrary = false }
-                } label: {
-                    HStack { Image(systemName: "video").foregroundStyle(.mint); VStack(alignment: .leading) { Text(item.title).lineLimit(1); Text(item.imported, style: .date).font(.caption).foregroundStyle(.secondary) }; Spacer(); if item.id == model.selectedID { Image(systemName: "checkmark.circle.fill").foregroundStyle(.mint) } }
-                }.disabled(model.exporting || model.importing || model.inspecting)
-            }.navigationTitle("Library").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showLibrary = false } } }
+            List {
+                if model.library.isEmpty {
+                    ContentUnavailableView("Library is empty", systemImage: "film.stack", description: Text("Import videos to build your local catalog."))
+                } else if filteredLibrary.isEmpty {
+                    ContentUnavailableView("No matching videos", systemImage: "magnifyingglass", description: Text("Try a different title or resolution."))
+                } else {
+                    ForEach(filteredLibrary) { item in
+                        Button {
+                            Task { await model.select(item); showLibrary = false }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: "video.fill").foregroundStyle(.mint).frame(width: 28)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.title).lineLimit(1)
+                                    HStack(spacing: 8) {
+                                        if !item.details.isEmpty { Text(item.details) }
+                                        Text(item.imported, style: .date)
+                                    }
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer()
+                                if item.id == model.selectedID { Image(systemName: "checkmark.circle.fill").foregroundStyle(.mint) }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(model.exporting || model.importing || model.inspecting)
+                    }
+                }
+            }
+            .searchable(text: $libraryQuery, prompt: "Search videos")
+            .navigationTitle("Library")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showLibrary = false } } }
         }.preferredColorScheme(.dark)
+    }
+
+    private var filteredLibrary: [MediaItem] {
+        let query = libraryQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return model.library }
+        return model.library.filter {
+            $0.title.localizedCaseInsensitiveContains(query)
+                || $0.details.localizedCaseInsensitiveContains(query)
+        }
     }
 
     private func panelSheet(_ selected: EditorPanel) -> some View {

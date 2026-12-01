@@ -44,3 +44,11 @@ Source and output now belong to one playback controller. A segmented **Source / 
 Playback controls stay on the phone: play/pause, seek, ±10 seconds, speed, mute and volume. A new export does not automatically hijack source playback; choose Output or tap Watch output on player/canvas. Clearing/replacing an output drops its old playback item. Switching selections pauses both players, retains their independent playback positions, and reconnects the presentation surface. Disconnecting a dedicated canvas preserves the selection and returns that player to the phone. Trim markers use source time only; select Source before marking.
 
 The AirPlay button in the phone transport supports normal media streaming when no dedicated scene is connected. Real AirPlay receiver handoff and external-display behavior need device testing; simulator tests cover selection, route policy, output replacement, controls and disconnect state.
+
+## Native-first media stack and format fallback
+
+Use AVFoundation/AVKit for source inspection, playback, crop/trim and the system-managed H.264/HEVC export whenever the imported format is supported. Core Image video-composition handlers can provide native per-frame effects for preview and export; VideoToolbox is the native API for explicit hardware encoding. Apple-native formats and APIs should be the default path; FFmpeg remains the compatibility and advanced-processing engine for codecs, filters, and software encoding Apple does not provide.
+
+When AVFoundation rejects an imported video, Local Cut now attempts a temporary FFmpeg H.264/AAC proxy for AVPlayer preview while retaining the imported original path for FFmpeg export. Apple export is unavailable for that item. This fallback requires enough time and storage to transcode the source; it is not a universal in-place decoder.
+
+FFmpeg version decision (2026-12-01): the bundled mirror remains FFmpeg 6.0 generation. FFmpeg upstream currently lists 9.1 as latest stable, while the original FFmpegKit project's official source continuation has its latest iOS/iPadOS source-only release at FFmpegKitNext 9.0.2. Qualify that pinned source build for this app's GPL codecs, filters, VideoToolbox, simulator slices, licensing notices, and signing before replacing the known-good XCFrameworks. Do not update by swapping in an unaudited third-party binary.

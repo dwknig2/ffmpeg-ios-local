@@ -100,9 +100,16 @@ jobs:
           if contents.count(pinned) != 1:
               raise SystemExit('Expected one FFmpeg n9.0.2 source pin in FFmpegKitNext')
           source.write_text(contents.replace(pinned, 'SOURCE_ID="n9.1"', 1))
+          configure = Path('build/ffmpeg-kit-next/scripts/apple/ffmpeg.sh')
+          contents = configure.read_text()
+          obsolete = '      CONFIGURE_POSTFIX+=" --disable-opengl"'
+          if contents.count(obsolete) != 1:
+              raise SystemExit('Expected one obsolete OpenGL configure option in FFmpegKitNext')
+          configure.write_text(contents.replace(obsolete, '      # FFmpeg n9.1 disables OpenGL by default and removed this option.', 1))
           PYTHON
           printf 'FFmpegKitNext commit: %s\n' "$(git -C build/ffmpeg-kit-next rev-parse HEAD)" >> build/provenance.txt
           printf 'FFmpeg source: arthenica/FFmpeg n9.1\n' >> build/provenance.txt
+          printf 'Compatibility patch: omit removed --disable-opengl configure flag (OpenGL is disabled by default)\n' >> build/provenance.txt
           printf 'Build: GPL, x264, x265, iOS VideoToolbox, arm64 device and simulator\n' >> build/provenance.txt
       - name: Install Nix
         uses: cachix/install-nix-action@v31

@@ -11,6 +11,7 @@ private enum EditorPanel: String, Identifiable, CaseIterable {
 }
 
 struct StudioView: View {
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @ObservedObject var model: StudioModel
     @State private var showImporter = false
     @State private var showLibrary = false
@@ -52,24 +53,45 @@ struct StudioView: View {
     }
 
     private var editor: some View {
-        VStack(spacing: 0) {
-            viewer
-                .frame(maxWidth: .infinity)
-                .frame(height: 300)
-                .background(.black)
-            timeline
-                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 18)
-                .background(Color(uiColor: .secondarySystemBackground))
-            HStack {
-                Text(model.library.first(where: { $0.id == model.selectedID })?.title ?? "Video")
-                    .font(.headline).lineLimit(1)
-                Spacer()
-                Text(model.sourceInfo).font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal, 18).padding(.vertical, 12)
-            Spacer(minLength: 0)
-            toolBar
+        GeometryReader { geometry in
+            if verticalSizeClass == .compact {
+                HStack(spacing: 0) {
+                    viewer
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(maxWidth: geometry.size.width * 0.58)
+                        .background(.black)
+                    VStack(spacing: 0) {
+                        timeline
+                            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 14)
+                            .background(Color(uiColor: .secondarySystemBackground))
+                        EditorMediaHeader(title: selectedTitle, sourceInfo: model.sourceInfo)
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                        Spacer(minLength: 0)
+                        toolBar
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    viewer
+                        .frame(maxWidth: .infinity)
+                        .frame(height: min(360, max(220, geometry.size.height * 0.40)))
+                        .background(.black)
+                    timeline
+                        .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 18)
+                        .background(Color(uiColor: .secondarySystemBackground))
+                    EditorMediaHeader(title: selectedTitle, sourceInfo: model.sourceInfo)
+                        .padding(.horizontal, 18).padding(.vertical, 12)
+                    Spacer(minLength: 0)
+                    toolBar
+                }
+            }
         }
         .background(Color(uiColor: .systemBackground))
+    }
+
+    private var selectedTitle: String {
+        model.library.first(where: { $0.id == model.selectedID })?.title ?? "Video"
     }
 
     private var viewer: some View {
@@ -89,6 +111,7 @@ struct StudioView: View {
                     Spacer()
                     Button { showFullscreen = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").padding(10).background(.black.opacity(0.65), in: Circle()) }
                         .accessibilityLabel("Expand video fullscreen")
+                        .accessibilityIdentifier("fullscreenButton")
                 }
                 Spacer()
                 HStack {
@@ -207,9 +230,11 @@ struct StudioView: View {
             Section("Output") {
                 Picker("Engine", selection: $model.exportEngine) { Text("FFmpeg · editing & codecs").tag("FFmpeg"); Text("Apple · basic export").tag("Apple").disabled(!model.appleExportAvailable) }
                 Picker("Codec", selection: $model.codec) { Text("HEVC").tag("HEVC"); Text("H.264").tag("H.264") }
-                if model.exportEngine == "FFmpeg" { FFmpegControls(model: model, scope: .export) }
-                else { Text("Apple manages encoder quality. Crop and trim apply; FFmpeg adjustments are unavailable.").font(.caption) }
+                if model.exportEngine == "Apple" {
+                    Text("Apple manages encoder quality. Crop and trim apply; FFmpeg adjustments are unavailable.").font(.caption)
+                }
             }
+            if model.exportEngine == "FFmpeg" { FFmpegControls(model: model, scope: .export) }
             Section("Render") {
                 if model.exporting {
                     ProgressView(value: Double(model.progress))
@@ -226,8 +251,7 @@ struct StudioView: View {
                     ShareLink(item: result) { Label("Share or save to Files", systemImage: "square.and.arrow.up") }
                 }
             }
-            Section("Advanced") {
-            }
+            AdvancedFFmpegControls(model: model)
         }
     }
 
@@ -257,17 +281,32 @@ struct StudioView: View {
     }
 }
 
+private struct EditorMediaHeader: View {
+    let title: String
+    let sourceInfo: String
+
+    var body: some View {
+        HStack {
+            Text(title).font(.headline).lineLimit(1)
+            Spacer(minLength: 8)
+            Text(sourceInfo).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+}
+
 private struct TrimRangeTimeline: View {
     @Binding var start: Double
     @Binding var end: Double
     let duration: Double
     let playhead: Double
     let seek: (Double) -> Void
+    @State private var startDragOrigin: Double?
+    @State private var endDragOrigin: Double?
 
     var body: some View {
         GeometryReader { proxy in
             let width = max(1, proxy.size.width)
-            let length = max(0.1, duration)
+            let length = duration.isFinite ? max(0.001, duration) : 0.001
             let inX = CGFloat(start / length) * width
             let outX = CGFloat(end / length) * width
             let headX = CGFloat(playhead / length) * width
@@ -277,16 +316,48 @@ private struct TrimRangeTimeline: View {
                 Rectangle().fill(Color.white).frame(width: 2, height: 24).offset(x: headX)
                 Circle().fill(.mint).frame(width: 14, height: 14).offset(x: max(0, min(width - 14, inX - 7)))
                     .contentShape(Rectangle().size(width: 28, height: 34).offset(x: -7, y: -10))
-                    .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                        start = min(max(0, Double(inX + value.translation.width) / Double(width) * length), end - 0.1)
-                    })
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                let origin = startDragOrigin ?? start
+                                if startDragOrigin == nil { startDragOrigin = origin }
+                                start = TrimTimelineMath.startValue(origin: origin, translation: value.translation.width, width: width, duration: length, end: end)
+                            }
+                            .onEnded { _ in startDragOrigin = nil }
+                    )
+                    .accessibilityElement()
                     .accessibilityLabel("Trim start")
+                    .accessibilityIdentifier("trimStartHandle")
+                    .accessibilityValue(PlaybackController.timestamp(start))
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: start = TrimTimelineMath.moveStart(start, by: 0.5, end: end, duration: length)
+                        case .decrement: start = TrimTimelineMath.moveStart(start, by: -0.5, end: end, duration: length)
+                        @unknown default: break
+                        }
+                    }
                 Circle().fill(.mint).frame(width: 14, height: 14).offset(x: max(0, min(width - 14, outX - 7)))
                     .contentShape(Rectangle().size(width: 28, height: 34).offset(x: -7, y: -10))
-                    .gesture(DragGesture(minimumDistance: 0).onChanged { value in
-                        end = max(start + 0.1, min(length, Double(outX + value.translation.width) / Double(width) * length))
-                    })
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                let origin = endDragOrigin ?? end
+                                if endDragOrigin == nil { endDragOrigin = origin }
+                                end = TrimTimelineMath.endValue(origin: origin, translation: value.translation.width, width: width, duration: length, start: start)
+                            }
+                            .onEnded { _ in endDragOrigin = nil }
+                    )
+                    .accessibilityElement()
                     .accessibilityLabel("Trim end")
+                    .accessibilityIdentifier("trimEndHandle")
+                    .accessibilityValue(PlaybackController.timestamp(end))
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: end = TrimTimelineMath.moveEnd(end, by: 0.5, start: start, duration: length)
+                        case .decrement: end = TrimTimelineMath.moveEnd(end, by: -0.5, start: start, duration: length)
+                        @unknown default: break
+                        }
+                    }
             }
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())

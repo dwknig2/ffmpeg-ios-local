@@ -117,6 +117,11 @@ jobs:
           if contents.count(obsolete) != 1:
               raise SystemExit('Expected one obsolete libm compatibility include in FFmpegKitNext')
           cmdutils.write_text(contents.replace(obsolete, '/* FFmpeg n9.1 no longer ships libavutil/libm.h; this file does not use it. */', 1))
+          ffprobe = Path('build/ffmpeg-kit-next/apple/src/fftools/ffprobe.c')
+          contents = ffprobe.read_text()
+          if contents.count(obsolete) != 1:
+              raise SystemExit('Expected one obsolete libm compatibility include in FFmpegKitNext ffprobe')
+          ffprobe.write_text(contents.replace(obsolete, '/* FFmpeg n9.1 no longer ships libavutil/libm.h; this file does not use it. */', 1))
           PYTHON
           printf 'FFmpegKitNext commit: %s\n' "$(git -C build/ffmpeg-kit-next rev-parse HEAD)" >> build/provenance.txt
           printf 'FFmpeg source: arthenica/FFmpeg n9.1\n' >> build/provenance.txt

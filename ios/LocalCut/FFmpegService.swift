@@ -25,7 +25,7 @@ final class FFmpegService {
     }
 }
 
-struct FFmpegOptions {
+struct FFmpegOptions: Codable {
     var codec = "HEVC"
     var encoder = "Software"
     var crf = 23.0

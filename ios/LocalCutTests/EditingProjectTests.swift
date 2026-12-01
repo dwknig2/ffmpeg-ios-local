@@ -30,4 +30,52 @@ final class EditingProjectTests: XCTestCase {
         XCTAssertEqual(project.start, 11.9, accuracy: 0.001, "Invalid trim updates must not partially change state")
         XCTAssertEqual(project.end, 12)
     }
+
+    func testRecipesPersistPerVideoAndRestoreOnReopen() {
+        let suite = "LocalCut.EditProjectTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mediaID = UUID()
+
+        let firstSession = EditingProject(defaults: defaults)
+        firstSession.load(for: mediaID, duration: 40)
+        firstSession.setTrim(start: 4, end: 19)
+        firstSession.crop = .portrait
+        firstSession.cropPosition = 0.72
+        firstSession.codec = "H.264"
+        firstSession.ffmpeg.denoise = "NLMeans"
+        firstSession.ffmpeg.strength = 3.5
+
+        let reopened = EditingProject(defaults: defaults)
+        reopened.load(for: mediaID, duration: 40)
+        XCTAssertEqual(reopened.start, 4)
+        XCTAssertEqual(reopened.end, 19)
+        XCTAssertEqual(reopened.crop, .portrait)
+        XCTAssertEqual(reopened.cropPosition, 0.72)
+        XCTAssertEqual(reopened.codec, "H.264")
+        XCTAssertEqual(reopened.ffmpeg.denoise, "NLMeans")
+        XCTAssertEqual(reopened.ffmpeg.strength, 3.5)
+
+        let otherVideo = EditingProject(defaults: defaults)
+        otherVideo.load(for: UUID(), duration: 40)
+        XCTAssertEqual(otherVideo.start, 0)
+        XCTAssertEqual(otherVideo.end, 40)
+        XCTAssertEqual(otherVideo.crop, .original)
+    }
+
+    func testRestoredTrimIsClampedToChangedSourceDuration() {
+        let suite = "LocalCut.EditProjectTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mediaID = UUID()
+        let project = EditingProject(defaults: defaults)
+        project.load(for: mediaID, duration: 40)
+        project.setTrim(start: 25, end: 35)
+
+        let reopened = EditingProject(defaults: defaults)
+        reopened.load(for: mediaID, duration: 30)
+        XCTAssertEqual(reopened.start, 25)
+        XCTAssertEqual(reopened.end, 30)
+        XCTAssertTrue(FrameGeometry.validRange(start: reopened.start, end: reopened.end, duration: reopened.duration))
+    }
 }

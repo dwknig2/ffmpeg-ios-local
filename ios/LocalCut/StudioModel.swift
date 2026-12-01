@@ -58,8 +58,11 @@ final class StudioModel {
         let previousSelection = libraryStore.selectedID
         await libraryStore.importFile(url)
         if libraryStore.isLoaded && libraryStore.selectedID != previousSelection {
-            editProject.reset(for: libraryStore.duration)
+            if let selectedID = libraryStore.selectedID {
+                editProject.load(for: selectedID, duration: libraryStore.duration)
+            }
         }
+        else if !libraryStore.isLoaded { editProject.reset(for: 0) }
         if !libraryStore.status.isEmpty { status = libraryStore.status }
     }
 
@@ -67,7 +70,8 @@ final class StudioModel {
         guard !exporting && !inspecting else { return }
         result = nil
         await libraryStore.select(item)
-        editProject.reset(for: libraryStore.duration)
+        if libraryStore.isLoaded { editProject.load(for: item.id, duration: libraryStore.duration) }
+        else { editProject.reset(for: 0) }
         status = libraryStore.status
     }
 

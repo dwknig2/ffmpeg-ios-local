@@ -25,6 +25,7 @@ final class PlaybackController: ObservableObject {
     @Published var muted = false { didSet { sourcePlayer.isMuted = muted; outputPlayer.isMuted = muted } }
     private var canvasConnected = false
     private var resumeAfterScrub = false
+    private var readinessObservation: NSKeyValueObservation?
     private var observers: [(AVPlayer, Any)] = []
     var activePlayer: AVPlayer { selection == .source ? sourcePlayer : outputPlayer }
     var hasSelection: Bool { selection == .source ? hasSource : hasOutput }
@@ -48,6 +49,7 @@ final class PlaybackController: ObservableObject {
         refresh()
     }
     func setOutput(_ url: URL?) {
+        readinessObservation?.invalidate(); readinessObservation = nil
         outputPlayer.pause()
         outputPlayer.replaceCurrentItem(with: url.map { AVPlayerItem(url: $0) })
         hasOutput = url != nil
@@ -57,6 +59,7 @@ final class PlaybackController: ObservableObject {
     }
     func select(_ next: Selection) {
         guard next != .output || hasOutput else { return }
+        readinessObservation?.invalidate(); readinessObservation = nil
         pauseAll()
         selection = next
         isScrubbing = false; resumeAfterScrub = false
@@ -78,9 +81,27 @@ final class PlaybackController: ObservableObject {
     }
     func play() {
         guard hasSelection else { return }
+        guard let item = activePlayer.currentItem else { return }
+        guard item.status == .readyToPlay else {
+            guard item.status != .failed else { error = item.error?.localizedDescription; return }
+            let requestedSelection = selection
+            readinessObservation?.invalidate()
+            readinessObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] observed, _ in
+                guard observed.status != .unknown else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, self.selection == requestedSelection, self.activePlayer.currentItem === observed else { return }
+                    self.readinessObservation?.invalidate(); self.readinessObservation = nil
+                    if observed.status == .readyToPlay { self.play() }
+                    else { self.error = observed.error?.localizedDescription ?? "The video could not be played." }
+                }
+            }
+            return
+        }
+        readinessObservation?.invalidate(); readinessObservation = nil
         try? AVAudioSession.sharedInstance().setActive(true)
+        refresh()
         if duration > 0 && time >= duration - 0.1 { seek(to: 0, resume: true) }
-        else { activePlayer.playImmediately(atRate: rate); isPlaying = true }
+        else { activePlayer.play(); isPlaying = true }
     }
     func pause() { activePlayer.pause(); isPlaying = false }
     func toggle() { if activePlayer.rate > 0 { pause() } else { play() } }

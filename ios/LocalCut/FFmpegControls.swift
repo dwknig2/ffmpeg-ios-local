@@ -3,7 +3,7 @@ import UIKit
 
 struct FFmpegControls: View {
     enum Scope { case all, cleanup, color, audio, export }
-    @ObservedObject var model: StudioModel
+    @Bindable var model: StudioModel
     var scope: Scope = .all
 
     var body: some View {
@@ -71,7 +71,7 @@ struct FFmpegControls: View {
 }
 
 struct AdvancedFFmpegControls: View {
-    @ObservedObject var model: StudioModel
+    @Bindable var model: StudioModel
 
     var body: some View {
         Section("Advanced FFmpeg") {

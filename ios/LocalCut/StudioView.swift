@@ -12,7 +12,7 @@ private enum EditorPanel: String, Identifiable, CaseIterable {
 
 struct StudioView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @ObservedObject var model: StudioModel
+    @Bindable var model: StudioModel
     @State private var showImporter = false
     @State private var showLibrary = false
     @State private var showFullscreen = false
@@ -97,10 +97,13 @@ struct StudioView: View {
     private var viewer: some View {
         ZStack(alignment: .topTrailing) {
             if model.externalDisplays == 0 && model.playback.hasSelection {
-                PlayerSurface(player: model.playback.activePlayer).frame(maxWidth: .infinity, maxHeight: .infinity)
+                NativePlayerController(player: model.playback.player)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.externalDisplays > 0 {
                 VStack(spacing: 10) { Image(systemName: "display.2").font(.largeTitle); Text("Playing on external canvas") }
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ContentUnavailableView("Choose a video", systemImage: "film", description: Text("Import a recording or open it from your library."))
             }
             VStack {
                 HStack {
@@ -109,6 +112,10 @@ struct StudioView: View {
                         if model.playback.hasOutput { Text("Result").tag(PlaybackController.Selection.output) }
                     }.pickerStyle(.segmented).frame(maxWidth: 220)
                     Spacer()
+                    if model.externalDisplays == 0 {
+                        NativeRoutePicker().frame(width: 40, height: 40)
+                            .accessibilityLabel("AirPlay route")
+                    }
                     Button { showFullscreen = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").padding(10).background(.black.opacity(0.65), in: Circle()) }
                         .accessibilityLabel("Expand video fullscreen")
                         .accessibilityIdentifier("fullscreenButton")
@@ -118,12 +125,16 @@ struct StudioView: View {
                     Text(model.playback.selection == .source ? "ORIGINAL · UNFILTERED" : "RENDERED RESULT")
                         .font(.caption2.weight(.bold)).tracking(1).padding(8).background(.black.opacity(0.65), in: Capsule())
                     Spacer()
-                    if !model.playback.isPlaying {
-                        Button { model.playback.play() } label: { Image(systemName: "play.fill").font(.title2).padding(14).background(.black.opacity(0.65), in: Circle()) }
-                            .accessibilityLabel("Play video")
-                    }
+                    if model.playback.isWaiting { ProgressView().tint(.white).padding(8).background(.black.opacity(0.65), in: Circle()) }
                 }
             }.padding(14)
+        }
+        .overlay(alignment: .bottom) {
+            if let error = model.playback.error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).padding(8).background(.black.opacity(0.8), in: Capsule())
+                    .foregroundStyle(.red).padding(.bottom, 10)
+            }
         }
         .foregroundStyle(.white)
         .accessibilityElement(children: .contain)
@@ -258,7 +269,10 @@ struct StudioView: View {
     private var fullscreenPlayer: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if model.externalDisplays == 0 && model.playback.hasSelection { PlayerSurface(player: model.playback.activePlayer).ignoresSafeArea() }
+            if model.externalDisplays == 0 && model.playback.hasSelection {
+                NativePlayerController(player: model.playback.player, showsPlaybackControls: true)
+                    .ignoresSafeArea()
+            }
             VStack {
                 HStack {
                     Button { showFullscreen = false } label: { Label("Back to editor", systemImage: "chevron.down").padding(10).background(.black.opacity(0.65), in: Capsule()) }

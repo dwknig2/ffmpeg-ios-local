@@ -4,58 +4,68 @@ import XCTest
 
 @MainActor
 final class PlaybackTests: XCTestCase {
-    func testSourceAndOutputShareOneExplicitSelection() {
+    func testSourceAndOutputUseOnePlayerAndSelectionSwapsItems() {
         let playback = PlaybackController()
-        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/source.mp4")))
-        XCTAssertTrue(playback.activePlayer === playback.sourcePlayer)
-        XCTAssertTrue(playback.sourcePlayer.allowsExternalPlayback)
-        XCTAssertFalse(playback.outputPlayer.allowsExternalPlayback)
+        let sharedPlayer = playback.player
+        let source = AVPlayerItem(url: URL(fileURLWithPath: "/source.mp4"))
+
+        playback.setSource(source)
+        XCTAssertTrue(playback.player === sharedPlayer)
+        XCTAssertTrue(playback.player.currentItem === source)
+        XCTAssertEqual(playback.selection, .source)
+
         playback.setOutput(URL(fileURLWithPath: "/output.mp4"))
-        XCTAssertEqual(playback.selection, .source, "An export must not silently take over the source canvas")
+        XCTAssertTrue(playback.player.currentItem === source, "Adding a result must not interrupt source playback")
+        XCTAssertEqual(playback.selection, .source)
+
         playback.select(.output)
-        XCTAssertTrue(playback.activePlayer === playback.outputPlayer)
-        XCTAssertFalse(playback.sourcePlayer.allowsExternalPlayback)
-        XCTAssertTrue(playback.outputPlayer.allowsExternalPlayback)
-        XCTAssertEqual(playback.sourcePlayer.rate, 0)
+        XCTAssertTrue(playback.player === sharedPlayer)
+        XCTAssertEqual((playback.player.currentItem?.asset as? AVURLAsset)?.url.lastPathComponent, "output.mp4")
+        XCTAssertEqual(playback.selection, .output)
+
         playback.select(.source)
-        XCTAssertEqual(playback.outputPlayer.rate, 0)
+        XCTAssertTrue(playback.player.currentItem === source)
     }
-    func testDedicatedCanvasPreventsCompetingStreamRoutes() {
+
+    func testExternalCanvasChangesRouteOnTheSharedPlayer() {
         let playback = PlaybackController()
-        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/source.mp4")))
+        let source = AVPlayerItem(url: URL(fileURLWithPath: "/source.mp4"))
+        playback.setSource(source)
         playback.setOutput(URL(fileURLWithPath: "/output.mp4"))
+
+        XCTAssertTrue(playback.player.allowsExternalPlayback)
         playback.setCanvasConnected(true)
+        XCTAssertFalse(playback.player.allowsExternalPlayback)
         playback.select(.output)
-        XCTAssertTrue(playback.activePlayer === playback.outputPlayer)
-        XCTAssertFalse(playback.sourcePlayer.allowsExternalPlayback)
-        XCTAssertFalse(playback.outputPlayer.allowsExternalPlayback)
+        XCTAssertEqual(playback.selection, .output)
+        XCTAssertFalse(playback.player.allowsExternalPlayback)
+
         playback.setCanvasConnected(false)
-        XCTAssertEqual(playback.selection, .output, "Disconnecting the canvas preserves selected media")
-        XCTAssertTrue(playback.outputPlayer.allowsExternalPlayback)
-        XCTAssertFalse(playback.sourcePlayer.allowsExternalPlayback)
+        XCTAssertTrue(playback.player.allowsExternalPlayback)
+        XCTAssertEqual(playback.selection, .output)
     }
-    func testClearingOutputFallsBackToSourceAndDropsStaleItem() {
+
+    func testClearingOutputFallsBackToSource() {
         let playback = PlaybackController()
-        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/source.mp4")))
-        playback.setOutput(URL(fileURLWithPath: "/first.mp4"))
+        let source = AVPlayerItem(url: URL(fileURLWithPath: "/source.mp4"))
+        playback.setSource(source)
+        playback.setOutput(URL(fileURLWithPath: "/output.mp4"))
         playback.select(.output)
+
         playback.setOutput(nil)
+
         XCTAssertEqual(playback.selection, .source)
-        XCTAssertNil(playback.outputPlayer.currentItem)
+        XCTAssertTrue(playback.player.currentItem === source)
         XCTAssertFalse(playback.hasOutput)
-        playback.setOutput(URL(fileURLWithPath: "/second.mp4"))
-        XCTAssertEqual(playback.selection, .source)
-        playback.select(.output)
-        let asset = playback.outputPlayer.currentItem?.asset as? AVURLAsset
-        XCTAssertEqual(asset?.url.lastPathComponent, "second.mp4")
     }
-    func testMuteAndVolumeApplyToBothPlayers() {
+
+    func testPlaybackSettingsApplyToTheSingleTransport() {
         let playback = PlaybackController()
-        playback.volume = 0.25; playback.muted = true
-        XCTAssertEqual(playback.sourcePlayer.volume, 0.25)
-        XCTAssertEqual(playback.outputPlayer.volume, 0.25)
-        XCTAssertTrue(playback.sourcePlayer.isMuted)
-        XCTAssertTrue(playback.outputPlayer.isMuted)
+        playback.volume = 0.25
+        playback.muted = true
+
+        XCTAssertEqual(playback.player.volume, 0.25)
+        XCTAssertTrue(playback.player.isMuted)
         XCTAssertEqual(PlaybackController.timestamp(3661), "1:01:01")
         XCTAssertEqual(PlaybackController.timestamp(.nan), "0:00")
     }

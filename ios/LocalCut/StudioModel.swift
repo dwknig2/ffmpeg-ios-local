@@ -1,6 +1,6 @@
 import AVFoundation
-import Combine
 import Foundation
+import Observation
 import UIKit
 
 struct MediaItem: Codable, Identifiable {
@@ -16,41 +16,42 @@ enum StudioError: LocalizedError {
 }
 
 @MainActor
-final class StudioModel: ObservableObject {
+@Observable
+final class StudioModel {
     static let shared = StudioModel()
     let playback = PlaybackController()
-    var player: AVPlayer { playback.sourcePlayer }
-    @Published var library: [MediaItem] = []
-    @Published var selectedID: UUID?
-    @Published var importing = false
-    @Published var loaded = false
-    @Published private(set) var appleExportAvailable = true
-    @Published var duration: Double = 0
-    @Published var start: Double = 0
-    @Published var end: Double = 0
-    @Published var crop: CropMode = .original
-    @Published var cropPosition: Double = 0.5
-    @Published var codec = "HEVC"
-    @Published var exportEngine = "FFmpeg"
-    @Published var ffmpeg = FFmpegOptions()
-    @Published var engineLog = ""
-    @Published var inspecting = false
-    private let nativeFFmpeg = FFmpegService()
-    private var cancelRequested = false
-    @Published var sourceInfo = "Import a recording to begin."
-    @Published var status = "Ready"
-    @Published var exporting = false
-    @Published var progress: Float = 0
-    @Published var result: URL? { didSet { playback.setOutput(result) } }
-    @Published var externalDisplays = 0 { didSet { playback.setCanvasConnected(externalDisplays > 0) } }
-    private var asset: AVURLAsset?
-    private var inputURL: URL?
-    private var previewURL: URL?
-    private var selectionToken = UUID()
-    private var exporter: AVAssetExportSession?
-    private var progressTask: Task<Void, Never>?
-    private let storage: URL
-    private let manifest: URL
+    var player: AVPlayer { playback.player }
+    var library: [MediaItem] = []
+    var selectedID: UUID?
+    var importing = false
+    var loaded = false
+    private(set) var appleExportAvailable = true
+    var duration: Double = 0
+    var start: Double = 0
+    var end: Double = 0
+    var crop: CropMode = .original
+    var cropPosition: Double = 0.5
+    var codec = "HEVC"
+    var exportEngine = "FFmpeg"
+    var ffmpeg = FFmpegOptions()
+    var engineLog = ""
+    var inspecting = false
+    var sourceInfo = "Import a recording to begin."
+    var status = "Ready"
+    var exporting = false
+    var progress: Float = 0
+    var result: URL? { didSet { playback.setOutput(result) } }
+    var externalDisplays = 0 { didSet { playback.setCanvasConnected(externalDisplays > 0) } }
+    @ObservationIgnored private let nativeFFmpeg = FFmpegService()
+    @ObservationIgnored private var cancelRequested = false
+    @ObservationIgnored private var asset: AVURLAsset?
+    @ObservationIgnored private var inputURL: URL?
+    @ObservationIgnored private var previewURL: URL?
+    @ObservationIgnored private var selectionToken = UUID()
+    @ObservationIgnored private var exporter: AVAssetExportSession?
+    @ObservationIgnored private var progressTask: Task<Void, Never>?
+    @ObservationIgnored private let storage: URL
+    @ObservationIgnored private let manifest: URL
 
     init() {
         storage = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

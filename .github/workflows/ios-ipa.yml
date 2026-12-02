@@ -8,9 +8,9 @@ on:
         default: false
   push:
     branches: [main, work]
-    paths: ['ios/**', '.github/workflows/ios-ipa.yml']
+    paths: ['ios/**', '.github/workflows/ios-ipa.yml', 'Fastfile']
   pull_request:
-    paths: ['ios/**', '.github/workflows/ios-ipa.yml']
+    paths: ['ios/**', '.github/workflows/ios-ipa.yml', 'Fastfile']
 permissions:
   contents: write
 jobs:
@@ -20,6 +20,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
+      - name: Set up Ruby and install Fastlane
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: Install pinned Fastlane
+        run: gem install fastlane --version 2.242.0 --no-document
       - name: Install project generator
         run: brew install xcodegen
       - name: Fetch pinned full-GPL FFmpeg frameworks
@@ -30,17 +36,11 @@ jobs:
       - name: Choose installed iPhone simulator
         run: |
           SIMULATOR_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for devices in d["devices"].values() for x in devices if "iPhone" in x["name"]))')
-          echo "SIMULATOR_ID=$SIMULATOR_ID" >> "$GITHUB_ENV"
+          echo "IOS_SIMULATOR_DESTINATION=platform=iOS Simulator,id=$SIMULATOR_ID" >> "$GITHUB_ENV"
       - name: Run geometry, trim and UI launch tests
-        run: >-
-          xcodebuild test -project ios/LocalCut.xcodeproj -scheme LocalCut
-          -destination "platform=iOS Simulator,id=$SIMULATOR_ID"
-          -parallel-testing-enabled NO -resultBundlePath build/TestResults.xcresult CODE_SIGNING_ALLOWED=NO
+        run: fastlane ios test
       - name: Build unsigned device app
-        run: >-
-          xcodebuild build -project ios/LocalCut.xcodeproj -scheme LocalCut
-          -configuration Release -sdk iphoneos -destination 'generic/platform=iOS'
-          -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+        run: fastlane ios unsigned_app
       - name: Package unsigned IPA
         run: |
           mkdir -p build/package/Payload

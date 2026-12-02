@@ -15,6 +15,7 @@ struct StudioView: View {
     @Bindable var model: StudioModel
     @State private var showImporter = false
     @State private var showLibrary = false
+    @State private var showEditAssistant = false
     @State private var showFullscreen = false
     @State private var panel: EditorPanel?
     @State private var libraryQuery = ""
@@ -33,14 +34,24 @@ struct StudioView: View {
                 }
                 ToolbarItem(placement: .principal) { Text("LOCAL CUT").font(.caption.weight(.bold).monospaced()).tracking(2) }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showImporter = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Import video")
+                    HStack(spacing: 18) {
+                        Button { showEditAssistant = true } label: { Image(systemName: "sparkles") }
+                            .accessibilityLabel("Edit assistant")
+                            .disabled(!model.loaded || model.exporting || model.inspecting)
+                        Button { showImporter = true } label: { Image(systemName: "plus") }
+                            .accessibilityLabel("Import video")
+                    }
                 }
             }
             .toolbarBackground(.black, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .sheet(isPresented: $showLibrary) { librarySheet.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
             .sheet(item: $panel) { selected in panelSheet(selected) }
+            .sheet(isPresented: $showEditAssistant) {
+                EditRecipeAssistant(model: model)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
             .fullScreenCover(isPresented: $showFullscreen) { fullscreenPlayer }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
                 switch result {

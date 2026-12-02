@@ -45,6 +45,10 @@ final class EditingProjectTests: XCTestCase {
         firstSession.codec = "H.264"
         firstSession.ffmpeg.denoise = "NLMeans"
         firstSession.ffmpeg.strength = 3.5
+        firstSession.ffmpeg.deinterlace = "BWDIF 2x"
+        firstSession.ffmpeg.scaleFilter = "Spline"
+        firstSession.ffmpeg.deband = true
+        firstSession.ffmpeg.audioDenoise = true
 
         let reopened = EditingProject(defaults: defaults)
         reopened.load(for: mediaID, duration: 40)
@@ -55,6 +59,10 @@ final class EditingProjectTests: XCTestCase {
         XCTAssertEqual(reopened.codec, "H.264")
         XCTAssertEqual(reopened.ffmpeg.denoise, "NLMeans")
         XCTAssertEqual(reopened.ffmpeg.strength, 3.5)
+        XCTAssertEqual(reopened.ffmpeg.deinterlace, "BWDIF 2x")
+        XCTAssertEqual(reopened.ffmpeg.scaleFilter, "Spline")
+        XCTAssertTrue(reopened.ffmpeg.deband)
+        XCTAssertTrue(reopened.ffmpeg.audioDenoise)
 
         let otherVideo = EditingProject(defaults: defaults)
         otherVideo.load(for: UUID(), duration: 40)

@@ -292,11 +292,20 @@ struct StudioView: View {
                         }
                     }
                 case .cleanup:
-                    Form { FFmpegControls(model: model, scope: .cleanup) }
+                    Form {
+                        engineNotice
+                        FFmpegControls(model: model, scope: .cleanup).disabled(model.exportEngine != "FFmpeg")
+                    }
                 case .color:
-                    Form { FFmpegControls(model: model, scope: .color) }
+                    Form {
+                        engineNotice
+                        FFmpegControls(model: model, scope: .color).disabled(model.exportEngine != "FFmpeg")
+                    }
                 case .audio:
-                    Form { FFmpegControls(model: model, scope: .audio) }
+                    Form {
+                        engineNotice
+                        FFmpegControls(model: model, scope: .audio).disabled(model.exportEngine != "FFmpeg")
+                    }
                 case .export:
                     exportPanel
                 }
@@ -308,6 +317,17 @@ struct StudioView: View {
         .presentationDetents(selected == .export ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder
+    private var engineNotice: some View {
+        if model.exportEngine == "Apple" {
+            Section {
+                Text("These filters currently use the FFmpeg render engine. Switch to FFmpeg to apply them; Apple export keeps its native trim, crop, and codec path.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     private var exportPanel: some View {

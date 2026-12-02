@@ -62,4 +62,4 @@ Commits `a657804`, `1564bb6`, `f346ab3`, `5bb9c27`, and `7b921ce` passed the mac
 
 ## FFmpeg version status
 
-Upstream FFmpeg's newest stable tag observed on 2026-12-01 is `n9.1`. The app still builds the retired FFmpegKit `6.0-80adc` full-GPL XCFramework set from a pinned fork commit (`8006263515e85a382052fd6388ed57b6a019811c`). This is not current upstream FFmpeg. Do not change only the version label: replacing it requires building and validating iOS device/simulator XCFrameworks, confirming VideoToolbox encoders and the required filters, updating the Objective-C bridge, and retaining notices/provenance.
+Upstream FFmpeg n9.1 is packaged through FFmpegKitNext v9.0.2 source commit `9f04bf1e3c97def70b98e198cb80a57b43ef5b45`, with the FFmpeg 9.1 compatibility patches recorded in `ios/LocalCut/Notices/FFmpeg-PROVENANCE.txt`. Qualification run 46880455463 passed 20 unit tests (including real x264/x265 encoding and denoise coverage), one UI launch test, an unsigned iOS device build, and IPA verification. The user confirmed the FFmpeg 9.1 build works on their iPhone on 2026-12-02. The standard PR workflow also passed in run 46883429789.

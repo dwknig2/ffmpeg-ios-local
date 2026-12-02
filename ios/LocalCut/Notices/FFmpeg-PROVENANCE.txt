@@ -6,6 +6,6 @@ Build wrapper: Nix iOS/Xcode 26, source package script ./nix-ios.sh -p xcode26 -
 Enabled: GPL, x264, x265, iOS VideoToolbox, AudioToolbox, AVFoundation, and zlib.
 Slices: arm64 iOS device and arm64 iOS simulator.
 Compatibility patches: omit the removed --disable-opengl configure switch and two unused header includes removed from FFmpeg n9.1.
-Qualification: GitHub Actions run 46880455463, source branch commit ca577e80bbcf957fe912c3e83151ca6b6ce92353. Simulator tests, unsigned device build, and IPA framework verification passed.
+Qualification: GitHub Actions run 46880455463, source branch commit ca577e80bbcf957fe912c3e83151ca6b6ce92353. Simulator tests, unsigned device build, and IPA framework verification passed. The user confirmed the FFmpeg 9.1 build works on their iPhone on 2026-12-02.
 Checked-in package: ios/Dependencies/FFmpegKitNext-FFmpeg-9.1-iOS.tar.gz; verified package SHA-256 c565835d5291ea660a70fc9cade55cf56bbdc0954df4ee06af93a698eaf12a98.
 The framework bundles retain their embedded license files. App notices include the FFmpegKitNext GPL-3.0 license and the enabled x264/x265 GPL-2.0 license texts; the existing third-party notice collection is retained pending a full transitive dependency reconciliation.

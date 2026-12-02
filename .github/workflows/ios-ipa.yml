@@ -84,6 +84,8 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7.0.1
+      - name: Install project generator
+        run: brew install xcodegen
       - name: Fetch FFmpegKitNext source
         uses: actions/checkout@v7.0.1
         with:

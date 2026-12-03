@@ -18,6 +18,7 @@ struct StudioView: View {
     @State private var showFullscreen = false
     @State private var panel: EditorPanel?
     @State private var libraryQuery = ""
+    @State private var showingResetConfirmation = false
 
     var body: some View {
         NavigationStack {
@@ -321,7 +322,25 @@ struct StudioView: View {
             }
             .navigationTitle(selected.rawValue)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { panel = nil } } }
+            .toolbar {
+                if selected != .captions && selected != .assistant {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Reset") { showingResetConfirmation = true }
+                            .disabled(!model.loaded || model.exporting || model.inspecting)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { panel = nil } }
+            }
+            .confirmationDialog(
+                "Reset this video's edit settings?",
+                isPresented: $showingResetConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Reset to Defaults", role: .destructive) { model.resetEdits() }
+                Button("Cancel", role: .cancel) { }
+            } message: {
+                Text("Restores the full trim range, original crop, default filters, HEVC, and FFmpeg export for this video.")
+            }
         }
         .presentationDetents(selected == .export || selected == .assistant || selected == .captions ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)

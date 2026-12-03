@@ -42,6 +42,15 @@ final class EditingProject {
         resetSettings()
     }
 
+    /// Restores this video's defaults and replaces its saved recipe with those defaults.
+    func resetCurrentRecipe() {
+        let mediaID = activeMediaID
+        activeMediaID = nil
+        resetSettings()
+        activeMediaID = mediaID
+        saveRecipe()
+    }
+
     func markStart(at currentTime: Double) {
         guard currentTime.isFinite else { return }
         start = max(0, min(currentTime, end - min(0.1, duration)))

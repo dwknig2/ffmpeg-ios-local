@@ -71,6 +71,47 @@ final class EditingProjectTests: XCTestCase {
         XCTAssertEqual(otherVideo.crop, .original)
     }
 
+    func testResetCurrentRecipeRestoresAndPersistsDefaultsForThatVideo() {
+        let suite = "LocalCut.EditProjectResetTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mediaID = UUID()
+
+        let project = EditingProject(defaults: defaults)
+        project.load(for: mediaID, duration: 42)
+        project.setTrim(start: 5, end: 16)
+        project.crop = .portrait
+        project.cropPosition = 0.8
+        project.codec = "H.264"
+        project.exportEngine = "Apple"
+        project.ffmpeg.denoise = "NLMeans"
+        project.ffmpeg.width = 1920
+        project.ffmpeg.audioDenoise = true
+
+        project.resetCurrentRecipe()
+
+        XCTAssertEqual(project.start, 0)
+        XCTAssertEqual(project.end, 42)
+        XCTAssertEqual(project.crop, .original)
+        XCTAssertEqual(project.cropPosition, 0.5)
+        XCTAssertEqual(project.codec, "HEVC")
+        XCTAssertEqual(project.exportEngine, "FFmpeg")
+        XCTAssertEqual(project.ffmpeg.denoise, "Off")
+        XCTAssertEqual(project.ffmpeg.width, 0)
+        XCTAssertFalse(project.ffmpeg.audioDenoise)
+
+        let reopened = EditingProject(defaults: defaults)
+        reopened.load(for: mediaID, duration: 42)
+        XCTAssertEqual(reopened.start, 0)
+        XCTAssertEqual(reopened.end, 42)
+        XCTAssertEqual(reopened.crop, .original)
+        XCTAssertEqual(reopened.codec, "HEVC")
+        XCTAssertEqual(reopened.exportEngine, "FFmpeg")
+        XCTAssertEqual(reopened.ffmpeg.denoise, "Off")
+        XCTAssertEqual(reopened.ffmpeg.width, 0)
+        XCTAssertFalse(reopened.ffmpeg.audioDenoise)
+    }
+
     func testRestoredTrimIsClampedToChangedSourceDuration() {
         let suite = "LocalCut.EditProjectTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

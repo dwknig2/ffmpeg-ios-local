@@ -100,6 +100,10 @@ final class StudioModel {
 
     func export(test: Bool) async { await renderCoordinator.export(test: test) }
     func cancelExport() { renderCoordinator.cancel() }
+    func resetEdits() {
+        guard loaded && !exporting && !inspecting else { return }
+        editProject.resetCurrentRecipe()
+    }
     func generateCaptions() async { await captions.generate(from: libraryStore.sourceURL) }
     var commandPreview: String { renderCoordinator.commandPreview }
     func inspectFFmpeg() async { await renderCoordinator.inspectFFmpeg() }

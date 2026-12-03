@@ -8,9 +8,9 @@ on:
         default: false
   push:
     branches: [main, work]
-    paths: ['ios/**', '.github/workflows/ios-ipa.yml', 'Fastfile']
+    paths: ['ios/**', '.github/workflows/ios-ipa.yml', 'fastlane/**']
   pull_request:
-    paths: ['ios/**', '.github/workflows/ios-ipa.yml', 'Fastfile']
+    paths: ['ios/**', '.github/workflows/ios-ipa.yml', 'fastlane/**']
 permissions:
   contents: write
 jobs:

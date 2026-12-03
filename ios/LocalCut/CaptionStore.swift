@@ -13,7 +13,7 @@ final class CaptionStore {
     private(set) var status = "Generate captions for the selected video."
     private(set) var shareURL: URL?
     @ObservationIgnored private var mediaID: UUID?
-    @ObservationIgnored private var transcriber: NativeCaptionTranscriber?
+    @ObservationIgnored private var transcriber: Any?
     @ObservationIgnored private let storage: URL
 
     init() {
@@ -84,7 +84,9 @@ final class CaptionStore {
     }
 
     func cancelGeneration() {
-        transcriber?.cancel()
+        if #available(iOS 26.0, *), let worker = transcriber as? NativeCaptionTranscriber {
+            worker.cancel()
+        }
         status = "Cancelling caption generation…"
     }
 

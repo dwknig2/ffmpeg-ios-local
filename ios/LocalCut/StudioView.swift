@@ -3,10 +3,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private enum EditorPanel: String, Identifiable, CaseIterable {
-    case crop = "Crop", cleanup = "Cleanup", color = "Color", audio = "Audio", export = "Export"
+    case crop = "Crop", cleanup = "Cleanup", color = "Color", audio = "Audio", export = "Export", assistant = "Edit Assistant"
     var id: String { rawValue }
     var symbol: String {
-        switch self { case .crop: "crop.rotate"; case .cleanup: "sparkles"; case .color: "slider.horizontal.3"; case .audio: "waveform"; case .export: "square.and.arrow.up" }
+        switch self { case .crop: "crop.rotate"; case .cleanup: "sparkles"; case .color: "slider.horizontal.3"; case .audio: "waveform"; case .export: "square.and.arrow.up"; case .assistant: "sparkles" }
     }
 }
 
@@ -15,7 +15,6 @@ struct StudioView: View {
     @Bindable var model: StudioModel
     @State private var showImporter = false
     @State private var showLibrary = false
-    @State private var showEditAssistant = false
     @State private var showFullscreen = false
     @State private var panel: EditorPanel?
     @State private var libraryQuery = ""
@@ -35,7 +34,7 @@ struct StudioView: View {
                 ToolbarItem(placement: .principal) { Text("LOCAL CUT").font(.caption.weight(.bold).monospaced()).tracking(2) }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 18) {
-                        Button { showEditAssistant = true } label: { Image(systemName: "sparkles") }
+                        Button { panel = .assistant } label: { Image(systemName: "sparkles") }
                             .accessibilityLabel("Edit assistant")
                             .disabled(!model.loaded || model.exporting || model.inspecting)
                         Button { showImporter = true } label: { Image(systemName: "plus") }
@@ -47,11 +46,6 @@ struct StudioView: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .sheet(isPresented: $showLibrary) { librarySheet.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
             .sheet(item: $panel) { selected in panelSheet(selected) }
-            .sheet(isPresented: $showEditAssistant) {
-                EditRecipeAssistant(model: model)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-            }
             .fullScreenCover(isPresented: $showFullscreen) { fullscreenPlayer }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
                 switch result {
@@ -216,7 +210,7 @@ struct StudioView: View {
 
     private var toolBar: some View {
         HStack(spacing: 0) {
-            ForEach(EditorPanel.allCases) { item in
+            ForEach(EditorPanel.allCases.filter { $0 != .assistant }) { item in
                 Button { panel = item } label: {
                     VStack(spacing: 6) {
                         Image(systemName: item.symbol).font(.system(size: 19, weight: .medium))
@@ -319,13 +313,15 @@ struct StudioView: View {
                     }
                 case .export:
                     exportPanel
+                case .assistant:
+                    EditRecipeAssistant(model: model)
                 }
             }
             .navigationTitle(selected.rawValue)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { panel = nil } } }
         }
-        .presentationDetents(selected == .export ? [.large] : [.medium, .large])
+        .presentationDetents(selected == .export || selected == .assistant ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
     }

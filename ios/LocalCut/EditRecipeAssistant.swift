@@ -91,36 +91,26 @@ struct EditRecipeAssistant: View {
     #endif
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Describe the edit") {
-                    TextField("For example: Deinterlace this tape and make a 1080p test", text: $request, axis: .vertical)
-                        .lineLimit(3...6)
-                        .textInputAutocapitalization(.sentences)
-                    Text("The on-device model proposes settings for review. It does not edit or export until you apply them.")
+        Form {
+            Section("Describe the edit") {
+                TextField("For example: Deinterlace this tape and make a 1080p test", text: $request, axis: .vertical)
+                    .lineLimit(3...6)
+                    .textInputAutocapitalization(.sentences)
+                Text("The on-device model proposes settings for review. It does not edit or export until you apply them.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            assistantContent
+
+            if let errorMessage {
+                Section {
+                    Label(errorMessage, systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-
-                assistantContent
-
-                if let errorMessage {
-                    Section {
-                        Label(errorMessage, systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .navigationTitle("Edit Assistant")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
             }
         }
-        .preferredColorScheme(.dark)
     }
 
     @Environment(\.dismiss) private var dismiss

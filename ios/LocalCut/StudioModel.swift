@@ -13,6 +13,7 @@ final class StudioModel {
     let editProject: EditingProject
     let libraryStore: MediaLibraryStore
     let renderCoordinator: RenderCoordinator
+    let captions: CaptionStore
 
     var player: AVPlayer { playback.player }
     var library: [MediaItem] { libraryStore.items }
@@ -47,10 +48,12 @@ final class StudioModel {
         let playback = PlaybackController()
         let project = EditingProject()
         let library = MediaLibraryStore(playback: playback)
+        let captions = CaptionStore()
         self.playback = playback
         editProject = project
         libraryStore = library
         renderCoordinator = RenderCoordinator(library: library, project: project, playback: playback)
+        self.captions = captions
     }
 
     func importFile(_ url: URL) async {
@@ -60,6 +63,7 @@ final class StudioModel {
         if libraryStore.isLoaded && libraryStore.selectedID != previousSelection {
             if let selectedID = libraryStore.selectedID {
                 editProject.load(for: selectedID, duration: libraryStore.duration)
+                captions.load(for: selectedID)
             }
         }
         else if !libraryStore.isLoaded { editProject.reset(for: 0) }
@@ -70,7 +74,10 @@ final class StudioModel {
         guard !exporting && !inspecting else { return }
         result = nil
         await libraryStore.select(item)
-        if libraryStore.isLoaded { editProject.load(for: item.id, duration: libraryStore.duration) }
+        if libraryStore.isLoaded {
+            editProject.load(for: item.id, duration: libraryStore.duration)
+            captions.load(for: item.id)
+        }
         else { editProject.reset(for: 0) }
         status = libraryStore.status
     }
@@ -93,6 +100,7 @@ final class StudioModel {
 
     func export(test: Bool) async { await renderCoordinator.export(test: test) }
     func cancelExport() { renderCoordinator.cancel() }
+    func generateCaptions() async { await captions.generate(from: libraryStore.sourceURL) }
     var commandPreview: String { renderCoordinator.commandPreview }
     func inspectFFmpeg() async { await renderCoordinator.inspectFFmpeg() }
 }

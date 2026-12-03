@@ -85,7 +85,7 @@ final class CaptionStore {
 
     func cancelGeneration() {
         if #available(iOS 26.0, *), let worker = transcriber as? NativeCaptionTranscriber {
-            worker.cancel()
+            Task { await worker.cancel() }
         }
         status = "Cancelling caption generation…"
     }
@@ -145,10 +145,10 @@ private final class NativeCaptionTranscriber {
     private var cancelled = false
     private let ffmpeg = FFmpegService()
 
-    func cancel() {
+    func cancel() async {
         cancelled = true
         exporter?.cancelExport()
-        if let analyzer { try? analyzer.cancelAndFinishNow() }
+        if let analyzer { try? await analyzer.cancelAndFinishNow() }
         ffmpeg.cancel()
     }
 
@@ -187,13 +187,13 @@ private final class NativeCaptionTranscriber {
         do {
             let lastSample = try await analyzer.analyzeSequence(from: input)
             if let lastSample { try await analyzer.finalizeAndFinish(through: lastSample) }
-            else { try analyzer.cancelAndFinishNow() }
+            else { try await analyzer.cancelAndFinishNow() }
             let cues = try await resultsTask.value
             self.analyzer = nil
             try checkCancelled()
             return cues
         } catch {
-            try? analyzer.cancelAndFinishNow()
+            try? await analyzer.cancelAndFinishNow()
             resultsTask.cancel()
             self.analyzer = nil
             throw error

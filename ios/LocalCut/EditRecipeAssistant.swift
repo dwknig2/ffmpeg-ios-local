@@ -86,8 +86,8 @@ struct EditRecipeAssistant: View {
     @State private var errorMessage: String?
 
     #if canImport(FoundationModels)
-    @available(iOS 26.0, *)
-    @State private var suggestion: SuggestedEditRecipe?
+    // Keep the iOS 26-only generated type out of this iOS 17 view's stored-property signature.
+    @State private var suggestion: Any?
     #endif
 
     var body: some View {
@@ -180,7 +180,7 @@ struct EditRecipeAssistant: View {
                 Text("Runs locally when Apple Intelligence is available. Generated values are limited to Local Cut's supported edit settings.")
             }
 
-            if let suggestion {
+            if let suggestion = suggestion as? SuggestedEditRecipe {
                 Section("Review suggestion") {
                     Text(suggestion.explanation)
                         .font(.subheadline)

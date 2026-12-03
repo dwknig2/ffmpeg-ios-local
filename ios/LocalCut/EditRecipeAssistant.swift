@@ -86,6 +86,7 @@ struct EditRecipeAssistant: View {
     @State private var errorMessage: String?
 
     #if canImport(FoundationModels)
+    @available(iOS 26.0, *)
     @State private var suggestion: SuggestedEditRecipe?
     #endif
 

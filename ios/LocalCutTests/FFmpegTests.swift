@@ -17,6 +17,10 @@ final class FFmpegTests: XCTestCase {
             options.codec = codec; options.denoise = denoise; options.preset = "ultrafast"
             options.strength = 2
             options.threads = 1; options.contrast = 1.05; options.sharpen = 0.2
+            options.deinterlace = "BWDIF 2x"
+            options.deblock = true; options.deband = true; options.deflicker = true; options.stabilize = true
+            options.scaleFilter = "Spline"
+            options.audioDenoise = true; options.audioNoiseReduction = 18
             options.volume = -2; options.normalize = true
             let output = folder.appendingPathComponent(codec + ".mp4")
             let args = try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .landscape, position: 0.5)
@@ -48,5 +52,48 @@ final class FFmpegTests: XCTestCase {
         XCTAssertThrowsError(try FFmpegOptions.tokenize("-vf \"unfinished"))
         options.custom = "-i another.mov"
         XCTAssertThrowsError(try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .original, position: 0.5))
+    }
+
+    func testNewFiltersAndScaleChoicesBuildValidArguments() throws {
+        var options = FFmpegOptions()
+        options.deinterlace = "BWDIF 2x"
+        options.stabilize = true
+        options.deblock = true
+        options.deband = true
+        options.deflicker = true
+        options.width = 2560
+        options.scaleFilter = "Spline"
+        options.audioDenoise = true
+        options.audioNoiseReduction = 18
+
+        let args = try options.arguments(
+            input: URL(fileURLWithPath: "/source.mov"),
+            output: URL(fileURLWithPath: "/output.mp4"),
+            start: 0,
+            duration: 4,
+            crop: .original,
+            position: 0.5
+        )
+        let videoFilter = try XCTUnwrap(args.firstIndex(of: "-vf")).advanced(by: 1)
+        let graph = args[videoFilter]
+        XCTAssertTrue(graph.contains("bwdif=mode=send_field:parity=auto:deint=interlaced"))
+        XCTAssertTrue(graph.contains("deshake=rx=16:ry=16:edge=mirror"))
+        XCTAssertTrue(graph.contains("deblock=filter=weak:block=8"))
+        XCTAssertTrue(graph.contains("deband"))
+        XCTAssertTrue(graph.contains("deflicker=mode=median:size=5"))
+        XCTAssertTrue(graph.contains("scale=2560:-2:scaler=spline"))
+        XCTAssertTrue(args.contains("afftdn=nr=18.0"))
+    }
+
+    func testFFmpegOptionsDecodeOlderSavedRecipesWithDefaults() throws {
+        let legacy = Data(#"{"codec":"H.264","denoise":"HQDN3D"}"#.utf8)
+        let options = try JSONDecoder().decode(FFmpegOptions.self, from: legacy)
+
+        XCTAssertEqual(options.codec, "H.264")
+        XCTAssertEqual(options.denoise, "HQDN3D")
+        XCTAssertEqual(options.deinterlace, "Off")
+        XCTAssertFalse(options.deblock)
+        XCTAssertEqual(options.scaleFilter, "Lanczos")
+        XCTAssertFalse(options.audioDenoise)
     }
 }

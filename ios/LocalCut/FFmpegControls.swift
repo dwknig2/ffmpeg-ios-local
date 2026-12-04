@@ -3,7 +3,7 @@ import UIKit
 
 struct FFmpegControls: View {
     enum Scope { case all, cleanup, color, audio, export }
-    @ObservedObject var model: StudioModel
+    @Bindable var model: StudioModel
     var scope: Scope = .all
 
     var body: some View {
@@ -17,11 +17,22 @@ struct FFmpegControls: View {
 
     private var cleanupSection: some View {
         Section("Cleanup & detail") {
+            Picker("Deinterlace", selection: $model.ffmpeg.deinterlace) {
+                Text("Off").tag("Off")
+                Text("BWDIF · same frame rate").tag("BWDIF")
+                Text("BWDIF · double frame rate").tag("BWDIF 2x")
+            }
+            Text("BWDIF is a motion-adaptive deinterlacer. Choose double frame rate to preserve the motion of both fields.").font(.caption)
             Picker("Denoising", selection: $model.ffmpeg.denoise) { ForEach(["Off", "HQDN3D", "NLMeans", "Temporal", "Combined"], id: \.self) { Text($0) } }
             valueSlider("Strength", value: $model.ffmpeg.strength, range: 0.5...6, step: 0.5)
             Picker("Temporal window", selection: $model.ffmpeg.temporalWindow) { Text("5 frames").tag(5); Text("9 frames").tag(9); Text("17 frames").tag(17) }
+            Toggle("Reduce block artifacts", isOn: $model.ffmpeg.deblock)
+            Toggle("Reduce color banding", isOn: $model.ffmpeg.deband)
+            Toggle("Reduce flicker", isOn: $model.ffmpeg.deflicker)
+            Toggle("Stabilize camera shake", isOn: $model.ffmpeg.stabilize)
             valueSlider("Sharpen", value: $model.ffmpeg.sharpen, range: 0...1.5, step: 0.1)
-            Text("Stronger denoising can soften detail or create trails. Render a short test to compare.").font(.caption)
+            Text("The viewer previews crop, basic denoising, sharpen, and color with Core Image. Deinterlacing, stabilization, and several FFmpeg filters still need a test render; preview and export can differ slightly.").font(.caption)
+            Text("Deinterlacing, motion analysis, and stronger denoising can take longer and use more battery; they may also soften detail. Start with a 10-second test.").font(.caption)
         }.disabled(model.exporting || model.inspecting || model.ffmpeg.useCustom)
     }
 
@@ -40,8 +51,10 @@ struct FFmpegControls: View {
             Picker("AAC bitrate", selection: $model.ffmpeg.audioBitrate) { ForEach([64,96,128,160,192,256,320], id: \.self) { Text("\($0) kb/s").tag($0) } }.disabled(model.ffmpeg.audio != "Encode")
             valueSlider("Gain dB", value: $model.ffmpeg.volume, range: -24...12, step: 1).disabled(model.ffmpeg.audio != "Encode" || model.ffmpeg.normalize)
             Toggle("Normalize loudness (-16 LUFS)", isOn: $model.ffmpeg.normalize).disabled(model.ffmpeg.audio != "Encode")
+            Toggle("Reduce background noise", isOn: $model.ffmpeg.audioDenoise).disabled(model.ffmpeg.audio != "Encode")
+            valueSlider("Noise reduction (dB)", value: $model.ffmpeg.audioNoiseReduction, range: 6...24, step: 1).disabled(model.ffmpeg.audio != "Encode" || !model.ffmpeg.audioDenoise)
             Picker("Channels", selection: $model.ffmpeg.channels) { Text("Original").tag(0); Text("Mono").tag(1); Text("Stereo").tag(2) }.disabled(model.ffmpeg.audio != "Encode")
-            Text("Normalization replaces manual gain.").font(.caption)
+            Text("Noise reduction can remove hiss but may affect music or speech texture. Normalization replaces manual gain.").font(.caption)
         }.disabled(model.exporting || model.inspecting || model.ffmpeg.useCustom)
     }
 
@@ -55,7 +68,16 @@ struct FFmpegControls: View {
                 Picker("Software preset", selection: $model.ffmpeg.preset) { ForEach(["ultrafast","veryfast","fast","medium","slow"], id: \.self) { Text($0) } }.disabled(model.ffmpeg.encoder == "VideoToolbox")
             }.disabled(model.exporting || model.inspecting || model.ffmpeg.useCustom)
             Section("Size & frame rate") {
-                Picker("Width", selection: $model.ffmpeg.width) { Text("Keep cropped size").tag(0); ForEach([480,640,854,1280,1920,3840], id: \.self) { Text("\($0) px").tag($0) } }
+                Picker("Output width", selection: $model.ffmpeg.width) { Text("Keep cropped size").tag(0); ForEach([480,640,720,854,1280,1440,1920,2560,3840], id: \.self) { Text("\($0) px").tag($0) } }
+                Picker("Scaling filter", selection: $model.ffmpeg.scaleFilter) {
+                    Text("Lanczos · crisp").tag("Lanczos")
+                    Text("Spline · smooth").tag("Spline")
+                    Text("Bicubic · balanced").tag("Bicubic")
+                    Text("Bilinear · soft").tag("Bilinear")
+                    Text("Area · downscaling").tag("Area")
+                    Text("Nearest · pixels").tag("Nearest")
+                }
+                Text("Resize preserves aspect ratio. Upscaling adds pixels but cannot recover detail that is not in the source; these are resampling filters, not AI super-resolution.").font(.caption)
                 Picker("Frame rate", selection: $model.ffmpeg.fps) { Text("Keep original").tag(0); ForEach([15,24,25,30,50,60], id: \.self) { Text("\($0) fps").tag($0) } }
                 Toggle("Strip metadata", isOn: $model.ffmpeg.stripMetadata)
             }.disabled(model.exporting || model.inspecting || model.ffmpeg.useCustom)
@@ -71,7 +93,7 @@ struct FFmpegControls: View {
 }
 
 struct AdvancedFFmpegControls: View {
-    @ObservedObject var model: StudioModel
+    @Bindable var model: StudioModel
 
     var body: some View {
         Section("Advanced FFmpeg") {

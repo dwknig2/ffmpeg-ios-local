@@ -1,0 +1,121 @@
+import Foundation
+import Observation
+
+/// Mutable edit intent for the selected source. Each source owns a small local recipe
+/// so changing clips or relaunching the app does not discard editor settings.
+@MainActor
+@Observable
+final class EditingProject {
+    private(set) var duration: Double = 0
+    var start = 0.0 { didSet { saveRecipe() } }
+    var end = 0.0 { didSet { saveRecipe() } }
+    var crop: CropMode = .original { didSet { saveRecipe() } }
+    var cropPosition = 0.5 { didSet { saveRecipe() } }
+    var codec = "HEVC" { didSet { saveRecipe() } }
+    var exportEngine = "FFmpeg" { didSet { saveRecipe() } }
+    var ffmpeg = FFmpegOptions() { didSet { saveRecipe() } }
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var activeMediaID: UUID?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    func load(for mediaID: UUID, duration sourceDuration: Double) {
+        activeMediaID = nil
+        duration = sourceDuration.isFinite ? max(0, sourceDuration) : 0
+        resetSettings()
+
+        if let data = defaults.data(forKey: recipeKey(for: mediaID)),
+           let recipe = try? JSONDecoder().decode(EditRecipe.self, from: data) {
+            restore(recipe)
+        }
+        activeMediaID = mediaID
+    }
+
+    /// Resets editor settings without associating them with a media item. Used by tests
+    /// and when the selected asset failed to load.
+    func reset(for sourceDuration: Double) {
+        activeMediaID = nil
+        duration = sourceDuration.isFinite ? max(0, sourceDuration) : 0
+        resetSettings()
+    }
+
+    /// Restores this video's defaults and replaces its saved recipe with those defaults.
+    func resetCurrentRecipe() {
+        let mediaID = activeMediaID
+        activeMediaID = nil
+        resetSettings()
+        activeMediaID = mediaID
+        saveRecipe()
+    }
+
+    func markStart(at currentTime: Double) {
+        guard currentTime.isFinite else { return }
+        start = max(0, min(currentTime, end - min(0.1, duration)))
+    }
+
+    func markEnd(at currentTime: Double) {
+        guard currentTime.isFinite else { return }
+        end = min(duration, max(start + min(0.1, duration), currentTime))
+    }
+
+    func setTrim(start newStart: Double, end newEnd: Double) {
+        guard FrameGeometry.validRange(start: newStart, end: newEnd, duration: duration) else { return }
+        start = newStart
+        end = newEnd
+    }
+
+    private func resetSettings() {
+        start = 0
+        end = duration
+        crop = .original
+        cropPosition = 0.5
+        codec = "HEVC"
+        exportEngine = "FFmpeg"
+        ffmpeg = FFmpegOptions()
+    }
+
+    private func restore(_ recipe: EditRecipe) {
+        let minimumRange = min(0.1, duration)
+        let restoredStart = min(max(0, recipe.start), max(0, duration - minimumRange))
+        let restoredEnd = min(duration, max(restoredStart + minimumRange, recipe.end))
+        start = restoredStart
+        end = restoredEnd
+        crop = recipe.crop
+        cropPosition = min(1, max(0, recipe.cropPosition.isFinite ? recipe.cropPosition : 0.5))
+        codec = ["HEVC", "H.264"].contains(recipe.codec) ? recipe.codec : "HEVC"
+        exportEngine = ["FFmpeg", "Apple"].contains(recipe.exportEngine) ? recipe.exportEngine : "FFmpeg"
+        ffmpeg = recipe.ffmpeg
+    }
+
+    private func saveRecipe() {
+        guard let activeMediaID else { return }
+        let recipe = EditRecipe(
+            start: start,
+            end: end,
+            crop: crop,
+            cropPosition: cropPosition,
+            codec: codec,
+            exportEngine: exportEngine,
+            ffmpeg: ffmpeg
+        )
+        guard let data = try? JSONEncoder().encode(recipe) else { return }
+        defaults.set(data, forKey: recipeKey(for: activeMediaID))
+    }
+
+    private func recipeKey(for mediaID: UUID) -> String {
+        "LocalCut.editRecipe.v1.\(mediaID.uuidString)"
+    }
+}
+
+private struct EditRecipe: Codable {
+    let start: Double
+    let end: Double
+    let crop: CropMode
+    let cropPosition: Double
+    let codec: String
+    let exportEngine: String
+    let ffmpeg: FFmpegOptions
+}

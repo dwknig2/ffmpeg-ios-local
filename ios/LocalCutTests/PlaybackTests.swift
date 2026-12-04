@@ -4,59 +4,142 @@ import XCTest
 
 @MainActor
 final class PlaybackTests: XCTestCase {
-    func testSourceAndOutputShareOneExplicitSelection() {
+    func testSourceAndOutputUseOnePlayerAndSelectionSwapsItems() {
         let playback = PlaybackController()
-        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/source.mp4")))
-        XCTAssertTrue(playback.activePlayer === playback.sourcePlayer)
-        XCTAssertTrue(playback.sourcePlayer.allowsExternalPlayback)
-        XCTAssertFalse(playback.outputPlayer.allowsExternalPlayback)
+        let sharedPlayer = playback.player
+        let source = AVPlayerItem(url: URL(fileURLWithPath: "/source.mp4"))
+
+        playback.setSource(source)
+        XCTAssertTrue(playback.player === sharedPlayer)
+        XCTAssertTrue(playback.player.currentItem === source)
+        XCTAssertEqual(playback.selection, .source)
+
         playback.setOutput(URL(fileURLWithPath: "/output.mp4"))
-        XCTAssertEqual(playback.selection, .source, "An export must not silently take over the source canvas")
+        XCTAssertTrue(playback.player.currentItem === source, "Adding a result must not interrupt source playback")
+        XCTAssertEqual(playback.selection, .source)
+
         playback.select(.output)
-        XCTAssertTrue(playback.activePlayer === playback.outputPlayer)
-        XCTAssertFalse(playback.sourcePlayer.allowsExternalPlayback)
-        XCTAssertTrue(playback.outputPlayer.allowsExternalPlayback)
-        XCTAssertEqual(playback.sourcePlayer.rate, 0)
+        XCTAssertTrue(playback.player === sharedPlayer)
+        XCTAssertEqual((playback.player.currentItem?.asset as? AVURLAsset)?.url.lastPathComponent, "output.mp4")
+        XCTAssertEqual(playback.selection, .output)
+
         playback.select(.source)
-        XCTAssertEqual(playback.outputPlayer.rate, 0)
+        XCTAssertTrue(playback.player.currentItem === source)
     }
-    func testDedicatedCanvasPreventsCompetingStreamRoutes() {
+
+    func testExternalCanvasChangesRouteOnTheSharedPlayer() {
         let playback = PlaybackController()
-        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/source.mp4")))
+        let source = AVPlayerItem(url: URL(fileURLWithPath: "/source.mp4"))
+        playback.setSource(source)
         playback.setOutput(URL(fileURLWithPath: "/output.mp4"))
+
+        XCTAssertTrue(playback.player.allowsExternalPlayback)
         playback.setCanvasConnected(true)
+        XCTAssertFalse(playback.player.allowsExternalPlayback)
         playback.select(.output)
-        XCTAssertTrue(playback.activePlayer === playback.outputPlayer)
-        XCTAssertFalse(playback.sourcePlayer.allowsExternalPlayback)
-        XCTAssertFalse(playback.outputPlayer.allowsExternalPlayback)
+        XCTAssertEqual(playback.selection, .output)
+        XCTAssertFalse(playback.player.allowsExternalPlayback)
+
         playback.setCanvasConnected(false)
-        XCTAssertEqual(playback.selection, .output, "Disconnecting the canvas preserves selected media")
-        XCTAssertTrue(playback.outputPlayer.allowsExternalPlayback)
-        XCTAssertFalse(playback.sourcePlayer.allowsExternalPlayback)
+        XCTAssertTrue(playback.player.allowsExternalPlayback)
+        XCTAssertEqual(playback.selection, .output)
     }
-    func testClearingOutputFallsBackToSourceAndDropsStaleItem() {
+
+    func testClearingOutputFallsBackToSource() {
         let playback = PlaybackController()
-        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/source.mp4")))
-        playback.setOutput(URL(fileURLWithPath: "/first.mp4"))
+        let source = AVPlayerItem(url: URL(fileURLWithPath: "/source.mp4"))
+        playback.setSource(source)
+        playback.setOutput(URL(fileURLWithPath: "/output.mp4"))
         playback.select(.output)
+
         playback.setOutput(nil)
+
         XCTAssertEqual(playback.selection, .source)
-        XCTAssertNil(playback.outputPlayer.currentItem)
+        XCTAssertTrue(playback.player.currentItem === source)
         XCTAssertFalse(playback.hasOutput)
-        playback.setOutput(URL(fileURLWithPath: "/second.mp4"))
-        XCTAssertEqual(playback.selection, .source)
-        playback.select(.output)
-        let asset = playback.outputPlayer.currentItem?.asset as? AVURLAsset
-        XCTAssertEqual(asset?.url.lastPathComponent, "second.mp4")
     }
-    func testMuteAndVolumeApplyToBothPlayers() {
+
+    func testPlaybackSettingsApplyToTheSingleTransport() {
         let playback = PlaybackController()
-        playback.volume = 0.25; playback.muted = true
-        XCTAssertEqual(playback.sourcePlayer.volume, 0.25)
-        XCTAssertEqual(playback.outputPlayer.volume, 0.25)
-        XCTAssertTrue(playback.sourcePlayer.isMuted)
-        XCTAssertTrue(playback.outputPlayer.isMuted)
+        playback.volume = 0.25
+        playback.muted = true
+
+        XCTAssertEqual(playback.player.volume, 0.25)
+        XCTAssertTrue(playback.player.isMuted)
         XCTAssertEqual(PlaybackController.timestamp(3661), "1:01:01")
         XCTAssertEqual(PlaybackController.timestamp(.nan), "0:00")
+    }
+
+    func testLocalFixtureMovesThroughReadyPlayingAndEndedStates() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fixture = folder.appendingPathComponent("playback.mp4")
+        try await FFmpegService().execute([
+            "-y", "-f", "lavfi", "-i", "testsrc2=size=64x96:rate=12",
+            "-t", "2", "-an", "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p", fixture.path
+        ])
+
+        let playback = PlaybackController()
+        playback.setSource(AVPlayerItem(url: fixture))
+        let ready = await waitUntil(timeout: 5) { playback.phase == .ready || playback.phase == .paused }
+        XCTAssertTrue(ready, "A local movie must leave loading when AVPlayerItem becomes ready")
+        XCTAssertEqual(playback.duration, 2, accuracy: 0.25)
+
+        playback.seek(to: 0.3, exact: true)
+        let sought = await waitUntil(timeout: 2) { playback.time >= 0.2 && playback.time <= 0.5 }
+        XCTAssertTrue(sought, "Seeking must update the shared playhead")
+
+        playback.play()
+        let started = await waitUntil(timeout: 2) { playback.phase == .playing }
+        XCTAssertTrue(started, "Play must move the shared player into the playing state")
+
+        playback.beginScrub()
+        XCTAssertTrue(playback.isScrubbing)
+        XCTAssertFalse(playback.isPlaying, "Scrubbing pauses transport while the user moves the playhead")
+        playback.endScrub(at: 0.8)
+        let resumed = await waitUntil(timeout: 2) { playback.phase == .playing && playback.time >= 0.7 }
+        XCTAssertTrue(resumed, "Finishing a scrub must resume playback when playback was active before the scrub")
+
+        let ended = await waitUntil(timeout: 4) { playback.phase == .ended }
+        XCTAssertTrue(ended, "End of item must be reflected in the shared playback phase")
+    }
+
+    func testFailedItemCanBeReopenedWithAPlayableSource() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fixture = folder.appendingPathComponent("reopened.mp4")
+        try await FFmpegService().execute([
+            "-y", "-f", "lavfi", "-i", "testsrc2=size=64x96:rate=12",
+            "-t", "1", "-an", "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p", fixture.path
+        ])
+
+        let playback = PlaybackController()
+        playback.setSource(AVPlayerItem(url: folder.appendingPathComponent("missing.mp4")))
+        let failed = await waitUntil(timeout: 5) {
+            if case .failed = playback.phase { return true }
+            return false
+        }
+        XCTAssertTrue(failed, "An unreadable local item must report a failed playback phase")
+        XCTAssertNotNil(playback.error)
+
+        playback.setSource(AVPlayerItem(url: fixture))
+        let reopened = await waitUntil(timeout: 5) { playback.phase == .ready || playback.phase == .paused }
+        XCTAssertTrue(reopened, "Opening a valid source after a failure must leave the failed phase")
+        XCTAssertNil(playback.error, "Opening a new item must clear the old failure")
+
+        playback.play()
+        let started = await waitUntil(timeout: 2) { playback.phase == .playing }
+        XCTAssertTrue(started, "A reopened source must be playable without recreating the playback controller")
+    }
+
+    private func waitUntil(timeout: TimeInterval, predicate: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if predicate() { return true }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return predicate()
     }
 }

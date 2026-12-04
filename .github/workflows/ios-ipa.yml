@@ -1,19 +1,31 @@
 name: Build iOS IPA
 on:
   workflow_dispatch:
+    inputs:
+      qualify_ffmpeg_candidate:
+        description: Build and validate FFmpegKitNext against upstream FFmpeg 9.1
+        type: boolean
+        default: false
   push:
     branches: [main, work]
-    paths: ['ios/**', '.github/workflows/ios-ipa.yml']
+    paths: ['ios/**', '.github/workflows/ios-ipa.yml', 'fastlane/**']
   pull_request:
-    paths: ['ios/**', '.github/workflows/ios-ipa.yml']
+    paths: ['ios/**', '.github/workflows/ios-ipa.yml', 'fastlane/**']
 permissions:
   contents: write
 jobs:
   build:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.qualify_ffmpeg_candidate }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
+      - name: Set up Ruby and install Fastlane
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: Install pinned Fastlane
+        run: gem install fastlane --version 2.242.0 --no-document
       - name: Install project generator
         run: brew install xcodegen
       - name: Fetch pinned full-GPL FFmpeg frameworks
@@ -24,17 +36,11 @@ jobs:
       - name: Choose installed iPhone simulator
         run: |
           SIMULATOR_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for devices in d["devices"].values() for x in devices if "iPhone" in x["name"]))')
-          echo "SIMULATOR_ID=$SIMULATOR_ID" >> "$GITHUB_ENV"
+          echo "IOS_SIMULATOR_DESTINATION=platform=iOS Simulator,id=$SIMULATOR_ID" >> "$GITHUB_ENV"
       - name: Run geometry, trim and UI launch tests
-        run: >-
-          xcodebuild test -project ios/LocalCut.xcodeproj -scheme LocalCut
-          -destination "platform=iOS Simulator,id=$SIMULATOR_ID"
-          -parallel-testing-enabled NO -resultBundlePath build/TestResults.xcresult CODE_SIGNING_ALLOWED=NO
+        run: fastlane ios test
       - name: Build unsigned device app
-        run: >-
-          xcodebuild build -project ios/LocalCut.xcodeproj -scheme LocalCut
-          -configuration Release -sdk iphoneos -destination 'generic/platform=iOS'
-          -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+        run: fastlane ios unsigned_app
       - name: Package unsigned IPA
         run: |
           mkdir -p build/package/Payload
@@ -70,5 +76,157 @@ jobs:
         if: always()
         with:
           name: iOS-test-results
+          path: build/TestResults.xcresult
+          if-no-files-found: ignore
+  qualify-ffmpeg:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.qualify_ffmpeg_candidate }}
+    runs-on: macos-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install project generator
+        run: brew install xcodegen
+      - name: Fetch FFmpegKitNext source
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: arthenica/ffmpeg-kit-next
+          ref: 9f04bf1e3c97def70b98e198cb80a57b43ef5b45
+          path: build/ffmpeg-kit-next
+      - name: Pin FFmpeg source to upstream n9.1
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          source = Path('build/ffmpeg-kit-next/scripts/source.sh')
+          contents = source.read_text()
+          pinned = 'SOURCE_ID="n9.0.2"'
+          if contents.count(pinned) != 1:
+              raise SystemExit('Expected one FFmpeg n9.0.2 source pin in FFmpegKitNext')
+          source.write_text(contents.replace(pinned, 'SOURCE_ID="n9.1"', 1))
+          configure = Path('build/ffmpeg-kit-next/scripts/apple/ffmpeg.sh')
+          contents = configure.read_text()
+          obsolete = '      CONFIGURE_POSTFIX+=" --disable-opengl"'
+          if contents.count(obsolete) != 1:
+              raise SystemExit('Expected one obsolete OpenGL configure option in FFmpegKitNext')
+          configure.write_text(contents.replace(obsolete, '      : # FFmpeg n9.1 disables OpenGL by default and removed this option.', 1))
+          cmdutils = Path('build/ffmpeg-kit-next/apple/src/fftools/cmdutils.c')
+          contents = cmdutils.read_text()
+          obsolete = '#include "compat/va_copy.h"'
+          if contents.count(obsolete) != 1:
+              raise SystemExit('Expected one obsolete va_copy compatibility include in FFmpegKitNext')
+          cmdutils.write_text(contents.replace(obsolete, '/* FFmpeg n9.1 no longer ships compat/va_copy.h; this file does not use it. */', 1))
+          contents = cmdutils.read_text()
+          obsolete = '#include "libavutil/libm.h"'
+          if contents.count(obsolete) != 1:
+              raise SystemExit('Expected one obsolete libm compatibility include in FFmpegKitNext')
+          cmdutils.write_text(contents.replace(obsolete, '/* FFmpeg n9.1 no longer ships libavutil/libm.h; this file does not use it. */', 1))
+          ffprobe = Path('build/ffmpeg-kit-next/apple/src/fftools/ffprobe.c')
+          contents = ffprobe.read_text()
+          if contents.count(obsolete) != 1:
+              raise SystemExit('Expected one obsolete libm compatibility include in FFmpegKitNext ffprobe')
+          ffprobe.write_text(contents.replace(obsolete, '/* FFmpeg n9.1 no longer ships libavutil/libm.h; this file does not use it. */', 1))
+          PYTHON
+          printf 'FFmpegKitNext commit: %s\n' "$(git -C build/ffmpeg-kit-next rev-parse HEAD)" >> build/provenance.txt
+          printf 'FFmpeg source: arthenica/FFmpeg n9.1\n' >> build/provenance.txt
+          printf 'Compatibility patches: omit removed --disable-opengl option and two unused headers removed in FFmpeg n9.1\n' >> build/provenance.txt
+          printf 'Build: GPL, x264, x265, iOS VideoToolbox, arm64 device and simulator\n' >> build/provenance.txt
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            max-jobs = auto
+            cores = 4
+      - name: Build native iOS XCFrameworks
+        working-directory: build/ffmpeg-kit-next
+        run: >-
+          ./nix-ios.sh -p xcode26 -x --spm --jobs=4
+          --arch=arm64,arm64-simulator
+          --enable-gpl
+          --enable-lib-x264
+          --enable-lib-x265
+          --enable-lib-ios-audiotoolbox
+          --enable-lib-ios-avfoundation
+          --enable-lib-ios-videotoolbox
+          --enable-lib-ios-zlib
+      - name: Upload FFmpeg build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: FFmpeg-qualification-build-log
+          path: build/ffmpeg-kit-next/build.log
+          if-no-files-found: warn
+      - name: Verify candidate framework slices and stage for app validation
+        run: |
+          set -euo pipefail
+          bundle=$(find build/ffmpeg-kit-next/prebuilt -maxdepth 1 -type d -name 'bundle-apple-xcframework-ios-*' | head -1)
+          test -n "$bundle"
+          mkdir -p ios/Vendor/Frameworks
+          for name in ffmpegkit libavcodec libavdevice libavfilter libavformat libavutil libswresample libswscale; do
+            framework="$bundle/$name.xcframework"
+            test -d "$framework"
+            cp -R "$framework" ios/Vendor/Frameworks/
+            FRAMEWORK="$framework" python3 - <<'PYTHON'
+          import os, plistlib
+          from pathlib import Path
+          info = plistlib.loads((Path(os.environ['FRAMEWORK']) / 'Info.plist').read_bytes())
+          slices = {(item['SupportedPlatform'], item.get('SupportedPlatformVariant'), tuple(item['SupportedArchitectures'])) for item in info['AvailableLibraries']}
+          assert any(platform == 'ios' and variant is None and 'arm64' in archs for platform, variant, archs in slices), slices
+          assert any(platform == 'ios' and variant == 'simulator' and 'arm64' in archs for platform, variant, archs in slices), slices
+          print(Path(os.environ['FRAMEWORK']).name, sorted((p, v or '', ','.join(a)) for p, v, a in slices))
+          PYTHON
+          done
+          cat build/provenance.txt
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Choose installed iPhone simulator
+        run: |
+          SIMULATOR_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for devices in d["devices"].values() for x in devices if "iPhone" in x["name"]))')
+          echo "SIMULATOR_ID=$SIMULATOR_ID" >> "$GITHUB_ENV"
+      - name: Run app tests against candidate FFmpeg
+        run: >-
+          xcodebuild test -project ios/LocalCut.xcodeproj -scheme LocalCut
+          -destination "platform=iOS Simulator,id=$SIMULATOR_ID"
+          -parallel-testing-enabled NO -resultBundlePath build/TestResults.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: Build unsigned device app against candidate FFmpeg
+        run: >-
+          xcodebuild build -project ios/LocalCut.xcodeproj -scheme LocalCut
+          -configuration Release -sdk iphoneos -destination 'generic/platform=iOS'
+          -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+      - name: Package and verify qualification IPA
+        run: |
+          set -euo pipefail
+          mkdir -p build/package/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/LocalCut.app build/package/Payload/
+          cd build/package
+          zip -qr ../LocalCut-ffmpeg-9.1-unsigned.ipa Payload
+          cd ../..
+          python3 - <<'PYTHON'
+          import plistlib, zipfile
+          with zipfile.ZipFile('build/LocalCut-ffmpeg-9.1-unsigned.ipa') as ipa:
+              info = plistlib.loads(ipa.read('Payload/LocalCut.app/Info.plist'))
+              assert len(ipa.read('Payload/LocalCut.app/' + info['CFBundleExecutable'])) > 0
+              for name in ['ffmpegkit','libavcodec','libavfilter','libavformat','libavutil','libswscale','libswresample','libavdevice']:
+                  assert any('/Frameworks/' + name + '.framework/' in path for path in ipa.namelist()), name + ' is missing from IPA'
+              print('Verified candidate FFmpeg frameworks in unsigned IPA', info['CFBundleShortVersionString'])
+          PYTHON
+      - name: Package candidate frameworks and provenance
+        run: |
+          set -euo pipefail
+          bundle=$(find build/ffmpeg-kit-next/prebuilt -maxdepth 1 -type d -name 'bundle-apple-xcframework-ios-*' | head -1)
+          mkdir -p build/ffmpeg-9.1-candidate
+          cp -R "$bundle"/*.xcframework build/ffmpeg-9.1-candidate/
+          cp build/provenance.txt build/ffmpeg-9.1-candidate/PROVENANCE.txt
+          tar -czf build/FFmpegKitNext-FFmpeg-9.1-iOS.tar.gz -C build ffmpeg-9.1-candidate
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: FFmpegKitNext-FFmpeg-9.1-iOS-candidate
+          path: |
+            build/FFmpegKitNext-FFmpeg-9.1-iOS.tar.gz
+            build/LocalCut-ffmpeg-9.1-unsigned.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: FFmpeg-qualification-test-results
           path: build/TestResults.xcresult
           if-no-files-found: ignore

@@ -27,6 +27,7 @@ struct StudioView: View {
                 else { libraryLanding }
             }
             .background(Color.black)
+            .onChange(of: model.livePreviewSettings) { _, _ in model.refreshLivePreview() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showLibrary = true } label: { Image(systemName: "square.stack.3d.up") }
@@ -113,6 +114,17 @@ struct StudioView: View {
                 Color.black.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ContentUnavailableView("Choose a video", systemImage: "film", description: Text("Import a recording or open it from your library."))
+            }
+            .overlay(alignment: .bottomLeading) {
+                if model.playback.selection == .source && model.playback.hasSelection {
+                    Text(model.livePreview.label)
+                        .font(.caption2.weight(.medium))
+                        .padding(.horizontal, 9).padding(.vertical, 6)
+                        .background(.black.opacity(0.68), in: Capsule())
+                        .foregroundStyle(.white)
+                        .padding(12)
+                        .accessibilityLabel(model.livePreview.label)
+                }
             }
             VStack {
                 HStack {

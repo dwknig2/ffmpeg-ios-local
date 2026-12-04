@@ -31,6 +31,7 @@ struct FFmpegControls: View {
             Toggle("Reduce flicker", isOn: $model.ffmpeg.deflicker)
             Toggle("Stabilize camera shake", isOn: $model.ffmpeg.stabilize)
             valueSlider("Sharpen", value: $model.ffmpeg.sharpen, range: 0...1.5, step: 0.1)
+            Text("The viewer previews crop, basic denoising, sharpen, and color with Core Image. Deinterlacing, stabilization, and several FFmpeg filters still need a test render; preview and export can differ slightly.").font(.caption)
             Text("Deinterlacing, motion analysis, and stronger denoising can take longer and use more battery; they may also soften detail. Start with a 10-second test.").font(.caption)
         }.disabled(model.exporting || model.inspecting || model.ffmpeg.useCustom)
     }

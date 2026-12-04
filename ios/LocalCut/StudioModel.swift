@@ -14,6 +14,7 @@ final class StudioModel {
     let libraryStore: MediaLibraryStore
     let renderCoordinator: RenderCoordinator
     let captions: CaptionStore
+    let livePreview: LivePreviewCoordinator
 
     var player: AVPlayer { playback.player }
     var library: [MediaItem] { libraryStore.items }
@@ -29,6 +30,9 @@ final class StudioModel {
     var codec: String { get { editProject.codec } set { editProject.codec = newValue } }
     var exportEngine: String { get { editProject.exportEngine } set { editProject.exportEngine = newValue } }
     var ffmpeg: FFmpegOptions { get { editProject.ffmpeg } set { editProject.ffmpeg = newValue } }
+    var livePreviewSettings: LivePreviewSettings {
+        LivePreviewSettings(crop: crop, cropPosition: cropPosition, exportEngine: exportEngine, options: ffmpeg)
+    }
     var engineLog: String { renderCoordinator.engineLog }
     var inspecting: Bool { renderCoordinator.isInspecting }
     var sourceInfo: String { libraryStore.sourceInfo }
@@ -49,11 +53,13 @@ final class StudioModel {
         let project = EditingProject()
         let library = MediaLibraryStore(playback: playback)
         let captions = CaptionStore()
+        let livePreview = LivePreviewCoordinator(library: library, project: project, playback: playback)
         self.playback = playback
         editProject = project
         libraryStore = library
         renderCoordinator = RenderCoordinator(library: library, project: project, playback: playback)
         self.captions = captions
+        self.livePreview = livePreview
     }
 
     func importFile(_ url: URL) async {
@@ -64,6 +70,7 @@ final class StudioModel {
             if let selectedID = libraryStore.selectedID {
                 editProject.load(for: selectedID, duration: libraryStore.duration)
                 captions.load(for: selectedID)
+                livePreview.refresh()
             }
         }
         else if !libraryStore.isLoaded { editProject.reset(for: 0) }
@@ -77,6 +84,7 @@ final class StudioModel {
         if libraryStore.isLoaded {
             editProject.load(for: item.id, duration: libraryStore.duration)
             captions.load(for: item.id)
+            livePreview.refresh()
         }
         else { editProject.reset(for: 0) }
         status = libraryStore.status
@@ -103,7 +111,9 @@ final class StudioModel {
     func resetEdits() {
         guard loaded && !exporting && !inspecting else { return }
         editProject.resetCurrentRecipe()
+        livePreview.refresh()
     }
+    func refreshLivePreview() { livePreview.refresh() }
     func generateCaptions() async { await captions.generate(from: libraryStore.sourceURL) }
     var commandPreview: String { renderCoordinator.commandPreview }
     func inspectFFmpeg() async { await renderCoordinator.inspectFFmpeg() }

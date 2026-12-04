@@ -87,6 +87,10 @@ final class PlaybackController {
         }
     }
 
+    func setSourceVideoComposition(_ composition: AVVideoComposition?) {
+        sourceItem?.videoComposition = composition
+    }
+
     func setOutput(_ url: URL?) {
         outputItem = url.map { AVPlayerItem(url: $0) }
         savedPositions[.output] = 0

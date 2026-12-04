@@ -104,16 +104,18 @@ struct StudioView: View {
 
     private var viewer: some View {
         ZStack(alignment: .topTrailing) {
-            if model.externalDisplays == 0 && model.playback.hasSelection && !showFullscreen {
-                NativePlayerController(player: model.playback.player, showsPlaybackControls: true)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if model.externalDisplays > 0 {
-                VStack(spacing: 10) { Image(systemName: "display.2").font(.largeTitle); Text("Playing on external canvas") }
-                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if showFullscreen {
-                Color.black.frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ContentUnavailableView("Choose a video", systemImage: "film", description: Text("Import a recording or open it from your library."))
+            Group {
+                if model.externalDisplays == 0 && model.playback.hasSelection && !showFullscreen {
+                    NativePlayerController(player: model.playback.player, showsPlaybackControls: true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if model.externalDisplays > 0 {
+                    VStack(spacing: 10) { Image(systemName: "display.2").font(.largeTitle); Text("Playing on external canvas") }
+                        .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if showFullscreen {
+                    Color.black.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ContentUnavailableView("Choose a video", systemImage: "film", description: Text("Import a recording or open it from your library."))
+                }
             }
             .overlay(alignment: .bottomLeading) {
                 if model.playback.selection == .source && model.playback.hasSelection {

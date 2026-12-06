@@ -26,9 +26,11 @@ Requirements to build in coherent slices:
 - The same playback controller is handed between inline and fullscreen; only one player controller is mounted at a time. Source trim handles are shown for the original, while the rendered result has its own playhead.
 - Per-video edit recipes survive relaunches. Crop, cleanup, color, audio, and export panels expose a confirmation-protected **Reset** action that restores and saves defaults for the current video.
 - The source viewer uses an AVFoundation video composition with Core Image for live crop, color, denoise, and sharpen previews. Unsupported FFmpeg effects stay marked for test-render review. The user confirmed this preview works on an iPhone on 2026-12-06; it changes only the source item in the shared player.
+- Apple export reuses that Core Image composition for crop, color, denoise, and sharpen, and uses `AVAudioMix` for native volume reduction. The Apple engine enables those controls while keeping FFmpeg-only operations clearly marked and disabled.
 - The Captions panel uses iOS 26 SpeechTranscriber for on-device recognition in the device language, preserves cues per video, supports text review/removal, and exports SRT. AVFoundation extracts audio first, with FFmpeg decoding formats Apple cannot extract. Subtitle burn-in is not implemented yet.
 - Playback unit tests check one-player identity, item switching, route policy, output clearing, transport settings, a generated local movie that reaches ready, playing, seek, and ended states, playback resuming after a scrub, and reopening a valid source after an unreadable item.
 - Run `47343002553` passed 27 unit tests and 1 UI launch test, built the unsigned device app, and verified the IPA after the native live preview was added. The user confirmed the live preview works on-device on 2026-12-06.
+- Run `47630839295` passed 28 unit tests and 1 UI launch test, including an AVAssetExportSession test for native crop, Core Image adjustments, and AVAudioMix gain; the unsigned device build and IPA verification also passed.
 - The module extraction passed the Mac runner at commit `a657804`; the playback lifecycle test and prior UI controls passed at `1564bb6`. Inline AVKit transport, source/result playheads, simulator tests, unsigned device build, and IPA verification passed at `f346ab3` in run `46618200466`.
 
 ## Rebuild guardrails

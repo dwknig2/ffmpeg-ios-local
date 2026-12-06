@@ -109,25 +109,14 @@ final class RenderCoordinator {
                 throw StudioError.message("Could not create export session.")
             }
             exporter = session
-            let tracks = try await asset.loadTracks(withMediaType: .video)
-            guard let track = tracks.first else { throw StudioError.message("No video track.") }
-            let geometry = FrameGeometry(
-                natural: try await track.load(.naturalSize),
-                preferred: try await track.load(.preferredTransform),
+            let nativeSettings = LivePreviewSettings(
                 crop: project.crop,
-                verticalPosition: project.cropPosition
+                cropPosition: project.cropPosition,
+                exportEngine: "Apple",
+                options: project.ffmpeg
             )
-            let composition = AVMutableVideoComposition()
-            composition.renderSize = geometry.size
-            let nominalRate = try await track.load(.nominalFrameRate)
-            let fps = nominalRate > 0 && nominalRate.isFinite ? Double(nominalRate) : 30
-            composition.frameDuration = CMTime(seconds: 1 / fps, preferredTimescale: 60000)
-            let instruction = AVMutableVideoCompositionInstruction()
-            instruction.timeRange = CMTimeRange(start: .zero, duration: try await asset.load(.duration))
-            let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
-            layer.setTransform(geometry.transform, at: .zero)
-            instruction.layerInstructions = [layer]
-            composition.instructions = [instruction]
+            let composition = try await LivePreviewCoordinator.makeComposition(asset: asset, settings: nativeSettings)
+            let renderSize = composition.renderSize
 
             let folder = exportsFolder()
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -137,6 +126,9 @@ final class RenderCoordinator {
             session.outputFileType = .mp4
             session.videoComposition = composition
             session.shouldOptimizeForNetworkUse = true
+            if let audioMix = try await Self.nativeAudioMix(asset: asset, gainDB: project.ffmpeg.volume) {
+                session.audioMix = audioMix
+            }
             session.timeRange = CMTimeRange(
                 start: CMTime(seconds: project.start, preferredTimescale: 60000),
                 duration: CMTime(seconds: renderDuration(test: test), preferredTimescale: 60000)
@@ -155,7 +147,11 @@ final class RenderCoordinator {
             case .completed:
                 result = url
                 progress = 1
-                status = "\(test ? "Test" : "Export") ready · \(Int(geometry.size.width)) × \(Int(geometry.size.height)). Saved in Files → Local Cut → Exports."
+                let effects = nativeSettings.hasNativeEffects || project.ffmpeg.volume < 0
+                    ? "Apple native effects applied"
+                    : "Apple export"
+                let omitted = nativeSettings.hasUnpreviewedEffects ? " · FFmpeg-only options omitted" : ""
+                status = "\(test ? "Test" : "Export") ready · \(Int(renderSize.width)) × \(Int(renderSize.height)) · \(effects)\(omitted). Saved in Files → Local Cut → Exports."
             case .cancelled:
                 try? FileManager.default.removeItem(at: url)
                 status = "Export cancelled."
@@ -229,6 +225,18 @@ final class RenderCoordinator {
     private func renderDuration(test: Bool) -> Double {
         let selected = project.end - project.start
         return test ? min(10, selected) : selected
+    }
+
+    static func nativeAudioMix(asset: AVAsset, gainDB: Double) async throws -> AVMutableAudioMix? {
+        let clampedGain = min(0, max(-24, gainDB.isFinite ? gainDB : 0))
+        guard clampedGain < 0 else { return nil }
+        let tracks = try await asset.loadTracks(withMediaType: .audio)
+        guard let track = tracks.first else { return nil }
+        let parameters = AVMutableAudioMixInputParameters(track: track)
+        parameters.setVolume(Float(pow(10, clampedGain / 20)), at: .zero)
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [parameters]
+        return mix
     }
 
     private func exportsFolder() -> URL {

@@ -3,8 +3,8 @@ import CoreImage
 import Foundation
 import Observation
 
-/// The subset of an edit recipe that can be previewed with Core Image while AVPlayer
-/// remains the single owner of playback. Unsupported FFmpeg filters stay render-only.
+/// The native subset of an edit recipe shared by source preview and Apple export.
+/// Unsupported FFmpeg filters remain available in the FFmpeg render path.
 struct LivePreviewSettings: Equatable {
     let crop: CropMode
     let cropPosition: Double
@@ -18,6 +18,7 @@ struct LivePreviewSettings: Equatable {
     let denoiseStrength: Double
     let sharpen: Double
     let hasOtherFFmpegEffects: Bool
+    let hasUnappliedAppleEffects: Bool
 
     init(crop: CropMode, cropPosition: Double, exportEngine: String, options: FFmpegOptions) {
         self.crop = crop
@@ -36,19 +37,27 @@ struct LivePreviewSettings: Equatable {
             || options.rotation != "None" || options.flip != "None"
             || options.audioDenoise || options.volume != 0 || options.normalize
             || options.width != 0 || options.fps != 0
+        hasUnappliedAppleEffects = options.deinterlace != "Off"
+            || options.deblock || options.deband || options.deflicker || options.stabilize
+            || options.rotation != "None" || options.flip != "None"
+            || options.audioDenoise || options.volume > 0 || options.normalize
+            || options.audio != "Encode" || options.audioBitrate != 128 || options.channels != 0
+            || options.stripMetadata || options.width != 0 || options.fps != 0
     }
 
     var usesFFmpegSettings: Bool { exportEngine == "FFmpeg" && !useCustomArguments }
+    var appliesNativeImageAdjustments: Bool { exportEngine == "Apple" || usesFFmpegSettings }
 
     var hasNativeEffects: Bool {
-        (crop != .original && (exportEngine == "Apple" || usesFFmpegSettings)) || (usesFFmpegSettings && (
+        (crop != .original && appliesNativeImageAdjustments) || (appliesNativeImageAdjustments && (
             brightness != 0 || contrast != 1 || gamma != 1 || saturation != 1
                 || denoise != "Off" || sharpen > 0
         ))
     }
 
     var hasUnpreviewedEffects: Bool {
-        usesFFmpegSettings && (hasOtherFFmpegEffects || denoise != "Off")
+        (usesFFmpegSettings && (hasOtherFFmpegEffects || denoise != "Off"))
+            || (exportEngine == "Apple" && hasUnappliedAppleEffects)
     }
 }
 
@@ -153,7 +162,7 @@ final class LivePreviewCoordinator {
                 with: asset,
                 applyingCIFiltersWithHandler: { request in
                     var image = Self.cropAndNormalize(request.sourceImage, mode: settings.crop, position: settings.cropPosition)
-                    if settings.usesFFmpegSettings {
+                    if settings.appliesNativeImageAdjustments {
                         image = Self.applyCoreImageAdjustments(image, settings: settings)
                     }
                     request.finish(with: image, context: context)

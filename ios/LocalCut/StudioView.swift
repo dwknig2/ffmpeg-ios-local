@@ -314,17 +314,17 @@ struct StudioView: View {
                 case .cleanup:
                     Form {
                         engineNotice
-                        FFmpegControls(model: model, scope: .cleanup).disabled(model.exportEngine != "FFmpeg")
+                        FFmpegControls(model: model, scope: .cleanup)
                     }
                 case .color:
                     Form {
                         engineNotice
-                        FFmpegControls(model: model, scope: .color).disabled(model.exportEngine != "FFmpeg")
+                        FFmpegControls(model: model, scope: .color)
                     }
                 case .audio:
                     Form {
                         engineNotice
-                        FFmpegControls(model: model, scope: .audio).disabled(model.exportEngine != "FFmpeg")
+                        FFmpegControls(model: model, scope: .audio)
                     }
                 case .captions:
                     CaptionsPanel(model: model)
@@ -365,7 +365,7 @@ struct StudioView: View {
     private var engineNotice: some View {
         if model.exportEngine == "Apple" {
             Section {
-                Text("These filters currently use the FFmpeg render engine. Switch to FFmpeg to apply them; Apple export keeps its native trim, crop, and codec path.")
+                Text("Apple export applies crop, color, denoising, sharpen, and volume reduction with AVFoundation, Core Image, and AVAudioMix. Deinterlacing, stabilization, rotation, and advanced filters still require FFmpeg.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -375,10 +375,10 @@ struct StudioView: View {
     private var exportPanel: some View {
         Form {
             Section("Output") {
-                Picker("Engine", selection: $model.exportEngine) { Text("FFmpeg · editing & codecs").tag("FFmpeg"); Text("Apple · basic export").tag("Apple").disabled(!model.appleExportAvailable) }
+                Picker("Engine", selection: $model.exportEngine) { Text("FFmpeg · advanced filters").tag("FFmpeg"); Text("Apple · native crop & effects").tag("Apple").disabled(!model.appleExportAvailable) }
                 Picker("Codec", selection: $model.codec) { Text("HEVC").tag("HEVC"); Text("H.264").tag("H.264") }
                 if model.exportEngine == "Apple" {
-                    Text("Apple manages encoder quality. Crop and trim apply; FFmpeg adjustments are unavailable.").font(.caption)
+                    Text("Apple manages encoder quality. Crop, trim, color, denoising, sharpen, and volume reduction apply; advanced FFmpeg filters are omitted.").font(.caption)
                 }
             }
             if model.exportEngine == "FFmpeg" { FFmpegControls(model: model, scope: .export) }

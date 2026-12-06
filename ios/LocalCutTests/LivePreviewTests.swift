@@ -48,4 +48,46 @@ final class LivePreviewTests: XCTestCase {
 
         XCTAssertFalse(settings.hasNativeEffects)
     }
+
+    func testAppleExportRendersCoreImageAdjustments() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fixture = folder.appendingPathComponent("native-export-source.mp4")
+        try await FFmpegService().execute([
+            "-y", "-f", "lavfi", "-i", "testsrc2=size=64x96:rate=12",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", "1", "-c:v", "libx264", "-threads", "1", "-c:a", "aac", "-b:a", "128k", "-pix_fmt", "yuv420p", fixture.path
+        ])
+
+        var options = FFmpegOptions()
+        options.brightness = 0.1
+        options.denoise = "HQDN3D"
+        options.sharpen = 0.5
+        options.volume = -6
+        let settings = LivePreviewSettings(crop: .landscape, cropPosition: 0.5, exportEngine: "Apple", options: options)
+        XCTAssertTrue(settings.appliesNativeImageAdjustments)
+        XCTAssertTrue(settings.hasNativeEffects)
+        XCTAssertFalse(settings.hasUnpreviewedEffects)
+
+        let asset = AVURLAsset(url: fixture)
+        let composition = try await LivePreviewCoordinator.makeComposition(asset: asset, settings: settings)
+        XCTAssertEqual(composition.renderSize.width, 64, accuracy: 1)
+        XCTAssertEqual(composition.renderSize.height, 36, accuracy: 1)
+        let audioMix = try await RenderCoordinator.nativeAudioMix(asset: asset, gainDB: options.volume)
+        XCTAssertNotNil(audioMix, "Apple export should apply native volume reduction")
+        let session = try XCTUnwrap(AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality))
+        let output = folder.appendingPathComponent("native-export-result.mp4")
+        session.outputURL = output
+        session.outputFileType = .mp4
+        session.videoComposition = composition
+        session.audioMix = audioMix
+        session.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: 1, preferredTimescale: 600))
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            session.exportAsynchronously { continuation.resume() }
+        }
+
+        XCTAssertEqual(session.status, .completed, session.error?.localizedDescription ?? "Native AVFoundation export failed")
+        XCTAssertGreaterThan((try output.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0, 0)
+    }
 }

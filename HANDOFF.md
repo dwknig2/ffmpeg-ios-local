@@ -26,11 +26,12 @@ Requirements to build in coherent slices:
 - The same playback controller is handed between inline and fullscreen; only one player controller is mounted at a time. Source trim handles are shown for the original, while the rendered result has its own playhead.
 - Per-video edit recipes survive relaunches. Crop, cleanup, color, audio, and export panels expose a confirmation-protected **Reset** action that restores and saves defaults for the current video.
 - The source viewer uses an AVFoundation video composition with Core Image for live crop, color, denoise, and sharpen previews. Unsupported FFmpeg effects stay marked for test-render review. The user confirmed this preview works on an iPhone on 2026-12-06; it changes only the source item in the shared player.
-- Apple export reuses that Core Image composition for crop, color, denoise, and sharpen, and uses `AVAudioMix` for native volume reduction. The Apple engine enables those controls while keeping FFmpeg-only operations clearly marked and disabled.
+- Source preview and Apple export also support rotation and mirroring through Core Image transforms; quarter turns swap the output dimensions. Apple export reuses the composition and uses `AVAudioMix` for native volume reduction. The Apple engine keeps unsupported FFmpeg-only operations clearly marked and disabled.
 - The Captions panel uses iOS 26 SpeechTranscriber for on-device recognition in the device language, preserves cues per video, supports text review/removal, and exports SRT. AVFoundation extracts audio first, with FFmpeg decoding formats Apple cannot extract. Subtitle burn-in is not implemented yet.
 - Playback unit tests check one-player identity, item switching, route policy, output clearing, transport settings, a generated local movie that reaches ready, playing, seek, and ended states, playback resuming after a scrub, and reopening a valid source after an unreadable item.
 - Run `47343002553` passed 27 unit tests and 1 UI launch test, built the unsigned device app, and verified the IPA after the native live preview was added. The user confirmed the live preview works on-device on 2026-12-06.
 - Run `47630839295` passed 28 unit tests and 1 UI launch test, including an AVAssetExportSession test for native crop, Core Image adjustments, and AVAudioMix gain; the unsigned device build and IPA verification also passed.
+- A follow-up macOS run is pending for native rotation and mirroring preview/export coverage.
 - The module extraction passed the Mac runner at commit `a657804`; the playback lifecycle test and prior UI controls passed at `1564bb6`. Inline AVKit transport, source/result playheads, simulator tests, unsigned device build, and IPA verification passed at `f346ab3` in run `46618200466`.
 
 ## Rebuild guardrails
@@ -69,3 +70,7 @@ Commits `a657804`, `1564bb6`, `f346ab3`, `5bb9c27`, and `7b921ce` passed the mac
 ## FFmpeg version status
 
 Upstream FFmpeg n9.1 is packaged through FFmpegKitNext v9.0.2 source commit `9f04bf1e3c97def70b98e198cb80a57b43ef5b45`, with the FFmpeg 9.1 compatibility patches recorded in `ios/LocalCut/Notices/FFmpeg-PROVENANCE.txt`. Qualification run 46880455463 passed 20 unit tests (including real x264/x265 encoding and denoise coverage), one UI launch test, an unsigned iOS device build, and IPA verification. The user confirmed the FFmpeg 9.1 build works on their iPhone on 2026-12-02. The standard PR workflow also passed in run 46883429789.
+
+## Native pipeline research
+
+The attached AVFoundation search export is useful as a list of directions, not as API documentation or code to copy. The concrete next architecture step for multi-layer compositing or temporal Metal processing would be an isolated `AVVideoCompositing` implementation with explicit request lifetime, concurrency, pixel-buffer format, and seek/reset handling. Vision optical flow needs same-sized frame pairs, and MetalFX's temporal scaler is designed for per-frame rendering upscaling; neither is a drop-in temporal denoiser or video super-resolution feature. Keep the current AVFoundation/Core Image composition as the working native baseline until a Metal path has independent device and export validation.

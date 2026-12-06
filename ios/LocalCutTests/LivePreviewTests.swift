@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import XCTest
 @testable import LocalCut
 
@@ -49,6 +50,25 @@ final class LivePreviewTests: XCTestCase {
         XCTAssertFalse(settings.hasNativeEffects)
     }
 
+    func testNativeRotationAndMirrorAreIncludedInAppleComposition() throws {
+        var options = FFmpegOptions()
+        options.rotation = "90°"
+        options.flip = "Horizontal"
+        let settings = LivePreviewSettings(crop: .landscape, cropPosition: 0.5, exportEngine: "Apple", options: options)
+
+        XCTAssertTrue(settings.hasNativeEffects)
+        XCTAssertFalse(settings.hasUnpreviewedEffects)
+        XCTAssertEqual(LivePreviewCoordinator.outputSize(CGSize(width: 1920, height: 1080), rotation: "90°"), CGSize(width: 1080, height: 1920))
+
+        let image = CIImage(color: CIColor(red: 1, green: 0, blue: 0))
+            .cropped(to: CGRect(x: 20, y: 30, width: 80, height: 40))
+        let oriented = LivePreviewCoordinator.orient(image, rotation: "90°", flip: "Horizontal")
+        XCTAssertEqual(oriented.extent.minX, 0, accuracy: 0.001)
+        XCTAssertEqual(oriented.extent.minY, 0, accuracy: 0.001)
+        XCTAssertEqual(oriented.extent.width, 40, accuracy: 0.001)
+        XCTAssertEqual(oriented.extent.height, 80, accuracy: 0.001)
+    }
+
     func testAppleExportRendersCoreImageAdjustments() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -65,6 +85,8 @@ final class LivePreviewTests: XCTestCase {
         options.denoise = "HQDN3D"
         options.sharpen = 0.5
         options.volume = -6
+        options.rotation = "90°"
+        options.flip = "Horizontal"
         let settings = LivePreviewSettings(crop: .landscape, cropPosition: 0.5, exportEngine: "Apple", options: options)
         XCTAssertTrue(settings.appliesNativeImageAdjustments)
         XCTAssertTrue(settings.hasNativeEffects)
@@ -72,8 +94,8 @@ final class LivePreviewTests: XCTestCase {
 
         let asset = AVURLAsset(url: fixture)
         let composition = try await LivePreviewCoordinator.makeComposition(asset: asset, settings: settings)
-        XCTAssertEqual(composition.renderSize.width, 64, accuracy: 1)
-        XCTAssertEqual(composition.renderSize.height, 36, accuracy: 1)
+        XCTAssertEqual(composition.renderSize.width, 36, accuracy: 1)
+        XCTAssertEqual(composition.renderSize.height, 64, accuracy: 1)
         let audioMix = try await RenderCoordinator.nativeAudioMix(asset: asset, gainDB: options.volume)
         XCTAssertNotNil(audioMix, "Apple export should apply native volume reduction")
         let session = try XCTUnwrap(AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality))

@@ -304,12 +304,9 @@ struct StudioView: View {
                     Form {
                         Picker("Frame", selection: $model.crop) { ForEach(CropMode.allCases) { Text($0.rawValue).tag($0) } }
                         if model.crop != .original { Slider(value: $model.cropPosition, in: 0...1); Text("Vertical position · \(Int(model.cropPosition * 100))%") }
-                        if model.exportEngine == "FFmpeg" {
-                            Picker("Rotation", selection: $model.ffmpeg.rotation) { ForEach(["None", "90°", "180°", "270°"], id: \.self) { Text($0) } }
-                            Picker("Flip", selection: $model.ffmpeg.flip) { ForEach(["None", "Horizontal", "Vertical", "Both"], id: \.self) { Text($0) } }
-                        } else {
-                            Text("Rotation and flip are available with the FFmpeg export engine.").font(.caption).foregroundStyle(.secondary)
-                        }
+                        Picker("Rotation", selection: $model.ffmpeg.rotation) { ForEach(["None", "90°", "180°", "270°"], id: \.self) { Text($0) } }
+                        Picker("Flip", selection: $model.ffmpeg.flip) { ForEach(["None", "Horizontal", "Vertical", "Both"], id: \.self) { Text($0) } }
+                        Text("Rotation and mirroring preview and export with Core Image on Apple, or FFmpeg filters with FFmpeg.").font(.caption).foregroundStyle(.secondary)
                     }
                 case .cleanup:
                     Form {
@@ -365,7 +362,7 @@ struct StudioView: View {
     private var engineNotice: some View {
         if model.exportEngine == "Apple" {
             Section {
-                Text("Apple export applies crop, color, denoising, sharpen, and volume reduction with AVFoundation, Core Image, and AVAudioMix. Deinterlacing, stabilization, rotation, and advanced filters still require FFmpeg.")
+                Text("Apple export applies crop, rotate, mirror, color, denoising, sharpen, and volume reduction with AVFoundation, Core Image, and AVAudioMix. Deinterlacing, stabilization, and advanced filters still require FFmpeg.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -378,7 +375,7 @@ struct StudioView: View {
                 Picker("Engine", selection: $model.exportEngine) { Text("FFmpeg · advanced filters").tag("FFmpeg"); Text("Apple · native crop & effects").tag("Apple").disabled(!model.appleExportAvailable) }
                 Picker("Codec", selection: $model.codec) { Text("HEVC").tag("HEVC"); Text("H.264").tag("H.264") }
                 if model.exportEngine == "Apple" {
-                    Text("Apple manages encoder quality. Crop, trim, color, denoising, sharpen, and volume reduction apply; advanced FFmpeg filters are omitted.").font(.caption)
+                    Text("Apple manages encoder quality. Crop, rotate, mirror, trim, color, denoising, sharpen, and volume reduction apply; advanced FFmpeg filters are omitted.").font(.caption)
                 }
             }
             if model.exportEngine == "FFmpeg" { FFmpegControls(model: model, scope: .export) }

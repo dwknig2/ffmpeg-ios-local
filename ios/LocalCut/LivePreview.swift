@@ -8,6 +8,8 @@ import Observation
 struct LivePreviewSettings: Equatable {
     let crop: CropMode
     let cropPosition: Double
+    let rotation: String
+    let flip: String
     let exportEngine: String
     let useCustomArguments: Bool
     let brightness: Double
@@ -23,6 +25,8 @@ struct LivePreviewSettings: Equatable {
     init(crop: CropMode, cropPosition: Double, exportEngine: String, options: FFmpegOptions) {
         self.crop = crop
         self.cropPosition = cropPosition
+        rotation = options.rotation
+        flip = options.flip
         self.exportEngine = exportEngine
         useCustomArguments = options.useCustom
         brightness = options.brightness
@@ -34,12 +38,10 @@ struct LivePreviewSettings: Equatable {
         sharpen = options.sharpen
         hasOtherFFmpegEffects = options.deinterlace != "Off"
             || options.deblock || options.deband || options.deflicker || options.stabilize
-            || options.rotation != "None" || options.flip != "None"
             || options.audioDenoise || options.volume != 0 || options.normalize
             || options.width != 0 || options.fps != 0
         hasUnappliedAppleEffects = options.deinterlace != "Off"
             || options.deblock || options.deband || options.deflicker || options.stabilize
-            || options.rotation != "None" || options.flip != "None"
             || options.audioDenoise || options.volume > 0 || options.normalize
             || options.audio != "Encode" || options.audioBitrate != 128 || options.channels != 0
             || options.stripMetadata || options.width != 0 || options.fps != 0
@@ -49,7 +51,8 @@ struct LivePreviewSettings: Equatable {
     var appliesNativeImageAdjustments: Bool { exportEngine == "Apple" || usesFFmpegSettings }
 
     var hasNativeEffects: Bool {
-        (crop != .original && appliesNativeImageAdjustments) || (appliesNativeImageAdjustments && (
+        rotation != "None" || flip != "None"
+            || (crop != .original && appliesNativeImageAdjustments) || (appliesNativeImageAdjustments && (
             brightness != 0 || contrast != 1 || gamma != 1 || saturation != 1
                 || denoise != "Off" || sharpen > 0
         ))
@@ -162,6 +165,7 @@ final class LivePreviewCoordinator {
                 with: asset,
                 applyingCIFiltersWithHandler: { request in
                     var image = Self.cropAndNormalize(request.sourceImage, mode: settings.crop, position: settings.cropPosition)
+                    image = Self.orient(image, rotation: settings.rotation, flip: settings.flip)
                     if settings.appliesNativeImageAdjustments {
                         image = Self.applyCoreImageAdjustments(image, settings: settings)
                     }
@@ -171,7 +175,7 @@ final class LivePreviewCoordinator {
                     if let error {
                         continuation.resume(throwing: error)
                     } else if let composition {
-                        composition.renderSize = geometry.size
+                        composition.renderSize = Self.outputSize(geometry.size, rotation: settings.rotation)
                         continuation.resume(returning: composition)
                     } else {
                         continuation.resume(throwing: StudioError.message("AVFoundation could not prepare a live preview."))
@@ -203,6 +207,36 @@ final class LivePreviewCoordinator {
         let cropRect = CGRect(x: x, y: y, width: cropWidth, height: cropHeight)
         return image.cropped(to: cropRect)
             .transformed(by: CGAffineTransform(translationX: -cropRect.minX, y: -cropRect.minY))
+    }
+
+    static func outputSize(_ size: CGSize, rotation: String) -> CGSize {
+        rotation == "90°" || rotation == "270°"
+            ? CGSize(width: size.height, height: size.width)
+            : size
+    }
+
+    static func orient(_ image: CIImage, rotation: String, flip: String) -> CIImage {
+        let extent = image.extent
+        guard extent.width > 0, extent.height > 0 else { return image }
+        var output = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+        let width = extent.width
+        let height = extent.height
+        switch rotation {
+        case "90°": output = output.transformed(by: CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: width))
+        case "180°": output = output.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: width, ty: height))
+        case "270°": output = output.transformed(by: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: height, ty: 0))
+        default: break
+        }
+        let rotatedExtent = output.extent.standardized
+        if flip == "Horizontal" || flip == "Both" {
+            output = output.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: rotatedExtent.minX + rotatedExtent.maxX, ty: 0))
+        }
+        if flip == "Vertical" || flip == "Both" {
+            let flippedExtent = output.extent.standardized
+            output = output.transformed(by: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: flippedExtent.minY + flippedExtent.maxY))
+        }
+        let finalExtent = output.extent.standardized
+        return output.transformed(by: CGAffineTransform(translationX: -finalExtent.minX, y: -finalExtent.minY))
     }
 
     private static func applyCoreImageAdjustments(_ image: CIImage, settings: LivePreviewSettings) -> CIImage {

@@ -32,6 +32,7 @@ Requirements to build in coherent slices:
 - Run `47343002553` passed 27 unit tests and 1 UI launch test, built the unsigned device app, and verified the IPA after the native live preview was added. The user confirmed the live preview works on-device on 2026-12-06.
 - Run `47630839295` passed 28 unit tests and 1 UI launch test, including an AVAssetExportSession test for native crop, Core Image adjustments, and AVAudioMix gain; the unsigned device build and IPA verification also passed.
 - Run `47638272818` passed 29 unit tests and 1 UI launch test, including native rotation/mirroring composition and Apple export, then built the unsigned device app, verified the IPA, and uploaded artifacts.
+- The user confirmed native rotation/mirroring is good to go on-device on 2026-12-08.
 - The module extraction passed the Mac runner at commit `a657804`; the playback lifecycle test and prior UI controls passed at `1564bb6`. Inline AVKit transport, source/result playheads, simulator tests, unsigned device build, and IPA verification passed at `f346ab3` in run `46618200466`.
 
 ## Rebuild guardrails

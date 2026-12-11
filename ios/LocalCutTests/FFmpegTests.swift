@@ -125,7 +125,7 @@ final class FFmpegTests: XCTestCase {
         options.normalize = false
         options.volume = 6
         args = try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .original, position: 0.5)
-        XCTAssertTrue(args.contains("volume=6.0dB"), "FFmpeg retains its supported amplification path")
+        XCTAssertTrue(args.contains { $0.contains("volume=6.0dB") }, "FFmpeg retains its supported amplification path")
 
         options.audio = "Copy"
         args = try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .original, position: 0.5)

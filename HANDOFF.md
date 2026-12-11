@@ -2,6 +2,14 @@
 
 Updated 2026-12-06. The user explicitly chose a full rewrite from the original feature request after reporting that playback is unreliable. Treat the existing app on `main` as a behavior reference only. Do not delete the repository or copy its app architecture forward.
 
+## Screen architecture migration (2026-12-11)
+
+The authoritative working branch is `rewrite/from-feature-request` (PR #5). The current source already has focused `MediaLibraryStore`, `EditingProject`, `CaptionStore`, and `RenderCoordinator` observable types composed by `StudioModel`; the heading above describing the broader rewrite is historical context, not a baseline to recreate. `StudioView` still uses `StudioModel` as a broad facade for library, edit, render, playback and caption operations. `ExternalCanvas` also accepts the facade although its rendering is playback-only. The focused stores are therefore an established internal architecture, but feature-screen migration is not complete and the facade is not yet removable.
+
+Preserve the `StudioModel` composition root while migrating each screen to the narrow store it needs. Keep cross-store coordination (select/import -> load edit recipe/captions/preview, render result -> playback) explicit. Avoid observing playback time at the editor root or making playback depend on library/edit state. `PlaybackController` remains the sole player owner and `PlaybackDesk` continues using AVKit. `LivePreviewCoordinator` owns the Core Image source preview. Keep the current native FFmpeg 9.1 package, captions, Apple export and FFmpeg export paths intact. Store decoding and recipe restoration are compatibility boundaries; retain existing decoding tests and add coverage for each changed behavior.
+
+No code changes or validation were made in the 2026-12-11 continuation: this selected execution environment is Linux and has no `xcodebuild`. Existing CI/device evidence above remains the latest recorded validation. Do not report the PR complete until screen migration, new regression coverage, and a fresh macOS workflow run are present.
+
 ## Product brief
 
 Build a personal-use multimedia hub that combines a dependable local media player with an editor and flexible transcoder. Use Apple frameworks and services where they fit; use native FFmpeg for formats and operations AVFoundation does not cover. Personal use allows GPL components when their licenses and notices are followed. Do not copy proprietary code or assets.

@@ -40,7 +40,7 @@ final class ExternalSceneDelegate: UIResponder, UIWindowSceneDelegate {
         connected = true
         StudioModel.shared.externalDisplays += 1
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: ExternalCanvas(model: .shared))
+        window.rootViewController = UIHostingController(rootView: ExternalCanvas(playback: StudioModel.shared.playback))
         self.window = window
         window.isHidden = false
     }

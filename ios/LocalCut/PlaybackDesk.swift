@@ -83,10 +83,10 @@ struct PlaybackDesk: View {
 }
 
 struct ExternalCanvas: View {
-    let model: StudioModel
+    let playback: PlaybackController
 
     var body: some View {
-        ExternalPlaybackCanvas(playback: model.playback)
+        ExternalPlaybackCanvas(playback: playback)
     }
 }
 

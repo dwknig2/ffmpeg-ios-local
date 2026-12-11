@@ -2,37 +2,9 @@ import SwiftUI
 import UIKit
 
 struct FFmpegControls: View {
-    enum Scope { case all, audio, export }
     @Bindable var model: StudioModel
-    var scope: Scope = .all
 
     var body: some View {
-        Group {
-            if scope == .all || scope == .audio { audioSection }
-            if scope == .all || scope == .export { exportSection }
-        }
-    }
-
-    private var audioSection: some View {
-        Section("Audio") {
-            if model.exportEngine == "Apple" {
-                valueSlider("Native volume", value: nativeGainBinding, range: -24...0, step: 1)
-                Text("AVAudioMix applies native volume reduction during Apple export. Use FFmpeg for amplification, loudness normalization, noise reduction, channel changes, or audio codec settings.")
-                    .font(.caption)
-            } else {
-                Picker("Audio", selection: $model.ffmpeg.audio) { ForEach(["Encode", "Copy", "Remove"], id: \.self) { Text($0) } }
-                Picker("AAC bitrate", selection: $model.ffmpeg.audioBitrate) { ForEach([64,96,128,160,192,256,320], id: \.self) { Text("\($0) kb/s").tag($0) } }.disabled(model.ffmpeg.audio != "Encode")
-                valueSlider("Gain dB", value: $model.ffmpeg.volume, range: -24...12, step: 1).disabled(model.ffmpeg.audio != "Encode" || model.ffmpeg.normalize)
-                Toggle("Normalize loudness (-16 LUFS)", isOn: $model.ffmpeg.normalize).disabled(model.ffmpeg.audio != "Encode")
-                Toggle("Reduce background noise", isOn: $model.ffmpeg.audioDenoise).disabled(model.ffmpeg.audio != "Encode")
-                valueSlider("Noise reduction (dB)", value: $model.ffmpeg.audioNoiseReduction, range: 6...24, step: 1).disabled(model.ffmpeg.audio != "Encode" || !model.ffmpeg.audioDenoise)
-                Picker("Channels", selection: $model.ffmpeg.channels) { Text("Original").tag(0); Text("Mono").tag(1); Text("Stereo").tag(2) }.disabled(model.ffmpeg.audio != "Encode")
-                Text("Noise reduction can remove hiss but may affect music or speech texture. Normalization replaces manual gain.").font(.caption)
-            }
-        }.disabled(model.exporting || model.inspecting || (model.exportEngine == "FFmpeg" && model.ffmpeg.useCustom))
-    }
-
-    private var exportSection: some View {
         Group {
             Section("Encoder") {
                 Picker("Encoder", selection: $model.ffmpeg.encoder) { Text("Software x264 / x265").tag("Software"); Text("Apple VideoToolbox").tag("VideoToolbox") }
@@ -65,12 +37,6 @@ struct FFmpegControls: View {
         }
     }
 
-    private var nativeGainBinding: Binding<Double> {
-        Binding(
-            get: { min(0, max(-24, model.ffmpeg.volume)) },
-            set: { model.ffmpeg.volume = min(0, $0) }
-        )
-    }
 }
 
 struct AdvancedFFmpegControls: View {

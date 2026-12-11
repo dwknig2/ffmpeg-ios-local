@@ -33,6 +33,11 @@ final class FFmpegTests: XCTestCase {
             XCTAssertEqual(size.height, 36)
             let audio = try await asset.loadTracks(withMediaType: .audio)
             XCTAssertFalse(audio.isEmpty)
+            let videoRange = try await tracks[0].load(.timeRange)
+            let audioRange = try await audio[0].load(.timeRange)
+            XCTAssertEqual(CMTimeGetSeconds(audioRange.start), CMTimeGetSeconds(videoRange.start), accuracy: 0.15)
+            XCTAssertEqual(CMTimeGetSeconds(audioRange.duration), CMTimeGetSeconds(videoRange.duration), accuracy: 0.2,
+                           "Audio filters must preserve synchronization with the encoded video")
         }
     }
     func testArgumentsAndCustomQuoting() throws {
@@ -90,6 +95,47 @@ final class FFmpegTests: XCTestCase {
             "scale=2560:-2:scaler=spline"
         ].joined(separator: ","))
         XCTAssertTrue(args.contains("afftdn=nr=18.0"))
+    }
+
+    func testAudioFiltersAreGeneratedOnceInStableOrderForEncodeCopyAndRemove() throws {
+        let input = URL(fileURLWithPath: "/audio-source.mov")
+        let output = URL(fileURLWithPath: "/audio-output.mp4")
+        var options = FFmpegOptions()
+        options.audioDenoise = true
+        options.audioNoiseReduction = 18
+        options.normalize = true
+        options.volume = -6
+        options.channels = 2
+
+        var args = try options.arguments(input: input, output: output, start: 2, duration: 5, crop: .original, position: 0.5)
+        let filterIndex = try XCTUnwrap(args.firstIndex(of: "-af"))
+        XCTAssertEqual(args[filterIndex + 1], "afftdn=nr=18.0,loudnorm=I=-16:TP=-1.5:LRA=11")
+        XCTAssertEqual(args.filter { $0 == "-af" }.count, 1)
+        XCTAssertFalse(args[filterIndex + 1].contains("volume="), "Normalization replaces manual gain")
+        XCTAssertEqual(args[args.firstIndex(of: "-ac")! + 1], "2")
+        XCTAssertEqual(args[args.firstIndex(of: "-ss")! + 1], "2.0")
+        XCTAssertEqual(args[args.firstIndex(of: "-t")! + 1], "5.0")
+
+        options.normalize = false
+        args = try options.arguments(input: input, output: output, start: 2, duration: 5, crop: .original, position: 0.5)
+        let gainFilterIndex = try XCTUnwrap(args.firstIndex(of: "-af"))
+        XCTAssertEqual(args[gainFilterIndex + 1], "afftdn=nr=18.0,volume=-6.0dB")
+        XCTAssertEqual(args[gainFilterIndex + 1].components(separatedBy: "volume=").count - 1, 1)
+
+        options.volume = 6
+        args = try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .original, position: 0.5)
+        XCTAssertTrue(args.contains("volume=6.0dB"), "FFmpeg retains its supported amplification path")
+
+        options.audio = "Copy"
+        args = try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .original, position: 0.5)
+        XCTAssertTrue(args.contains("copy"))
+        XCTAssertFalse(args.contains("-af"), "Copied audio must not receive filters or gain")
+        XCTAssertFalse(args.contains { $0.contains("volume=") })
+
+        options.audio = "Remove"
+        args = try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .original, position: 0.5)
+        XCTAssertTrue(args.contains("-an"))
+        XCTAssertFalse(args.contains("-af"), "Removed audio must not receive audio filters")
     }
 
     func testCropCleanupAndColorFiltersComposeInEstablishedOrder() throws {

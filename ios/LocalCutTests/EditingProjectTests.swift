@@ -93,6 +93,81 @@ final class EditingProjectTests: XCTestCase {
         XCTAssertFalse(colorConfigurationChanged, "Playback seeks must not invalidate color configuration observations")
     }
 
+    func testPlaybackTimeDoesNotInvalidateAudioConfigurationObservation() {
+        let playback = PlaybackController()
+        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/audio-observation.mp4")))
+        let project = EditingProject()
+        project.reset(for: 20)
+
+        var audioConfigurationChanged = false
+        withObservationTracking {
+            _ = project.ffmpeg.audio
+            _ = project.ffmpeg.audioBitrate
+            _ = project.ffmpeg.audioDenoise
+            _ = project.ffmpeg.audioNoiseReduction
+            _ = project.ffmpeg.volume
+            _ = project.ffmpeg.normalize
+            _ = project.ffmpeg.channels
+        } onChange: {
+            audioConfigurationChanged = true
+        }
+
+        playback.seek(to: 0.5, exact: true)
+
+        XCTAssertEqual(playback.time, 0.5)
+        XCTAssertFalse(audioConfigurationChanged, "Playback seeks must not invalidate audio recipe observations")
+    }
+
+    func testAudioRecipeMutationsPersistAcrossEngineSwitchAndReset() {
+        let suite = "LocalCut.AudioRecipeTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mediaID = UUID()
+
+        let project = EditingProject(defaults: defaults)
+        project.load(for: mediaID, duration: 30)
+        project.exportEngine = "Apple"
+        project.ffmpeg.audio = "Encode"
+        project.ffmpeg.audioBitrate = 192
+        project.ffmpeg.audioDenoise = true
+        project.ffmpeg.audioNoiseReduction = 18
+        project.ffmpeg.volume = -6
+        project.ffmpeg.normalize = true
+        project.ffmpeg.channels = 2
+        project.exportEngine = "FFmpeg"
+        project.ffmpeg.volume = 6
+
+        let reopened = EditingProject(defaults: defaults)
+        reopened.load(for: mediaID, duration: 30)
+        XCTAssertEqual(reopened.exportEngine, "FFmpeg")
+        XCTAssertEqual(reopened.ffmpeg.audio, "Encode")
+        XCTAssertEqual(reopened.ffmpeg.audioBitrate, 192)
+        XCTAssertTrue(reopened.ffmpeg.audioDenoise)
+        XCTAssertEqual(reopened.ffmpeg.audioNoiseReduction, 18)
+        XCTAssertEqual(reopened.ffmpeg.volume, 6, "Engine switching must preserve the one recipe gain value")
+        XCTAssertTrue(reopened.ffmpeg.normalize)
+        XCTAssertEqual(reopened.ffmpeg.channels, 2)
+
+        reopened.resetCurrentRecipe()
+        XCTAssertEqual(reopened.ffmpeg.audio, "Encode")
+        XCTAssertEqual(reopened.ffmpeg.audioBitrate, 128)
+        XCTAssertFalse(reopened.ffmpeg.audioDenoise)
+        XCTAssertEqual(reopened.ffmpeg.audioNoiseReduction, 12)
+        XCTAssertEqual(reopened.ffmpeg.volume, 0)
+        XCTAssertFalse(reopened.ffmpeg.normalize)
+        XCTAssertEqual(reopened.ffmpeg.channels, 0)
+
+        let resetRecipe = EditingProject(defaults: defaults)
+        resetRecipe.load(for: mediaID, duration: 30)
+        XCTAssertEqual(resetRecipe.ffmpeg.audio, "Encode")
+        XCTAssertEqual(resetRecipe.ffmpeg.audioBitrate, 128)
+        XCTAssertFalse(resetRecipe.ffmpeg.audioDenoise)
+        XCTAssertEqual(resetRecipe.ffmpeg.audioNoiseReduction, 12)
+        XCTAssertEqual(resetRecipe.ffmpeg.volume, 0)
+        XCTAssertFalse(resetRecipe.ffmpeg.normalize)
+        XCTAssertEqual(resetRecipe.ffmpeg.channels, 0)
+    }
+
     func testColorRecipeMutationsPersistAndReset() {
         let suite = "LocalCut.ColorRecipeTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

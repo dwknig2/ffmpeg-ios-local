@@ -174,7 +174,12 @@ struct StudioView: View {
                 case .audio:
                     Form {
                         engineNotice
-                        FFmpegControls(model: model, scope: .audio)
+                        AudioPanel(
+                            project: model.editProject,
+                            exportEngine: model.exportEngine,
+                            isDisabled: model.exporting || model.inspecting ||
+                                (model.exportEngine == "FFmpeg" && model.editProject.ffmpeg.useCustom)
+                        )
                     }
                 case .captions:
                     CaptionsPanel(captions: model.captions,
@@ -233,7 +238,7 @@ struct StudioView: View {
                     Text("Apple manages encoder quality. Crop, rotate, mirror, trim, color, denoising, sharpen, and volume reduction apply; advanced FFmpeg filters are omitted.").font(.caption)
                 }
             }
-            if model.exportEngine == "FFmpeg" { FFmpegControls(model: model, scope: .export) }
+            if model.exportEngine == "FFmpeg" { FFmpegControls(model: model) }
             Section("Render") {
                 if model.exporting {
                     ProgressView(value: Double(model.progress))

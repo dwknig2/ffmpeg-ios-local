@@ -71,6 +71,17 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(PlaybackController.timestamp(.nan), "0:00")
     }
 
+    func testPlaybackVolumeIsIndependentFromRecipeAudioGain() {
+        let playback = PlaybackController()
+        let project = EditingProject()
+        playback.volume = 0.25
+        project.ffmpeg.volume = -6
+
+        XCTAssertEqual(playback.volume, 0.25)
+        XCTAssertEqual(playback.player.volume, 0.25)
+        XCTAssertEqual(project.ffmpeg.volume, -6)
+    }
+
     func testPlaybackTimeObservationDoesNotInvalidateEditRecipeObservation() {
         let playback = PlaybackController()
         playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/timeline-observation.mp4")))

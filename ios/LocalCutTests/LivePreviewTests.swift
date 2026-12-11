@@ -5,6 +5,18 @@ import XCTest
 
 @MainActor
 final class LivePreviewTests: XCTestCase {
+    func testAudioGainStaysOutOfImagePreviewProcessing() {
+        var options = FFmpegOptions()
+        options.volume = -6
+
+        let appleSettings = LivePreviewSettings(crop: .original, cropPosition: 0.5, exportEngine: "Apple", options: options)
+        let ffmpegSettings = LivePreviewSettings(crop: .original, cropPosition: 0.5, exportEngine: "FFmpeg", options: options)
+
+        XCTAssertFalse(appleSettings.hasNativeEffects, "Audio gain is applied by AVAudioMix, not the video composition")
+        XCTAssertFalse(ffmpegSettings.hasNativeEffects, "FFmpeg audio gain is not applied to the source video preview")
+        XCTAssertTrue(ffmpegSettings.hasUnpreviewedEffects, "FFmpeg audio processing remains marked for export review")
+    }
+
     func testNativeCompositionUsesSelectedCropAndStaysOnSourceItem() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -98,6 +110,10 @@ final class LivePreviewTests: XCTestCase {
         XCTAssertEqual(composition.renderSize.height, 64, accuracy: 1)
         let audioMix = try await RenderCoordinator.nativeAudioMix(asset: asset, gainDB: options.volume)
         XCTAssertNotNil(audioMix, "Apple export should apply native volume reduction")
+        let unityAudioMix = try await RenderCoordinator.nativeAudioMix(asset: asset, gainDB: 0)
+        let amplificationAudioMix = try await RenderCoordinator.nativeAudioMix(asset: asset, gainDB: 6)
+        XCTAssertNil(unityAudioMix, "Unity gain does not need an audio mix")
+        XCTAssertNil(amplificationAudioMix, "Apple native gain does not amplify")
         let session = try XCTUnwrap(AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality))
         let output = folder.appendingPathComponent("native-export-result.mp4")
         session.outputURL = output

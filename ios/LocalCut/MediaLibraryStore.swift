@@ -18,6 +18,13 @@ struct MediaItem: Codable, Identifiable {
         let length = duration.map(PlaybackController.timestamp)
         return [size, length].compactMap { $0 }.joined(separator: " · ")
     }
+
+    func matchesLibraryQuery(_ query: String) -> Bool {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return true }
+        return title.localizedCaseInsensitiveContains(term)
+            || details.localizedCaseInsensitiveContains(term)
+    }
 }
 
 enum StudioError: LocalizedError {

@@ -17,14 +17,17 @@ struct StudioView: View {
     @State private var showLibrary = false
     @State private var showFullscreen = false
     @State private var panel: EditorPanel?
-    @State private var libraryQuery = ""
     @State private var showingResetConfirmation = false
 
     var body: some View {
         NavigationStack {
             Group {
-                if model.loaded { editor }
-                else { libraryLanding }
+                if model.libraryStore.isLoaded { editor }
+                else {
+                    LibraryLandingView(store: model.libraryStore,
+                                       onImport: { showImporter = true },
+                                       onBrowse: { showLibrary = true })
+                }
             }
             .background(Color.black)
             .onChange(of: model.livePreviewSettings) { _, _ in model.refreshLivePreview() }
@@ -38,7 +41,7 @@ struct StudioView: View {
                     HStack(spacing: 18) {
                         Button { panel = .assistant } label: { Image(systemName: "sparkles") }
                             .accessibilityLabel("Edit assistant")
-                            .disabled(!model.loaded || model.exporting || model.inspecting)
+                            .disabled(!model.libraryStore.isLoaded || model.exporting || model.inspecting)
                         Button { showImporter = true } label: { Image(systemName: "plus") }
                             .accessibilityLabel("Import video")
                     }
@@ -46,7 +49,18 @@ struct StudioView: View {
             }
             .toolbarBackground(.black, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
-            .sheet(isPresented: $showLibrary) { librarySheet.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
+            .sheet(isPresented: $showLibrary) {
+                LibrarySheet(store: model.libraryStore, isPresented: $showLibrary,
+                             canSelect: !model.exporting && !model.inspecting,
+                             onSelect: { item in
+                                 Task {
+                                     await model.select(item)
+                                     showLibrary = false
+                                 }
+                             })
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
             .sheet(item: $panel) { selected in panelSheet(selected) }
             .fullScreenCover(isPresented: $showFullscreen) { fullscreenPlayer }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
@@ -103,7 +117,7 @@ struct StudioView: View {
     }
 
     private var selectedTitle: String {
-        model.library.first(where: { $0.id == model.selectedID })?.title ?? "Video"
+        model.libraryStore.items.first(where: { $0.id == model.libraryStore.selectedID })?.title ?? "Video"
     }
 
     private var viewer: some View {
@@ -174,65 +188,6 @@ struct StudioView: View {
                     .accessibilityHint("Opens \(item.rawValue.lowercased()) controls")
             }
         }.padding(.top, 12).padding(.bottom, 8).background(Color(uiColor: .secondarySystemBackground))
-    }
-
-    private var libraryLanding: some View {
-        VStack(spacing: 18) {
-            Image(systemName: "film.stack").font(.system(size: 48)).foregroundStyle(.mint)
-            Text("Your video workspace").font(.title2.weight(.semibold))
-            Text("FFmpeg \(FFmpegService.version) · native editing ready")
-                .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("ffmpegVersion")
-            Text(model.status).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button { showImporter = true } label: { Label("Import from Files", systemImage: "plus.rectangle.on.folder").fontWeight(.semibold).padding(.horizontal, 20).padding(.vertical, 12).background(.mint, in: Capsule()).foregroundStyle(.black) }
-            if !model.library.isEmpty { Button("Browse library") { showLibrary = true }.foregroundStyle(.mint) }
-        }.padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var librarySheet: some View {
-        NavigationStack {
-            List {
-                if model.library.isEmpty {
-                    ContentUnavailableView("Library is empty", systemImage: "film.stack", description: Text("Import videos to build your local catalog."))
-                } else if filteredLibrary.isEmpty {
-                    ContentUnavailableView("No matching videos", systemImage: "magnifyingglass", description: Text("Try a different title or resolution."))
-                } else {
-                    ForEach(filteredLibrary) { item in
-                        Button {
-                            Task { await model.select(item); showLibrary = false }
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "video.fill").foregroundStyle(.mint).frame(width: 28)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.title).lineLimit(1)
-                                    HStack(spacing: 8) {
-                                        if !item.details.isEmpty { Text(item.details) }
-                                        Text(item.imported, style: .date)
-                                    }
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                                Spacer()
-                                if item.id == model.selectedID { Image(systemName: "checkmark.circle.fill").foregroundStyle(.mint) }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(model.exporting || model.importing || model.inspecting)
-                    }
-                }
-            }
-            .searchable(text: $libraryQuery, prompt: "Search videos")
-            .navigationTitle("Library")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showLibrary = false } } }
-        }.preferredColorScheme(.dark)
-    }
-
-    private var filteredLibrary: [MediaItem] {
-        let query = libraryQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return model.library }
-        return model.library.filter {
-            $0.title.localizedCaseInsensitiveContains(query)
-                || $0.details.localizedCaseInsensitiveContains(query)
-        }
     }
 
     private func panelSheet(_ selected: EditorPanel) -> some View {

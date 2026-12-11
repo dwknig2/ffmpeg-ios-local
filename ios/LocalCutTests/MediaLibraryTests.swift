@@ -32,4 +32,22 @@ final class MediaLibraryTests: XCTestCase {
         XCTAssertEqual(decoded.details, "1920 × 1080 · 1:05")
         XCTAssertTrue(decoded.title.localizedCaseInsensitiveContains("family"))
     }
+
+    func testLibraryQueryMatchesTitleAndCatalogMetadata() {
+        let item = MediaItem(
+            id: UUID(),
+            filename: "clip.mov",
+            title: "Family picnic.mov",
+            imported: Date(timeIntervalSince1970: 1_700_000_000),
+            duration: 65,
+            width: 1920,
+            height: 1080
+        )
+
+        XCTAssertTrue(item.matchesLibraryQuery("PICNIC"))
+        XCTAssertTrue(item.matchesLibraryQuery("1920 × 1080"))
+        XCTAssertTrue(item.matchesLibraryQuery("1:05"))
+        XCTAssertTrue(item.matchesLibraryQuery("  \n"))
+        XCTAssertFalse(item.matchesLibraryQuery("portrait"))
+    }
 }

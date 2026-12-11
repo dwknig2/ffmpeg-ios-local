@@ -1,3 +1,5 @@
+import AVFoundation
+import Observation
 import XCTest
 @testable import LocalCut
 
@@ -29,6 +31,28 @@ final class EditingProjectTests: XCTestCase {
         project.setTrim(start: -1, end: 15)
         XCTAssertEqual(project.start, 11.9, accuracy: 0.001, "Invalid trim updates must not partially change state")
         XCTAssertEqual(project.end, 12)
+    }
+
+    func testPlaybackTimeDoesNotInvalidateCropConfigurationObservation() {
+        let playback = PlaybackController()
+        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/crop-observation.mp4")))
+        let project = EditingProject()
+        project.reset(for: 20)
+
+        var cropConfigurationChanged = false
+        withObservationTracking {
+            _ = project.crop
+            _ = project.cropPosition
+            _ = project.ffmpeg.rotation
+            _ = project.ffmpeg.flip
+        } onChange: {
+            cropConfigurationChanged = true
+        }
+
+        playback.seek(to: 0.5, exact: true)
+
+        XCTAssertEqual(playback.time, 0.5)
+        XCTAssertFalse(cropConfigurationChanged, "Playback seeks must not invalidate crop configuration observations")
     }
 
     func testRecipesPersistPerVideoAndRestoreOnReopen() {

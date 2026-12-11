@@ -143,13 +143,9 @@ struct StudioView: View {
             Group {
                 switch selected {
                 case .crop:
-                    Form {
-                        Picker("Frame", selection: $model.crop) { ForEach(CropMode.allCases) { Text($0.rawValue).tag($0) } }
-                        if model.crop != .original { Slider(value: $model.cropPosition, in: 0...1); Text("Vertical position · \(Int(model.cropPosition * 100))%") }
-                        Picker("Rotation", selection: $model.ffmpeg.rotation) { ForEach(["None", "90°", "180°", "270°"], id: \.self) { Text($0) } }
-                        Picker("Flip", selection: $model.ffmpeg.flip) { ForEach(["None", "Horizontal", "Vertical", "Both"], id: \.self) { Text($0) } }
-                        Text("Rotation and mirroring preview and export with Core Image on Apple, or FFmpeg filters with FFmpeg.").font(.caption).foregroundStyle(.secondary)
-                    }
+                    CropPanel(project: model.editProject,
+                              rotation: $model.editProject.ffmpeg.rotation,
+                              flip: $model.editProject.ffmpeg.flip)
                 case .cleanup:
                     Form {
                         engineNotice

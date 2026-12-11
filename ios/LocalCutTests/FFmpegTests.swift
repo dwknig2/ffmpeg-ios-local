@@ -122,6 +122,7 @@ final class FFmpegTests: XCTestCase {
         XCTAssertEqual(args[gainFilterIndex + 1], "afftdn=nr=18.0,volume=-6.0dB")
         XCTAssertEqual(args[gainFilterIndex + 1].components(separatedBy: "volume=").count - 1, 1)
 
+        options.normalize = false
         options.volume = 6
         args = try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .original, position: 0.5)
         XCTAssertTrue(args.contains("volume=6.0dB"), "FFmpeg retains its supported amplification path")

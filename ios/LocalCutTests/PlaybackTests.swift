@@ -91,6 +91,26 @@ final class PlaybackTests: XCTestCase {
         XCTAssertFalse(editRecipeChanged, "Advancing or seeking playback must not invalidate edit recipe observations")
     }
 
+    func testPlaybackTimeObservationDoesNotInvalidateViewerRouteState() {
+        let playback = PlaybackController()
+        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/viewer-observation.mp4")))
+
+        var viewerRouteStateChanged = false
+        withObservationTracking {
+            _ = playback.selection
+            _ = playback.hasSelection
+            _ = playback.hasOutput
+            _ = playback.error
+        } onChange: {
+            viewerRouteStateChanged = true
+        }
+
+        playback.seek(to: 0.5, exact: true)
+
+        XCTAssertEqual(playback.time, 0.5)
+        XCTAssertFalse(viewerRouteStateChanged, "Playhead updates must not invalidate viewer selection and route state")
+    }
+
     func testLocalFixtureMovesThroughReadyPlayingAndEndedStates() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

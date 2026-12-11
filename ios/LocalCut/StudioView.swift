@@ -78,7 +78,9 @@ struct StudioView: View {
         GeometryReader { geometry in
             if verticalSizeClass == .compact {
                 HStack(spacing: 0) {
-                    viewer
+                    PlaybackViewer(playback: model.playback, preview: model.livePreview,
+                                   isExternalCanvasConnected: model.externalDisplays > 0,
+                                   isFullscreenPresented: $showFullscreen)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .frame(maxWidth: geometry.size.width * 0.58)
                         .background(.black)
@@ -97,7 +99,9 @@ struct StudioView: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    viewer
+                    PlaybackViewer(playback: model.playback, preview: model.livePreview,
+                                   isExternalCanvasConnected: model.externalDisplays > 0,
+                                   isFullscreenPresented: $showFullscreen)
                         .frame(maxWidth: .infinity)
                         .frame(height: min(360, max(220, geometry.size.height * 0.40)))
                         .background(.black)
@@ -118,62 +122,6 @@ struct StudioView: View {
 
     private var selectedTitle: String {
         model.libraryStore.items.first(where: { $0.id == model.libraryStore.selectedID })?.title ?? "Video"
-    }
-
-    private var viewer: some View {
-        ZStack(alignment: .topTrailing) {
-            Group {
-                if model.externalDisplays == 0 && model.playback.hasSelection && !showFullscreen {
-                    NativePlayerController(player: model.playback.player, showsPlaybackControls: true)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if model.externalDisplays > 0 {
-                    VStack(spacing: 10) { Image(systemName: "display.2").font(.largeTitle); Text("Playing on external canvas") }
-                        .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if showFullscreen {
-                    Color.black.frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ContentUnavailableView("Choose a video", systemImage: "film", description: Text("Import a recording or open it from your library."))
-                }
-            }
-            .overlay(alignment: .bottomLeading) {
-                if model.playback.selection == .source && model.playback.hasSelection {
-                    Text(model.livePreview.label)
-                        .font(.caption2.weight(.medium))
-                        .padding(.horizontal, 9).padding(.vertical, 6)
-                        .background(.black.opacity(0.68), in: Capsule())
-                        .foregroundStyle(.white)
-                        .padding(12)
-                        .accessibilityLabel(model.livePreview.label)
-                }
-            }
-            VStack {
-                HStack {
-                    Picker("Playback source", selection: Binding(get: { model.playback.selection }, set: { model.playback.select($0) })) {
-                        Text("Original").tag(PlaybackController.Selection.source)
-                        if model.playback.hasOutput { Text("Result").tag(PlaybackController.Selection.output) }
-                    }.pickerStyle(.segmented).frame(maxWidth: 220)
-                    Spacer()
-                    if model.externalDisplays == 0 {
-                        NativeRoutePicker().frame(width: 40, height: 40)
-                            .accessibilityLabel("AirPlay route")
-                    }
-                    if model.externalDisplays == 0 {
-                        Button { showFullscreen = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").padding(10).background(.black.opacity(0.65), in: Circle()) }
-                            .accessibilityLabel("Expand video fullscreen")
-                            .accessibilityIdentifier("fullscreenButton")
-                    }
-                }
-            }.padding(14)
-        }
-        .overlay(alignment: .bottom) {
-            if let error = model.playback.error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).padding(8).background(.black.opacity(0.8), in: Capsule())
-                    .foregroundStyle(.red).padding(.bottom, 10)
-            }
-        }
-        .foregroundStyle(.white)
-        .accessibilityElement(children: .contain)
     }
 
     private var toolBar: some View {

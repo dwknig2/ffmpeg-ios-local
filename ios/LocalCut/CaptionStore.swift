@@ -16,8 +16,8 @@ final class CaptionStore {
     @ObservationIgnored private var transcriber: Any?
     @ObservationIgnored private let storage: URL
 
-    init() {
-        storage = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    init(storage: URL? = nil) {
+        self.storage = storage ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Captions", isDirectory: true)
     }
 

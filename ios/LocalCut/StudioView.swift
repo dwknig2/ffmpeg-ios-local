@@ -166,7 +166,9 @@ struct StudioView: View {
                         FFmpegControls(model: model, scope: .audio)
                     }
                 case .captions:
-                    CaptionsPanel(model: model)
+                    CaptionsPanel(captions: model.captions,
+                                  canGenerate: model.libraryStore.isLoaded && !model.exporting && !model.inspecting,
+                                  onGenerate: { Task { await model.generateCaptions() } })
                 case .export:
                     exportPanel
                 case .assistant:
@@ -272,72 +274,6 @@ struct StudioView: View {
             }.padding(.top, 12).foregroundStyle(.white)
         }.statusBarHidden().accessibilityIdentifier("fullscreenPlayer")
     }
-}
-
-private struct CaptionsPanel: View {
-    @Bindable var model: StudioModel
-
-    var body: some View {
-        Form {
-            Section("Native transcription") {
-                if #available(iOS 26.0, *) {
-                    Text("Apple Speech transcribes locally using the device language. The first use may download its speech model.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if model.captions.isGenerating {
-                        ProgressView().accessibilityLabel("Generating captions")
-                        Button("Cancel transcription", role: .destructive) { model.captions.cancelGeneration() }
-                    } else {
-                        Button { Task { await model.generateCaptions() } } label: {
-                            Label(model.captions.cues.isEmpty ? "Generate captions" : "Regenerate captions", systemImage: "waveform.badge.mic")
-                        }
-                        .disabled(!model.loaded || model.exporting || model.inspecting)
-                    }
-                } else {
-                    Text("On-device transcription requires iOS 26 or later.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Text(model.captions.status).font(.caption).foregroundStyle(.secondary)
-            }
-
-            if !model.captions.cues.isEmpty {
-                Section("Review · \(model.captions.cues.count) cues") {
-                    ForEach(model.captions.cues) { cue in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("\(PlaybackController.timestamp(cue.start)) – \(PlaybackController.timestamp(cue.end))")
-                                    .font(.caption.monospacedDigit()).foregroundStyle(.mint)
-                                Spacer()
-                                Button(role: .destructive) { model.captions.remove(cue.id) } label: {
-                                    Image(systemName: "trash").font(.caption)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Delete caption cue")
-                            }
-                            TextField("Caption text", text: Binding(
-                                get: { model.captions.cues.first(where: { $0.id == cue.id })?.text ?? "" },
-                                set: { model.captions.updateText($0, for: cue.id) }
-                            ), axis: .vertical)
-                            .lineLimit(2...5)
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
-            }
-
-            Section("Subtitle file") {
-                Button { model.captions.exportSRT() } label: {
-                    Label("Export SRT", systemImage: "doc.text")
-                }
-                .disabled(model.captions.cues.isEmpty)
-                if let shareURL = model.captions.shareURL {
-                    ShareLink(item: shareURL) { Label("Share or save SRT", systemImage: "square.and.arrow.up") }
-                }
-                Text("SRT files are saved in Files → Local Cut → Exports.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
 }
 
 private struct EditorMediaHeader: View {

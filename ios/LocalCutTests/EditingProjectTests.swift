@@ -55,6 +55,67 @@ final class EditingProjectTests: XCTestCase {
         XCTAssertFalse(cropConfigurationChanged, "Playback seeks must not invalidate crop configuration observations")
     }
 
+    func testPlaybackTimeDoesNotInvalidateCleanupConfigurationObservation() {
+        let playback = PlaybackController()
+        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/cleanup-observation.mp4")))
+        let project = EditingProject()
+        project.reset(for: 20)
+
+        var cleanupConfigurationChanged = false
+        withObservationTracking {
+            _ = project.ffmpeg
+        } onChange: {
+            cleanupConfigurationChanged = true
+        }
+
+        playback.seek(to: 0.5, exact: true)
+
+        XCTAssertEqual(playback.time, 0.5)
+        XCTAssertFalse(cleanupConfigurationChanged, "Playback seeks must not invalidate cleanup configuration observations")
+    }
+
+    func testCleanupRecipeMutationsPersistAndReset() {
+        let suite = "LocalCut.CleanupRecipeTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mediaID = UUID()
+
+        let project = EditingProject(defaults: defaults)
+        project.load(for: mediaID, duration: 30)
+        project.ffmpeg.deinterlace = "BWDIF 2x"
+        project.ffmpeg.denoise = "Combined"
+        project.ffmpeg.strength = 4
+        project.ffmpeg.temporalWindow = 17
+        project.ffmpeg.deblock = true
+        project.ffmpeg.deband = true
+        project.ffmpeg.deflicker = true
+        project.ffmpeg.stabilize = true
+        project.ffmpeg.sharpen = 1.2
+
+        let reopened = EditingProject(defaults: defaults)
+        reopened.load(for: mediaID, duration: 30)
+        XCTAssertEqual(reopened.ffmpeg.deinterlace, "BWDIF 2x")
+        XCTAssertEqual(reopened.ffmpeg.denoise, "Combined")
+        XCTAssertEqual(reopened.ffmpeg.strength, 4)
+        XCTAssertEqual(reopened.ffmpeg.temporalWindow, 17)
+        XCTAssertTrue(reopened.ffmpeg.deblock)
+        XCTAssertTrue(reopened.ffmpeg.deband)
+        XCTAssertTrue(reopened.ffmpeg.deflicker)
+        XCTAssertTrue(reopened.ffmpeg.stabilize)
+        XCTAssertEqual(reopened.ffmpeg.sharpen, 1.2)
+
+        reopened.resetCurrentRecipe()
+        XCTAssertEqual(reopened.ffmpeg.deinterlace, "Off")
+        XCTAssertEqual(reopened.ffmpeg.denoise, "Off")
+        XCTAssertEqual(reopened.ffmpeg.strength, 2)
+        XCTAssertEqual(reopened.ffmpeg.temporalWindow, 5)
+        XCTAssertFalse(reopened.ffmpeg.deblock)
+        XCTAssertFalse(reopened.ffmpeg.deband)
+        XCTAssertFalse(reopened.ffmpeg.deflicker)
+        XCTAssertFalse(reopened.ffmpeg.stabilize)
+        XCTAssertEqual(reopened.ffmpeg.sharpen, 0)
+    }
+
     func testRecipesPersistPerVideoAndRestoreOnReopen() {
         let suite = "LocalCut.EditProjectTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

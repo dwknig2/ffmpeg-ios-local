@@ -57,6 +57,9 @@ final class FFmpegTests: XCTestCase {
     func testNewFiltersAndScaleChoicesBuildValidArguments() throws {
         var options = FFmpegOptions()
         options.deinterlace = "BWDIF 2x"
+        options.denoise = "Combined"
+        options.strength = 2
+        options.temporalWindow = 17
         options.stabilize = true
         options.deblock = true
         options.deband = true
@@ -76,12 +79,16 @@ final class FFmpegTests: XCTestCase {
         )
         let videoFilter = try XCTUnwrap(args.firstIndex(of: "-vf")).advanced(by: 1)
         let graph = args[videoFilter]
-        XCTAssertTrue(graph.contains("bwdif=mode=send_field:parity=auto:deint=interlaced"))
-        XCTAssertTrue(graph.contains("deshake=rx=16:ry=16:edge=mirror"))
-        XCTAssertTrue(graph.contains("deblock=filter=weak:block=8"))
-        XCTAssertTrue(graph.contains("deband"))
-        XCTAssertTrue(graph.contains("deflicker=mode=median:size=5"))
-        XCTAssertTrue(graph.contains("scale=2560:-2:scaler=spline"))
+        XCTAssertEqual(graph, [
+            "bwdif=mode=send_field:parity=auto:deint=interlaced",
+            "deshake=rx=16:ry=16:edge=mirror",
+            "deblock=filter=weak:block=8",
+            "nlmeans=s=2.0:p=7:r=15",
+            "atadenoise=s=17",
+            "deband",
+            "deflicker=mode=median:size=5",
+            "scale=2560:-2:scaler=spline"
+        ].joined(separator: ","))
         XCTAssertTrue(args.contains("afftdn=nr=18.0"))
     }
 

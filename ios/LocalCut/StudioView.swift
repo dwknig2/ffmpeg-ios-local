@@ -155,7 +155,12 @@ struct StudioView: View {
                 case .cleanup:
                     Form {
                         engineNotice
-                        FFmpegControls(model: model, scope: .cleanup)
+                        CleanupPanel(
+                            project: model.editProject,
+                            exportEngine: model.exportEngine,
+                            isDisabled: model.exporting || model.inspecting ||
+                                (model.exportEngine == "FFmpeg" && model.editProject.ffmpeg.useCustom)
+                        )
                     }
                 case .color:
                     Form {

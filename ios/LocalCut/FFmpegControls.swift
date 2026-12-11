@@ -2,55 +2,16 @@ import SwiftUI
 import UIKit
 
 struct FFmpegControls: View {
-    enum Scope { case all, cleanup, color, audio, export }
+    enum Scope { case all, color, audio, export }
     @Bindable var model: StudioModel
     var scope: Scope = .all
 
     var body: some View {
         Group {
-            if scope == .all || scope == .cleanup { cleanupSection }
             if scope == .all || scope == .color { colorSection }
             if scope == .all || scope == .audio { audioSection }
             if scope == .all || scope == .export { exportSection }
         }
-    }
-
-    private var cleanupSection: some View {
-        Section("Cleanup & detail") {
-            Picker("Deinterlace", selection: $model.ffmpeg.deinterlace) {
-                Text("Off").tag("Off")
-                Text("BWDIF · same frame rate").tag("BWDIF")
-                Text("BWDIF · double frame rate").tag("BWDIF 2x")
-            }.disabled(model.exportEngine == "Apple")
-            if model.exportEngine == "FFmpeg" {
-                Text("BWDIF is a motion-adaptive deinterlacer. Choose double frame rate to preserve the motion of both fields.").font(.caption)
-            }
-            Picker("Denoising", selection: denoiseSelection) {
-                if model.exportEngine == "Apple" {
-                    Text("Off").tag("Off")
-                    Text("Core Image noise reduction").tag("HQDN3D")
-                } else {
-                    ForEach(["Off", "HQDN3D", "NLMeans", "Temporal", "Combined"], id: \.self) { Text($0) }
-                }
-            }
-            valueSlider("Strength", value: $model.ffmpeg.strength, range: 0.5...6, step: 0.5)
-                .disabled(model.ffmpeg.denoise == "Off")
-            Picker("Temporal window", selection: $model.ffmpeg.temporalWindow) { Text("5 frames").tag(5); Text("9 frames").tag(9); Text("17 frames").tag(17) }
-                .disabled(model.exportEngine == "Apple")
-            Toggle("Reduce block artifacts", isOn: $model.ffmpeg.deblock).disabled(model.exportEngine == "Apple")
-            Toggle("Reduce color banding", isOn: $model.ffmpeg.deband).disabled(model.exportEngine == "Apple")
-            Toggle("Reduce flicker", isOn: $model.ffmpeg.deflicker).disabled(model.exportEngine == "Apple")
-            Toggle("Stabilize camera shake", isOn: $model.ffmpeg.stabilize).disabled(model.exportEngine == "Apple")
-            valueSlider("Sharpen", value: $model.ffmpeg.sharpen, range: 0...1.5, step: 0.1)
-            Text(model.exportEngine == "Apple"
-                 ? "Apple export uses Core Image for denoising and sharpen. Deinterlacing, stabilization, and advanced cleanup remain FFmpeg-only."
-                 : "The viewer previews crop, basic denoising, sharpen, and color with Core Image. Deinterlacing, stabilization, and several FFmpeg filters still need a test render; preview and export can differ slightly.")
-                .font(.caption)
-            Text(model.exportEngine == "Apple"
-                 ? "Core Image denoising can use more battery and may soften detail. Start with a 10-second test."
-                 : "Deinterlacing, motion analysis, and stronger denoising can take longer and use more battery; they may also soften detail. Start with a 10-second test.")
-                .font(.caption)
-        }.disabled(model.exporting || model.inspecting || (model.exportEngine == "FFmpeg" && model.ffmpeg.useCustom))
     }
 
     private var colorSection: some View {
@@ -112,13 +73,6 @@ struct FFmpegControls: View {
             HStack { Text(title); Spacer(); Text(value.wrappedValue.formatted(.number.precision(.fractionLength(0...2)))).monospacedDigit().foregroundStyle(.secondary) }
             Slider(value: value, in: range, step: step)
         }
-    }
-
-    private var denoiseSelection: Binding<String> {
-        Binding(
-            get: { model.exportEngine == "Apple" && model.ffmpeg.denoise != "Off" ? "HQDN3D" : model.ffmpeg.denoise },
-            set: { model.ffmpeg.denoise = $0 }
-        )
     }
 
     private var nativeGainBinding: Binding<Double> {

@@ -1,4 +1,5 @@
 import AVFoundation
+import Observation
 import XCTest
 @testable import LocalCut
 
@@ -68,6 +69,26 @@ final class PlaybackTests: XCTestCase {
         XCTAssertTrue(playback.player.isMuted)
         XCTAssertEqual(PlaybackController.timestamp(3661), "1:01:01")
         XCTAssertEqual(PlaybackController.timestamp(.nan), "0:00")
+    }
+
+    func testPlaybackTimeObservationDoesNotInvalidateEditRecipeObservation() {
+        let playback = PlaybackController()
+        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/timeline-observation.mp4")))
+        let project = EditingProject()
+        project.reset(for: 20)
+
+        var editRecipeChanged = false
+        withObservationTracking {
+            _ = project.start
+            _ = project.end
+        } onChange: {
+            editRecipeChanged = true
+        }
+
+        playback.seek(to: 4, exact: true)
+
+        XCTAssertEqual(playback.time, 4)
+        XCTAssertFalse(editRecipeChanged, "Advancing or seeking playback must not invalidate edit recipe observations")
     }
 
     func testLocalFixtureMovesThroughReadyPlayingAndEndedStates() async throws {

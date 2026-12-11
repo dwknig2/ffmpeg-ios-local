@@ -69,7 +69,9 @@ struct StudioView: View {
                         .frame(maxWidth: geometry.size.width * 0.58)
                         .background(.black)
                     VStack(spacing: 0) {
-                        timeline
+                        EditorTimeline(playback: model.playback, project: model.editProject,
+                                       isDisabled: model.exporting || model.inspecting,
+                                       markStart: { model.markStart() }, markEnd: { model.markEnd() })
                             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 14)
                             .background(Color(uiColor: .secondarySystemBackground))
                         EditorMediaHeader(title: selectedTitle, sourceInfo: model.sourceInfo)
@@ -85,7 +87,9 @@ struct StudioView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: min(360, max(220, geometry.size.height * 0.40)))
                         .background(.black)
-                    timeline
+                    EditorTimeline(playback: model.playback, project: model.editProject,
+                                   isDisabled: model.exporting || model.inspecting,
+                                   markStart: { model.markStart() }, markEnd: { model.markEnd() })
                         .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 18)
                         .background(Color(uiColor: .secondarySystemBackground))
                     EditorMediaHeader(title: selectedTitle, sourceInfo: model.sourceInfo)
@@ -143,72 +147,7 @@ struct StudioView: View {
                         Button { showFullscreen = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").padding(10).background(.black.opacity(0.65), in: Circle()) }
                             .accessibilityLabel("Expand video fullscreen")
                             .accessibilityIdentifier("fullscreenButton")
-                    }
-                }
-            }.padding(14)
-        }
-        .overlay(alignment: .bottom) {
-            if let error = model.playback.error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).padding(8).background(.black.opacity(0.8), in: Capsule())
-                    .foregroundStyle(.red).padding(.bottom, 10)
-            }
-        }
-        .foregroundStyle(.white)
-        .accessibilityElement(children: .contain)
-    }
-
-    private var timeline: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text(PlaybackController.timestamp(model.playback.time)).monospacedDigit()
-                Spacer()
-                Text("IN  \(PlaybackController.timestamp(model.start))   ·   OUT  \(PlaybackController.timestamp(model.end))").foregroundStyle(.mint)
-                Spacer()
-                Text(PlaybackController.timestamp(model.playback.duration)).monospacedDigit()
-            }.font(.caption2.weight(.medium))
-            if model.playback.selection == .source {
-                TrimRangeTimeline(start: $model.start, end: $model.end, duration: model.duration,
-                                  playhead: model.playback.time, seek: { model.playback.seek(to: $0) })
-                    .frame(height: 34)
-            } else {
-                Slider(value: Binding(
-                    get: { model.playback.time },
-                    set: { model.playback.seek(to: $0) }
-                ), in: 0...max(0.01, model.playback.duration))
-                    .accessibilityLabel("Rendered result playhead")
-            }
-            HStack(spacing: 16) {
-                Button { model.markStart() } label: { Label("Set In", systemImage: "lefttriangle") }
-                    .disabled(model.playback.selection != .source)
-                Spacer()
-                Text("Play and seek with the video controls")
-                    .font(.caption2).foregroundStyle(.secondary)
-                Spacer()
-                Button { model.markEnd() } label: { Label("Set Out", systemImage: "righttriangle") }
-                    .disabled(model.playback.selection != .source)
-            }.buttonStyle(.plain).font(.caption.weight(.semibold))
-            HStack(spacing: 10) {
-                Menu {
-                    ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { speed in
-                        Button {
-                            model.playback.rate = speed
-                            if model.playback.isPlaying { model.playback.play() }
-                        } label: {
-                            if model.playback.rate == speed { Label(String(format: "%g×", speed), systemImage: "checkmark") }
-                            else { Text(String(format: "%g×", speed)) }
-                        }
-                    }
-                } label: {
-                    Label(String(format: "%g×", model.playback.rate), systemImage: "speedometer")
-                        .frame(minHeight: 32)
-                }
-                .accessibilityLabel("Playback speed")
-                Button { model.playback.muted.toggle() } label: {
-                    Image(systemName: model.playback.muted || model.playback.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .frame(width: 28, height: 32)
-                }
-                .accessibilityLabel(model.playback.muted ? "Unmute" : "Mute")
+                  "Mute")
                 Slider(value: Binding(
                     get: { model.playback.volume },
                     set: { model.playback.volume = $0 }
@@ -508,78 +447,5 @@ private struct EditorMediaHeader: View {
             Spacer(minLength: 8)
             Text(sourceInfo).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
-    }
-}
-
-private struct TrimRangeTimeline: View {
-    @Binding var start: Double
-    @Binding var end: Double
-    let duration: Double
-    let playhead: Double
-    let seek: (Double) -> Void
-    @State private var startDragOrigin: Double?
-    @State private var endDragOrigin: Double?
-
-    var body: some View {
-        GeometryReader { proxy in
-            let width = max(1, proxy.size.width)
-            let length = duration.isFinite ? max(0.001, duration) : 0.001
-            let inX = CGFloat(start / length) * width
-            let outX = CGFloat(end / length) * width
-            let headX = CGFloat(playhead / length) * width
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.gray.opacity(0.35)).frame(height: 6)
-                Rectangle().fill(Color.mint.opacity(0.45)).frame(width: max(0, outX - inX), height: 8).offset(x: inX)
-                Rectangle().fill(Color.white).frame(width: 2, height: 24).offset(x: headX)
-                Circle().fill(.mint).frame(width: 14, height: 14).offset(x: max(0, min(width - 14, inX - 7)))
-                    .contentShape(Rectangle().size(width: 28, height: 34).offset(x: -7, y: -10))
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                let origin = startDragOrigin ?? start
-                                if startDragOrigin == nil { startDragOrigin = origin }
-                                start = TrimTimelineMath.startValue(origin: origin, translation: value.translation.width, width: width, duration: length, end: end)
-                            }
-                            .onEnded { _ in startDragOrigin = nil }
-                    )
-                    .accessibilityElement()
-                    .accessibilityLabel("Trim start")
-                    .accessibilityIdentifier("trimStartHandle")
-                    .accessibilityValue(PlaybackController.timestamp(start))
-                    .accessibilityAdjustableAction { direction in
-                        switch direction {
-                        case .increment: start = TrimTimelineMath.moveStart(start, by: 0.5, end: end, duration: length)
-                        case .decrement: start = TrimTimelineMath.moveStart(start, by: -0.5, end: end, duration: length)
-                        @unknown default: break
-                        }
-                    }
-                Circle().fill(.mint).frame(width: 14, height: 14).offset(x: max(0, min(width - 14, outX - 7)))
-                    .contentShape(Rectangle().size(width: 28, height: 34).offset(x: -7, y: -10))
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                let origin = endDragOrigin ?? end
-                                if endDragOrigin == nil { endDragOrigin = origin }
-                                end = TrimTimelineMath.endValue(origin: origin, translation: value.translation.width, width: width, duration: length, start: start)
-                            }
-                            .onEnded { _ in endDragOrigin = nil }
-                    )
-                    .accessibilityElement()
-                    .accessibilityLabel("Trim end")
-                    .accessibilityIdentifier("trimEndHandle")
-                    .accessibilityValue(PlaybackController.timestamp(end))
-                    .accessibilityAdjustableAction { direction in
-                        switch direction {
-                        case .increment: end = TrimTimelineMath.moveEnd(end, by: 0.5, start: start, duration: length)
-                        case .decrement: end = TrimTimelineMath.moveEnd(end, by: -0.5, start: start, duration: length)
-                        @unknown default: break
-                        }
-                    }
-            }
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture { location in seek(max(0, min(length, Double(location.x / width) * length))) }
-        }
-        .accessibilityElement(children: .contain)
     }
 }

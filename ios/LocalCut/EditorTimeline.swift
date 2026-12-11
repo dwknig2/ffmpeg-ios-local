@@ -38,7 +38,7 @@ struct EditorTimeline: View {
             }.buttonStyle(.plain).font(.caption.weight(.semibold))
             HStack(spacing: 10) {
                 Menu {
-                    ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \\.self) { speed in
+                    ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { speed in
                         Button {
                             playback.rate = speed
                             if playback.isPlaying { playback.play() }

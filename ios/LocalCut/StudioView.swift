@@ -147,19 +147,19 @@ struct StudioView: View {
                         Button { showFullscreen = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").padding(10).background(.black.opacity(0.65), in: Circle()) }
                             .accessibilityLabel("Expand video fullscreen")
                             .accessibilityIdentifier("fullscreenButton")
-                  "Mute")
-                Slider(value: Binding(
-                    get: { model.playback.volume },
-                    set: { model.playback.volume = $0 }
-                ), in: 0...1)
-                    .frame(maxWidth: 110)
-                    .accessibilityLabel("Playback volume")
-                Spacer(minLength: 0)
-            }
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
+                    }
+                }
+            }.padding(14)
         }
-        .disabled(model.exporting || model.inspecting)
+        .overlay(alignment: .bottom) {
+            if let error = model.playback.error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).padding(8).background(.black.opacity(0.8), in: Capsule())
+                    .foregroundStyle(.red).padding(.bottom, 10)
+            }
+        }
+        .foregroundStyle(.white)
+        .accessibilityElement(children: .contain)
     }
 
     private var toolBar: some View {

@@ -144,8 +144,14 @@ struct StudioView: View {
                 switch selected {
                 case .crop:
                     CropPanel(project: model.editProject,
-                              rotation: $model.editProject.ffmpeg.rotation,
-                              flip: $model.editProject.ffmpeg.flip)
+                              rotation: Binding(
+                                  get: { model.editProject.ffmpeg.rotation },
+                                  set: { model.editProject.ffmpeg.rotation = $0 }
+                              ),
+                              flip: Binding(
+                                  get: { model.editProject.ffmpeg.flip },
+                                  set: { model.editProject.ffmpeg.flip = $0 }
+                              ))
                 case .cleanup:
                     Form {
                         engineNotice

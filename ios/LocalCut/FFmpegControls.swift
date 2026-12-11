@@ -2,25 +2,15 @@ import SwiftUI
 import UIKit
 
 struct FFmpegControls: View {
-    enum Scope { case all, color, audio, export }
+    enum Scope { case all, audio, export }
     @Bindable var model: StudioModel
     var scope: Scope = .all
 
     var body: some View {
         Group {
-            if scope == .all || scope == .color { colorSection }
             if scope == .all || scope == .audio { audioSection }
             if scope == .all || scope == .export { exportSection }
         }
-    }
-
-    private var colorSection: some View {
-        Section("Color & exposure") {
-            valueSlider("Brightness", value: $model.ffmpeg.brightness, range: -0.2...0.2, step: 0.01)
-            valueSlider("Contrast", value: $model.ffmpeg.contrast, range: 0.5...1.5, step: 0.01)
-            valueSlider("Gamma", value: $model.ffmpeg.gamma, range: 0.7...1.5, step: 0.01)
-            valueSlider("Saturation", value: $model.ffmpeg.saturation, range: 0...2, step: 0.05)
-        }.disabled(model.exporting || model.inspecting || (model.exportEngine == "FFmpeg" && model.ffmpeg.useCustom))
     }
 
     private var audioSection: some View {

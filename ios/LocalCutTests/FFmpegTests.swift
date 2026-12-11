@@ -92,6 +92,49 @@ final class FFmpegTests: XCTestCase {
         XCTAssertTrue(args.contains("afftdn=nr=18.0"))
     }
 
+    func testCropCleanupAndColorFiltersComposeInEstablishedOrder() throws {
+        var options = FFmpegOptions()
+        options.deinterlace = "BWDIF 2x"
+        options.stabilize = true
+        options.rotation = "90°"
+        options.flip = "Horizontal"
+        options.deblock = true
+        options.denoise = "Combined"
+        options.strength = 2
+        options.temporalWindow = 17
+        options.deband = true
+        options.deflicker = true
+        options.brightness = 0.12
+        options.contrast = 1.25
+        options.gamma = 1.1
+        options.saturation = 1.4
+
+        let args = try options.arguments(
+            input: URL(fileURLWithPath: "/source.mov"),
+            output: URL(fileURLWithPath: "/output.mp4"),
+            start: 0,
+            duration: 4,
+            crop: .landscape,
+            position: 0.25
+        )
+        let filterIndex = try XCTUnwrap(args.firstIndex(of: "-vf")).advanced(by: 1)
+
+        XCTAssertEqual(args[filterIndex], [
+            "bwdif=mode=send_field:parity=auto:deint=interlaced",
+            "deshake=rx=16:ry=16:edge=mirror",
+            "crop=w=trunc(min(iw\\,ih*1.7777777777777777)/2)*2:h=trunc(min(ih\\,iw/1.7777777777777777)/2)*2:x=(iw-ow)/2:y=(ih-oh)*0.25",
+            "transpose=1",
+            "hflip",
+            "deblock=filter=weak:block=8",
+            "nlmeans=s=2.0:p=7:r=15",
+            "atadenoise=s=17",
+            "deband",
+            "deflicker=mode=median:size=5",
+            "eq=brightness=0.12:contrast=1.25:gamma=1.1:saturation=1.4",
+            "scale=trunc(iw/2)*2:trunc(ih/2)*2:scaler=lanczos"
+        ].joined(separator: ","))
+    }
+
     func testFFmpegOptionsDecodeOlderSavedRecipesWithDefaults() throws {
         let legacy = Data(#"{"codec":"H.264","denoise":"HQDN3D"}"#.utf8)
         let options = try JSONDecoder().decode(FFmpegOptions.self, from: legacy)

@@ -74,6 +74,52 @@ final class EditingProjectTests: XCTestCase {
         XCTAssertFalse(cleanupConfigurationChanged, "Playback seeks must not invalidate cleanup configuration observations")
     }
 
+    func testPlaybackTimeDoesNotInvalidateColorConfigurationObservation() {
+        let playback = PlaybackController()
+        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/color-observation.mp4")))
+        let project = EditingProject()
+        project.reset(for: 20)
+
+        var colorConfigurationChanged = false
+        withObservationTracking {
+            _ = project.ffmpeg
+        } onChange: {
+            colorConfigurationChanged = true
+        }
+
+        playback.seek(to: 0.5, exact: true)
+
+        XCTAssertEqual(playback.time, 0.5)
+        XCTAssertFalse(colorConfigurationChanged, "Playback seeks must not invalidate color configuration observations")
+    }
+
+    func testColorRecipeMutationsPersistAndReset() {
+        let suite = "LocalCut.ColorRecipeTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mediaID = UUID()
+
+        let project = EditingProject(defaults: defaults)
+        project.load(for: mediaID, duration: 30)
+        project.ffmpeg.brightness = 0.12
+        project.ffmpeg.contrast = 1.25
+        project.ffmpeg.gamma = 1.1
+        project.ffmpeg.saturation = 1.4
+
+        let reopened = EditingProject(defaults: defaults)
+        reopened.load(for: mediaID, duration: 30)
+        XCTAssertEqual(reopened.ffmpeg.brightness, 0.12)
+        XCTAssertEqual(reopened.ffmpeg.contrast, 1.25)
+        XCTAssertEqual(reopened.ffmpeg.gamma, 1.1)
+        XCTAssertEqual(reopened.ffmpeg.saturation, 1.4)
+
+        reopened.resetCurrentRecipe()
+        XCTAssertEqual(reopened.ffmpeg.brightness, 0)
+        XCTAssertEqual(reopened.ffmpeg.contrast, 1)
+        XCTAssertEqual(reopened.ffmpeg.gamma, 1)
+        XCTAssertEqual(reopened.ffmpeg.saturation, 1)
+    }
+
     func testCleanupRecipeMutationsPersistAndReset() {
         let suite = "LocalCut.CleanupRecipeTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

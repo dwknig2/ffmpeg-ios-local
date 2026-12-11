@@ -165,7 +165,11 @@ struct StudioView: View {
                 case .color:
                     Form {
                         engineNotice
-                        FFmpegControls(model: model, scope: .color)
+                        ColorPanel(
+                            project: model.editProject,
+                            isDisabled: model.exporting || model.inspecting ||
+                                (model.exportEngine == "FFmpeg" && model.editProject.ffmpeg.useCustom)
+                        )
                     }
                 case .audio:
                     Form {

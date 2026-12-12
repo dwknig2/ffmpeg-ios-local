@@ -106,7 +106,8 @@ final class StudioModel {
         editProject.markEnd(at: player.currentTime().seconds)
     }
 
-    func export(test: Bool) async { await renderCoordinator.export(test: test) }
+    @discardableResult
+    func export(test: Bool) async -> URL? { await renderCoordinator.export(test: test) }
     func cancelExport() { renderCoordinator.cancel() }
     func resetEdits() {
         guard loaded && !exporting && !inspecting else { return }

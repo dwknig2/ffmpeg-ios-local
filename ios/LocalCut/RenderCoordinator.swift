@@ -20,6 +20,7 @@ final class RenderCoordinator {
     @ObservationIgnored private let playback: PlaybackController
     @ObservationIgnored private let ffmpeg = FFmpegService()
     @ObservationIgnored private var exporter: AVAssetExportSession?
+    @ObservationIgnored private var appleCancellationRequested = false
     @ObservationIgnored private var progressTask: Task<Void, Never>?
 
     init(library: MediaLibraryStore, project: EditingProject, playback: PlaybackController) {
@@ -28,31 +29,31 @@ final class RenderCoordinator {
         self.playback = playback
     }
 
-    func export(test: Bool) async {
-        if project.exportEngine == "FFmpeg" {
-            await exportWithFFmpeg(test: test)
-        } else {
-            await exportWithApple(test: test)
+    /// Capture the selected recipe before either engine can suspend.
+    func export(test: Bool) async -> URL? {
+        guard library.isLoaded, !isExporting, !library.isImporting, !isInspecting else { return nil }
+        let recipe = Recipe(project: project)
+        if recipe.engine == "FFmpeg" {
+            guard let input = library.sourceURL else { return nil }
+            return await exportWithFFmpeg(input: input, recipe: recipe, test: test)
         }
+        guard library.appleExportAvailable, let asset = library.asset else { return nil }
+        return await exportWithApple(asset: asset, recipe: recipe, test: test)
     }
 
     func cancel() {
-        exporter?.cancelExport()
+        if let exporter {
+            appleCancellationRequested = true
+            exporter.cancelExport()
+        }
         ffmpeg.cancel()
     }
 
     var commandPreview: String {
         guard let input = library.sourceURL else { return "Import a recording to build a command." }
         do {
-            var options = project.ffmpeg
-            options.codec = project.codec
-            return FFmpegOptions.display(try options.arguments(
-                input: input,
-                output: URL(fileURLWithPath: "/output.mp4"),
-                start: project.start,
-                duration: project.end - project.start,
-                crop: project.crop,
-                position: project.cropPosition
+            return FFmpegOptions.display(try Recipe(project: project).arguments(
+                input: input, output: URL(fileURLWithPath: "/output.mp4"), test: false
             ))
         } catch {
             return error.localizedDescription
@@ -73,16 +74,10 @@ final class RenderCoordinator {
         }
     }
 
-    private func exportWithApple(test: Bool) async {
-        guard let asset = library.asset,
-              library.appleExportAvailable,
-              library.isLoaded,
-              !isExporting,
-              !library.isImporting,
-              !isInspecting else { return }
-        guard FrameGeometry.validRange(start: project.start, end: project.end, duration: project.duration) else {
+    private func exportWithApple(asset: AVAsset, recipe: Recipe, test: Bool) async -> URL? {
+        guard recipe.hasValidRange else {
             status = "Choose a valid start and end."
-            return
+            return nil
         }
 
         isExporting = true
@@ -94,13 +89,14 @@ final class RenderCoordinator {
             progressTask?.cancel()
             progressTask = nil
             exporter = nil
+            appleCancellationRequested = false
             isExporting = false
             UIApplication.shared.isIdleTimerDisabled = false
         }
 
         var output: URL?
         do {
-            let preset = project.codec == "HEVC" ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
+            let preset = recipe.codec == "HEVC" ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
             let compatible = AVAssetExportSession.exportPresets(compatibleWith: asset)
             guard compatible.contains(preset) else {
                 throw StudioError.message("This encoder preset is unavailable for the source. Try H.264.")
@@ -110,12 +106,13 @@ final class RenderCoordinator {
             }
             exporter = session
             let nativeSettings = LivePreviewSettings(
-                crop: project.crop,
-                cropPosition: project.cropPosition,
+                crop: recipe.crop,
+                cropPosition: recipe.cropPosition,
                 exportEngine: "Apple",
-                options: project.ffmpeg
+                options: recipe.options
             )
             let composition = try await LivePreviewCoordinator.makeComposition(asset: asset, settings: nativeSettings)
+            if appleCancellationRequested { throw CancellationError() }
             let renderSize = composition.renderSize
 
             let folder = exportsFolder()
@@ -126,14 +123,15 @@ final class RenderCoordinator {
             session.outputFileType = .mp4
             session.videoComposition = composition
             session.shouldOptimizeForNetworkUse = true
-            if let audioMix = try await Self.nativeAudioMix(asset: asset, gainDB: project.ffmpeg.volume) {
+            if let audioMix = try await Self.nativeAudioMix(asset: asset, gainDB: recipe.options.volume) {
                 session.audioMix = audioMix
             }
+            if appleCancellationRequested { throw CancellationError() }
             session.timeRange = CMTimeRange(
-                start: CMTime(seconds: project.start, preferredTimescale: 60000),
-                duration: CMTime(seconds: renderDuration(test: test), preferredTimescale: 60000)
+                start: CMTime(seconds: recipe.start, preferredTimescale: 60000),
+                duration: CMTime(seconds: recipe.renderDuration(test: test), preferredTimescale: 60000)
             )
-            status = "Exporting \(project.codec)… Keep Local Cut open."
+            status = "Exporting \(recipe.codec)… Keep Local Cut open."
             progressTask = Task { @MainActor [weak self] in
                 while !Task.isCancelled {
                     self?.progress = session.progress
@@ -147,29 +145,30 @@ final class RenderCoordinator {
             case .completed:
                 result = url
                 progress = 1
-                let effects = nativeSettings.hasNativeEffects || project.ffmpeg.volume < 0
+                let effects = nativeSettings.hasNativeEffects || recipe.options.volume < 0
                     ? "Apple native effects applied"
                     : "Apple export"
                 let omitted = nativeSettings.hasUnpreviewedEffects ? " · FFmpeg-only options omitted" : ""
                 status = "\(test ? "Test" : "Export") ready · \(Int(renderSize.width)) × \(Int(renderSize.height)) · \(effects)\(omitted). Saved in Files → Local Cut → Exports."
+                return url
             case .cancelled:
-                try? FileManager.default.removeItem(at: url)
-                status = "Export cancelled."
+                throw CancellationError()
             default:
                 throw session.error ?? StudioError.message("Export did not complete.")
             }
         } catch {
             if let output { try? FileManager.default.removeItem(at: output) }
-            status = "Export failed: \(error.localizedDescription)"
+            status = appleCancellationRequested || error is CancellationError
+                ? "Export cancelled."
+                : "Export failed: \(error.localizedDescription)"
+            return nil
         }
     }
 
-    private func exportWithFFmpeg(test: Bool) async {
-        guard let input = library.sourceURL, library.isLoaded,
-              !isExporting, !library.isImporting, !isInspecting else { return }
-        guard FrameGeometry.validRange(start: project.start, end: project.end, duration: project.duration) else {
+    private func exportWithFFmpeg(input: URL, recipe: Recipe, test: Bool) async -> URL? {
+        guard recipe.hasValidRange else {
             status = "Choose a valid start and end."
-            return
+            return nil
         }
 
         isExporting = true
@@ -189,19 +188,10 @@ final class RenderCoordinator {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appendingPathComponent("LocalCut-FFmpeg-\(test ? "test" : "export")-\(UUID().uuidString.prefix(8)).mp4")
             destination = url
-            let seconds = renderDuration(test: test)
-            var options = project.ffmpeg
-            options.codec = project.codec
-            let arguments = try options.arguments(
-                input: input,
-                output: url,
-                start: project.start,
-                duration: seconds,
-                crop: project.crop,
-                position: project.cropPosition
-            )
+            let seconds = recipe.renderDuration(test: test)
+            let arguments = try recipe.arguments(input: input, output: url, test: test)
             appendLog(FFmpegOptions.display(arguments))
-            status = "FFmpeg \(options.encoder) \(project.codec)… Keep Local Cut open."
+            status = "FFmpeg \(recipe.options.encoder) \(recipe.codec)… Keep Local Cut open."
             try await ffmpeg.execute(
                 arguments,
                 log: { [weak self] in self?.appendLog($0) },
@@ -216,15 +206,51 @@ final class RenderCoordinator {
             result = url
             progress = 1
             status = "FFmpeg \(test ? "test" : "export") ready. Saved in Files → Local Cut → Exports."
+            return url
         } catch {
             if let destination { try? FileManager.default.removeItem(at: destination) }
             status = error is CancellationError ? "Export cancelled." : "FFmpeg failed: \(error.localizedDescription)"
+            return nil
         }
     }
 
-    private func renderDuration(test: Bool) -> Double {
-        let selected = project.end - project.start
-        return test ? min(10, selected) : selected
+    private struct Recipe {
+        let engine: String
+        let codec: String
+        let start: Double
+        let end: Double
+        let duration: Double
+        let crop: CropMode
+        let cropPosition: Double
+        let options: FFmpegOptions
+
+        @MainActor
+        init(project: EditingProject) {
+            engine = project.exportEngine
+            codec = project.codec
+            start = project.start
+            end = project.end
+            duration = project.duration
+            crop = project.crop
+            cropPosition = project.cropPosition
+            var options = project.ffmpeg
+            options.codec = codec
+            self.options = options
+        }
+
+        var hasValidRange: Bool {
+            FrameGeometry.validRange(start: start, end: end, duration: duration)
+        }
+
+        func renderDuration(test: Bool) -> Double {
+            let selected = end - start
+            return test ? min(10, selected) : selected
+        }
+
+        func arguments(input: URL, output: URL, test: Bool) throws -> [String] {
+            try options.arguments(input: input, output: output, start: start,
+                                  duration: renderDuration(test: test), crop: crop, position: cropPosition)
+        }
     }
 
     static func nativeAudioMix(asset: AVAsset, gainDB: Double) async throws -> AVMutableAudioMix? {

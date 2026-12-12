@@ -5,6 +5,83 @@ import XCTest
 
 @MainActor
 final class EditingProjectTests: XCTestCase {
+    func testExportRecipePersistsAcrossEngineSwitchAndReset() throws {
+        let suite = "LocalCut.ExportRecipeTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mediaID = UUID()
+        let project = EditingProject(defaults: defaults)
+        project.load(for: mediaID, duration: 30)
+        project.codec = "H.264"
+        project.ffmpeg.encoder = "VideoToolbox"
+        project.ffmpeg.rateControl = "Bitrate"
+        project.ffmpeg.bitrate = 3500
+        project.ffmpeg.crf = 21
+        project.ffmpeg.preset = "slow"
+        project.ffmpeg.width = 1280
+        project.ffmpeg.scaleFilter = "Bicubic"
+        project.ffmpeg.fps = 30
+        project.ffmpeg.stripMetadata = true
+        project.exportEngine = "Apple"
+
+        let reopened = EditingProject(defaults: defaults)
+        reopened.load(for: mediaID, duration: 30)
+        XCTAssertEqual(reopened.exportEngine, "Apple")
+        reopened.exportEngine = "FFmpeg"
+        XCTAssertEqual(reopened.codec, "H.264")
+        XCTAssertEqual(reopened.ffmpeg.encoder, "VideoToolbox")
+        XCTAssertEqual(reopened.ffmpeg.rateControl, "Bitrate")
+        XCTAssertEqual(reopened.ffmpeg.bitrate, 3500)
+        XCTAssertEqual(reopened.ffmpeg.crf, 21)
+        XCTAssertEqual(reopened.ffmpeg.preset, "slow")
+        XCTAssertEqual(reopened.ffmpeg.width, 1280)
+        XCTAssertEqual(reopened.ffmpeg.scaleFilter, "Bicubic")
+        XCTAssertEqual(reopened.ffmpeg.fps, 30)
+        XCTAssertTrue(reopened.ffmpeg.stripMetadata)
+
+        let args = try reopened.ffmpeg.arguments(
+            input: URL(fileURLWithPath: "/source.mov"), output: URL(fileURLWithPath: "/output.mp4"),
+            start: 0, duration: 1, crop: .original, position: 0.5
+        )
+        XCTAssertFalse(args.contains("-preset"), "VideoToolbox ignores the retained software preset")
+        XCTAssertFalse(args.contains("-crf"), "VideoToolbox uses bitrate control")
+        XCTAssertTrue(args.contains("3500k"))
+        XCTAssertTrue(args.contains("scale=1280:-2:scaler=bicubic"))
+
+        reopened.resetCurrentRecipe()
+        project.load(for: mediaID, duration: 30)
+        XCTAssertEqual(project.exportEngine, "FFmpeg")
+        XCTAssertEqual(project.codec, "HEVC")
+        XCTAssertEqual(project.ffmpeg.encoder, "Software")
+        XCTAssertEqual(project.ffmpeg.rateControl, "Quality")
+        XCTAssertEqual(project.ffmpeg.bitrate, 4000)
+        XCTAssertEqual(project.ffmpeg.crf, 23)
+        XCTAssertEqual(project.ffmpeg.preset, "veryfast")
+        XCTAssertEqual(project.ffmpeg.width, 0)
+        XCTAssertEqual(project.ffmpeg.scaleFilter, "Lanczos")
+        XCTAssertEqual(project.ffmpeg.fps, 0)
+        XCTAssertFalse(project.ffmpeg.stripMetadata)
+    }
+
+    func testPlaybackTimeDoesNotInvalidateExportSettingsObservation() {
+        let playback = PlaybackController()
+        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/export-observation.mp4")))
+        let project = EditingProject()
+        var exportSettingsChanged = false
+        withObservationTracking {
+            _ = project.exportEngine
+            _ = project.codec
+            _ = project.ffmpeg
+        } onChange: {
+            exportSettingsChanged = true
+        }
+
+        playback.seek(to: 0.5, exact: true)
+
+        XCTAssertEqual(playback.time, 0.5)
+        XCTAssertFalse(exportSettingsChanged, "Playback seeks must not invalidate export settings")
+    }
+
     func testResetStartsWithFullSourceAndDefaultEditSettings() {
         let project = EditingProject()
         project.reset(for: 37.5)

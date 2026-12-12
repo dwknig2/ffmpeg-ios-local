@@ -231,24 +231,18 @@ struct StudioView: View {
 
     private var exportPanel: some View {
         Form {
-            Section("Output") {
-                Picker("Engine", selection: $model.exportEngine) { Text("FFmpeg · advanced filters").tag("FFmpeg"); Text("Apple · native crop & effects").tag("Apple").disabled(!model.appleExportAvailable) }
-                Picker("Codec", selection: $model.codec) { Text("HEVC").tag("HEVC"); Text("H.264").tag("H.264") }
-                if model.exportEngine == "Apple" {
-                    Text("Apple manages encoder quality. Crop, rotate, mirror, trim, color, denoising, sharpen, and volume reduction apply; advanced FFmpeg filters are omitted.").font(.caption)
-                }
-            }
-            if model.exportEngine == "FFmpeg" { FFmpegControls(model: model) }
-            Section("Render") {
-                if model.exporting {
-                    ProgressView(value: Double(model.progress))
-                    Button("Cancel export", role: .destructive) { model.cancelExport() }
-                } else {
-                    Button("Render and play 10-second test") { renderTestPreview() }.disabled(!model.loaded)
-                    Button("Export selected range") { Task { await model.export(test: false) } }.disabled(!model.loaded)
-                }
-                Text(model.status).font(.caption).foregroundStyle(.secondary)
-            }
+            ExportPanel(
+                project: model.editProject,
+                appleExportAvailable: model.appleExportAvailable,
+                ffmpegSettingsDisabled: model.exporting || model.inspecting || model.editProject.ffmpeg.useCustom,
+                canRender: model.loaded,
+                isExporting: model.exporting,
+                progress: model.progress,
+                status: model.status,
+                onTestRender: renderTestPreview,
+                onExport: { Task { await model.export(test: false) } },
+                onCancel: { model.cancelExport() }
+            )
             if let result = model.result {
                 Section("Rendered result") {
                     Button { model.playback.select(.output); model.playback.play(); panel = nil } label: { Label("Watch result", systemImage: "play.rectangle") }
@@ -261,9 +255,7 @@ struct StudioView: View {
 
     private func renderTestPreview() {
         Task {
-            let previousResult = model.result
-            await model.export(test: true)
-            guard let result = model.result, result != previousResult else { return }
+            guard let result = await model.export(test: true), model.result == result else { return }
             model.playback.select(.output)
             model.playback.play()
             panel = nil

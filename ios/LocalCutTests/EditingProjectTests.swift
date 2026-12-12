@@ -35,6 +35,93 @@ final class EditingProjectTests: XCTestCase {
         XCTAssertEqual(reopened.ffmpeg.custom, "")
     }
 
+    func testAssistantProposalAppliesSupportedSettingsAndPreservesOtherRecipeFields() throws {
+        let suite = "LocalCut.AssistantRecipeTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mediaID = UUID()
+        let project = EditingProject(defaults: defaults)
+        project.load(for: mediaID, duration: 30)
+        project.setTrim(start: 3, end: 21)
+        project.crop = .portrait
+        project.codec = "H.264"
+        project.exportEngine = "Apple"
+        project.ffmpeg.useCustom = true
+        project.ffmpeg.custom = "-c:v libx264 -metadata title=preserve"
+        project.ffmpeg.audio = "Copy"
+        project.ffmpeg.volume = -4
+
+        let proposal = EditRecipeProposal(
+            deinterlace: .bwdifTwoX,
+            denoise: .nlmeans,
+            deblock: true,
+            deband: true,
+            deflicker: false,
+            stabilize: true,
+            audioDenoise: true,
+            width: .w1920,
+            scaleFilter: .spline,
+            sharpen: 1.4
+        )
+        project.applyAssistantProposal(proposal)
+
+        XCTAssertEqual(project.exportEngine, "FFmpeg")
+        XCTAssertFalse(project.ffmpeg.useCustom)
+        XCTAssertEqual(project.ffmpeg.custom, "-c:v libx264 -metadata title=preserve")
+        XCTAssertEqual(project.ffmpeg.deinterlace, "BWDIF 2x")
+        XCTAssertEqual(project.ffmpeg.denoise, "NLMeans")
+        XCTAssertTrue(project.ffmpeg.deblock)
+        XCTAssertTrue(project.ffmpeg.deband)
+        XCTAssertFalse(project.ffmpeg.deflicker)
+        XCTAssertTrue(project.ffmpeg.stabilize)
+        XCTAssertTrue(project.ffmpeg.audioDenoise)
+        XCTAssertEqual(project.ffmpeg.width, 1920)
+        XCTAssertEqual(project.ffmpeg.scaleFilter, "Spline")
+        XCTAssertEqual(project.ffmpeg.sharpen, 1)
+        XCTAssertEqual(project.start, 3)
+        XCTAssertEqual(project.end, 21)
+        XCTAssertEqual(project.crop, .portrait)
+        XCTAssertEqual(project.codec, "H.264")
+        XCTAssertEqual(project.ffmpeg.audio, "Copy")
+        XCTAssertEqual(project.ffmpeg.volume, -4)
+
+        let reopened = EditingProject(defaults: defaults)
+        reopened.load(for: mediaID, duration: 30)
+        XCTAssertEqual(reopened.exportEngine, "FFmpeg")
+        XCTAssertFalse(reopened.ffmpeg.useCustom)
+        XCTAssertEqual(reopened.ffmpeg.custom, "-c:v libx264 -metadata title=preserve")
+        XCTAssertEqual(reopened.ffmpeg.deinterlace, "BWDIF 2x")
+        XCTAssertEqual(reopened.ffmpeg.denoise, "NLMeans")
+        XCTAssertEqual(reopened.ffmpeg.width, 1920)
+        XCTAssertEqual(reopened.ffmpeg.scaleFilter, "Spline")
+        XCTAssertEqual(reopened.ffmpeg.sharpen, 1)
+        XCTAssertEqual(reopened.ffmpeg.audio, "Copy")
+        XCTAssertEqual(reopened.ffmpeg.volume, -4)
+    }
+
+    func testPlaybackTimeDoesNotInvalidateAssistantRecipeObservation() {
+        let playback = PlaybackController()
+        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/assistant-observation.mp4")))
+        let project = EditingProject()
+        var assistantSettingsChanged = false
+        withObservationTracking {
+            _ = project.exportEngine
+            _ = project.ffmpeg.useCustom
+            _ = project.ffmpeg.deinterlace
+            _ = project.ffmpeg.denoise
+            _ = project.ffmpeg.width
+            _ = project.ffmpeg.scaleFilter
+            _ = project.ffmpeg.sharpen
+        } onChange: {
+            assistantSettingsChanged = true
+        }
+
+        playback.seek(to: 0.5, exact: true)
+
+        XCTAssertEqual(playback.time, 0.5)
+        XCTAssertFalse(assistantSettingsChanged, "Playback seeks must not invalidate Assistant recipe observations")
+    }
+
     func testPlaybackTimeDoesNotInvalidateAdvancedSettingsOrDiagnostics() {
         let playback = PlaybackController()
         playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/advanced-observation.mp4")))

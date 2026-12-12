@@ -80,7 +80,10 @@ private struct SuggestedEditRecipe {
 /// Optional natural-language front end for the existing, explicit FFmpeg edit controls.
 /// Foundation Models interprets requests; it never creates FFmpeg arguments or runs filters.
 struct EditRecipeAssistant: View {
-    @Bindable var model: StudioModel
+    let canGenerate: Bool
+    let canApply: Bool
+    let onApply: (EditRecipeProposal) -> Void
+
     @State private var request = ""
     @State private var isGenerating = false
     @State private var errorMessage: String?
@@ -165,7 +168,7 @@ struct EditRecipeAssistant: View {
                         Label("Suggest edit settings", systemImage: "sparkles")
                     }
                 }
-                .disabled(request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isGenerating || !model.loaded || model.exporting || model.inspecting)
+                .disabled(request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isGenerating || !canGenerate)
             } footer: {
                 Text("Runs locally when Apple Intelligence is available. Generated values are limited to Local Cut's supported edit settings.")
             }
@@ -190,7 +193,7 @@ struct EditRecipeAssistant: View {
 
                     Button("Apply to FFmpeg controls") { apply(suggestion) }
                         .fontWeight(.semibold)
-                        .disabled(model.exporting || model.inspecting)
+                        .disabled(!canApply)
                     Button("Discard suggestion", role: .destructive) { self.suggestion = nil }
                 }
             }
@@ -236,47 +239,67 @@ struct EditRecipeAssistant: View {
 
     @available(iOS 26.0, *)
     private func apply(_ recipe: SuggestedEditRecipe) {
-        model.exportEngine = "FFmpeg"
-        model.ffmpeg.useCustom = false
-        switch recipe.deinterlace {
-        case .off: model.ffmpeg.deinterlace = "Off"
-        case .bwdif: model.ffmpeg.deinterlace = "BWDIF"
-        case .bwdifTwoX: model.ffmpeg.deinterlace = "BWDIF 2x"
-        }
-        switch recipe.denoise {
-        case .off: model.ffmpeg.denoise = "Off"
-        case .hqdn3d: model.ffmpeg.denoise = "HQDN3D"
-        case .nlmeans: model.ffmpeg.denoise = "NLMeans"
-        case .temporal: model.ffmpeg.denoise = "Temporal"
-        case .combined: model.ffmpeg.denoise = "Combined"
-        }
-        model.ffmpeg.deblock = recipe.deblock
-        model.ffmpeg.deband = recipe.deband
-        model.ffmpeg.deflicker = recipe.deflicker
-        model.ffmpeg.stabilize = recipe.stabilize
-        model.ffmpeg.audioDenoise = recipe.audioDenoise
-        switch recipe.width {
-        case .keep: model.ffmpeg.width = 0
-        case .w480: model.ffmpeg.width = 480
-        case .w640: model.ffmpeg.width = 640
-        case .w720: model.ffmpeg.width = 720
-        case .w854: model.ffmpeg.width = 854
-        case .w1280: model.ffmpeg.width = 1280
-        case .w1440: model.ffmpeg.width = 1440
-        case .w1920: model.ffmpeg.width = 1920
-        case .w2560: model.ffmpeg.width = 2560
-        case .w3840: model.ffmpeg.width = 3840
-        }
-        switch recipe.scaleFilter {
-        case .lanczos: model.ffmpeg.scaleFilter = "Lanczos"
-        case .spline: model.ffmpeg.scaleFilter = "Spline"
-        case .bicubic: model.ffmpeg.scaleFilter = "Bicubic"
-        case .bilinear: model.ffmpeg.scaleFilter = "Bilinear"
-        case .area: model.ffmpeg.scaleFilter = "Area"
-        case .nearest: model.ffmpeg.scaleFilter = "Nearest"
-        }
-        model.ffmpeg.sharpen = min(1, max(0, recipe.sharpen))
+        onApply(EditRecipeProposal(
+            deinterlace: proposalDeinterlace(recipe.deinterlace),
+            denoise: proposalDenoise(recipe.denoise),
+            deblock: recipe.deblock,
+            deband: recipe.deband,
+            deflicker: recipe.deflicker,
+            stabilize: recipe.stabilize,
+            audioDenoise: recipe.audioDenoise,
+            width: proposalWidth(recipe.width),
+            scaleFilter: proposalScaleFilter(recipe.scaleFilter),
+            sharpen: recipe.sharpen
+        ))
         dismiss()
+    }
+
+    @available(iOS 26.0, *)
+    private func proposalDeinterlace(_ value: SuggestedDeinterlace) -> EditRecipeProposal.Deinterlace {
+        switch value {
+        case .off: .off
+        case .bwdif: .bwdif
+        case .bwdifTwoX: .bwdifTwoX
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func proposalDenoise(_ value: SuggestedDenoise) -> EditRecipeProposal.Denoise {
+        switch value {
+        case .off: .off
+        case .hqdn3d: .hqdn3d
+        case .nlmeans: .nlmeans
+        case .temporal: .temporal
+        case .combined: .combined
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func proposalWidth(_ value: SuggestedWidth) -> EditRecipeProposal.Width {
+        switch value {
+        case .keep: .keep
+        case .w480: .w480
+        case .w640: .w640
+        case .w720: .w720
+        case .w854: .w854
+        case .w1280: .w1280
+        case .w1440: .w1440
+        case .w1920: .w1920
+        case .w2560: .w2560
+        case .w3840: .w3840
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func proposalScaleFilter(_ value: SuggestedScaleFilter) -> EditRecipeProposal.ScaleFilter {
+        switch value {
+        case .lanczos: .lanczos
+        case .spline: .spline
+        case .bicubic: .bicubic
+        case .bilinear: .bilinear
+        case .area: .area
+        case .nearest: .nearest
+        }
     }
 
     @available(iOS 26.0, *)

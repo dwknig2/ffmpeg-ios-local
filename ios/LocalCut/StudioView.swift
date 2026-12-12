@@ -188,7 +188,11 @@ struct StudioView: View {
                 case .export:
                     exportPanel
                 case .assistant:
-                    EditRecipeAssistant(model: model)
+                    EditRecipeAssistant(
+                        canGenerate: model.loaded && !model.exporting && !model.inspecting,
+                        canApply: !model.exporting && !model.inspecting,
+                        onApply: { model.editProject.applyAssistantProposal($0) }
+                    )
                 }
             }
             .navigationTitle(selected.rawValue)

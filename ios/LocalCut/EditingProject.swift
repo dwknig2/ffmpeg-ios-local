@@ -67,6 +67,23 @@ final class EditingProject {
         end = newEnd
     }
 
+    /// Applies only the settings supported by Edit Recipe Assistant.
+    /// Existing unrelated recipe values, including saved custom arguments, are retained.
+    func applyAssistantProposal(_ proposal: EditRecipeProposal) {
+        exportEngine = "FFmpeg"
+        ffmpeg.useCustom = false
+        ffmpeg.deinterlace = proposal.deinterlace.rawValue
+        ffmpeg.denoise = proposal.denoise.rawValue
+        ffmpeg.deblock = proposal.deblock
+        ffmpeg.deband = proposal.deband
+        ffmpeg.deflicker = proposal.deflicker
+        ffmpeg.stabilize = proposal.stabilize
+        ffmpeg.audioDenoise = proposal.audioDenoise
+        ffmpeg.width = proposal.width.rawValue
+        ffmpeg.scaleFilter = proposal.scaleFilter.rawValue
+        ffmpeg.sharpen = proposal.sharpen.isFinite ? min(1, max(0, proposal.sharpen)) : 0
+    }
+
     private func resetSettings() {
         start = 0
         end = duration

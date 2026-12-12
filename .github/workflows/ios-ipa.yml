@@ -28,6 +28,8 @@ jobs:
         run: gem install fastlane --version 2.242.0 --no-document
       - name: Install project generator
         run: brew install xcodegen
+      - name: Test pinned FFmpeg package promotion validation
+        run: python3 tests/test_ffmpeg_promotion.py
       - name: Fetch pinned full-GPL FFmpeg frameworks
         run: python3 ios/fetch_ffmpeg.py
       - name: Generate Xcode project

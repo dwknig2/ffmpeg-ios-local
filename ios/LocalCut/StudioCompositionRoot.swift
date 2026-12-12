@@ -3,11 +3,10 @@ import Foundation
 import Observation
 
 /// Composition root for the app's independent library, edit, render, and playback state.
-/// Views use this facade while feature screens migrate to their focused stores.
 @MainActor
 @Observable
-final class StudioModel {
-    static let shared = StudioModel()
+final class StudioCompositionRoot {
+    static let shared = StudioCompositionRoot()
 
     let playback: PlaybackController
     let editProject: EditingProject
@@ -16,25 +15,6 @@ final class StudioModel {
     let captions: CaptionStore
     let livePreview: LivePreviewCoordinator
 
-    var loaded: Bool { libraryStore.isLoaded }
-    var appleExportAvailable: Bool { libraryStore.appleExportAvailable }
-    var exportEngine: String { get { editProject.exportEngine } set { editProject.exportEngine = newValue } }
-    var livePreviewSettings: LivePreviewSettings {
-        LivePreviewSettings(crop: editProject.crop, cropPosition: editProject.cropPosition,
-                            exportEngine: exportEngine, options: editProject.ffmpeg)
-    }
-    var inspecting: Bool { renderCoordinator.isInspecting }
-    var sourceInfo: String { libraryStore.sourceInfo }
-    var status: String {
-        get { renderCoordinator.status }
-        set { renderCoordinator.status = newValue }
-    }
-    var exporting: Bool { renderCoordinator.isExporting }
-    var progress: Float { renderCoordinator.progress }
-    var result: URL? {
-        get { renderCoordinator.result }
-        set { renderCoordinator.result = newValue }
-    }
     var externalDisplays = 0 { didSet { playback.setCanvasConnected(externalDisplays > 0) } }
 
     init() {
@@ -52,7 +32,7 @@ final class StudioModel {
     }
 
     func importFile(_ url: URL) async {
-        guard !exporting && !libraryStore.isImporting && !inspecting else { return }
+        guard !renderCoordinator.isExporting && !libraryStore.isImporting && !renderCoordinator.isInspecting else { return }
         let previousSelection = libraryStore.selectedID
         await libraryStore.importFile(url)
         if libraryStore.isLoaded && libraryStore.selectedID != previousSelection {
@@ -63,12 +43,12 @@ final class StudioModel {
             }
         }
         else if !libraryStore.isLoaded { editProject.reset(for: 0) }
-        if !libraryStore.status.isEmpty { status = libraryStore.status }
+        if !libraryStore.status.isEmpty { renderCoordinator.status = libraryStore.status }
     }
 
     func select(_ item: MediaItem) async {
-        guard !exporting && !inspecting else { return }
-        result = nil
+        guard !renderCoordinator.isExporting && !renderCoordinator.isInspecting else { return }
+        renderCoordinator.result = nil
         await libraryStore.select(item)
         if libraryStore.isLoaded {
             editProject.load(for: item.id, duration: libraryStore.duration)
@@ -76,12 +56,12 @@ final class StudioModel {
             livePreview.refresh()
         }
         else { editProject.reset(for: 0) }
-        status = libraryStore.status
+        renderCoordinator.status = libraryStore.status
     }
 
     func markStart() {
         guard playback.selection == .source else {
-            status = "Select Source in playback before marking trim points."
+            renderCoordinator.status = "Select Source in playback before marking trim points."
             return
         }
         editProject.markStart(at: playback.player.currentTime().seconds)
@@ -89,20 +69,16 @@ final class StudioModel {
 
     func markEnd() {
         guard playback.selection == .source else {
-            status = "Select Source in playback before marking trim points."
+            renderCoordinator.status = "Select Source in playback before marking trim points."
             return
         }
         editProject.markEnd(at: playback.player.currentTime().seconds)
     }
 
-    @discardableResult
-    func export(test: Bool) async -> URL? { await renderCoordinator.export(test: test) }
-    func cancelExport() { renderCoordinator.cancel() }
     func resetEdits() {
-        guard loaded && !exporting && !inspecting else { return }
+        guard libraryStore.isLoaded && !renderCoordinator.isExporting && !renderCoordinator.isInspecting else { return }
         editProject.resetCurrentRecipe()
         livePreview.refresh()
     }
-    func refreshLivePreview() { livePreview.refresh() }
     func generateCaptions() async { await captions.generate(from: libraryStore.sourceURL) }
 }

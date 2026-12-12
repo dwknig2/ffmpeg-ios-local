@@ -12,7 +12,7 @@ private enum EditorPanel: String, Identifiable, CaseIterable {
 
 struct StudioView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Bindable var model: StudioModel
+    @Bindable var composition: StudioCompositionRoot
     @State private var showImporter = false
     @State private var showLibrary = false
     @State private var showFullscreen = false
@@ -22,15 +22,15 @@ struct StudioView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.libraryStore.isLoaded { editor }
+                if composition.libraryStore.isLoaded { editor }
                 else {
-                    LibraryLandingView(store: model.libraryStore,
+                    LibraryLandingView(store: composition.libraryStore,
                                        onImport: { showImporter = true },
                                        onBrowse: { showLibrary = true })
                 }
             }
             .background(Color.black)
-            .onChange(of: model.livePreviewSettings) { _, _ in model.refreshLivePreview() }
+            .onChange(of: composition.livePreview.currentSettings) { _, _ in composition.livePreview.refresh() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showLibrary = true } label: { Image(systemName: "square.stack.3d.up") }
@@ -41,7 +41,7 @@ struct StudioView: View {
                     HStack(spacing: 18) {
                         Button { panel = .assistant } label: { Image(systemName: "sparkles") }
                             .accessibilityLabel("Edit assistant")
-                            .disabled(!model.libraryStore.isLoaded || model.exporting || model.inspecting)
+                            .disabled(!composition.libraryStore.isLoaded || composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting)
                         Button { showImporter = true } label: { Image(systemName: "plus") }
                             .accessibilityLabel("Import video")
                     }
@@ -50,11 +50,11 @@ struct StudioView: View {
             .toolbarBackground(.black, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .sheet(isPresented: $showLibrary) {
-                LibrarySheet(store: model.libraryStore, isPresented: $showLibrary,
-                             canSelect: !model.exporting && !model.inspecting,
+                LibrarySheet(store: composition.libraryStore, isPresented: $showLibrary,
+                             canSelect: !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
                              onSelect: { item in
                                  Task {
-                                     await model.select(item)
+                                     await composition.select(item)
                                      showLibrary = false
                                  }
                              })
@@ -65,8 +65,8 @@ struct StudioView: View {
             .fullScreenCover(isPresented: $showFullscreen) { fullscreenPlayer }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
                 switch result {
-                case .success(let urls): if let url = urls.first { Task { await model.importFile(url) } }
-                case .failure(let error): model.status = "Import: \(error.localizedDescription)"
+                case .success(let urls): if let url = urls.first { Task { await composition.importFile(url) } }
+                case .failure(let error): composition.renderCoordinator.status = "Import: \(error.localizedDescription)"
                 }
             }
         }
@@ -78,19 +78,19 @@ struct StudioView: View {
         GeometryReader { geometry in
             if verticalSizeClass == .compact {
                 HStack(spacing: 0) {
-                    PlaybackViewer(playback: model.playback, preview: model.livePreview,
-                                   isExternalCanvasConnected: model.externalDisplays > 0,
+                    PlaybackViewer(playback: composition.playback, preview: composition.livePreview,
+                                   isExternalCanvasConnected: composition.externalDisplays > 0,
                                    isFullscreenPresented: $showFullscreen)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .frame(maxWidth: geometry.size.width * 0.58)
                         .background(.black)
                     VStack(spacing: 0) {
-                        EditorTimeline(playback: model.playback, project: model.editProject,
-                                       isDisabled: model.exporting || model.inspecting,
-                                       markStart: { model.markStart() }, markEnd: { model.markEnd() })
+                        EditorTimeline(playback: composition.playback, project: composition.editProject,
+                                       isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting,
+                                       markStart: { composition.markStart() }, markEnd: { composition.markEnd() })
                             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 14)
                             .background(Color(uiColor: .secondarySystemBackground))
-                        EditorMediaHeader(title: selectedTitle, sourceInfo: model.sourceInfo)
+                        EditorMediaHeader(title: selectedTitle, sourceInfo: composition.libraryStore.sourceInfo)
                             .padding(.horizontal, 14).padding(.vertical, 10)
                         Spacer(minLength: 0)
                         toolBar
@@ -99,18 +99,18 @@ struct StudioView: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    PlaybackViewer(playback: model.playback, preview: model.livePreview,
-                                   isExternalCanvasConnected: model.externalDisplays > 0,
+                    PlaybackViewer(playback: composition.playback, preview: composition.livePreview,
+                                   isExternalCanvasConnected: composition.externalDisplays > 0,
                                    isFullscreenPresented: $showFullscreen)
                         .frame(maxWidth: .infinity)
                         .frame(height: min(360, max(220, geometry.size.height * 0.40)))
                         .background(.black)
-                    EditorTimeline(playback: model.playback, project: model.editProject,
-                                   isDisabled: model.exporting || model.inspecting,
-                                   markStart: { model.markStart() }, markEnd: { model.markEnd() })
+                    EditorTimeline(playback: composition.playback, project: composition.editProject,
+                                   isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting,
+                                   markStart: { composition.markStart() }, markEnd: { composition.markEnd() })
                         .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 18)
                         .background(Color(uiColor: .secondarySystemBackground))
-                    EditorMediaHeader(title: selectedTitle, sourceInfo: model.sourceInfo)
+                    EditorMediaHeader(title: selectedTitle, sourceInfo: composition.libraryStore.sourceInfo)
                         .padding(.horizontal, 18).padding(.vertical, 12)
                     Spacer(minLength: 0)
                     toolBar
@@ -121,7 +121,7 @@ struct StudioView: View {
     }
 
     private var selectedTitle: String {
-        model.libraryStore.items.first(where: { $0.id == model.libraryStore.selectedID })?.title ?? "Video"
+        composition.libraryStore.items.first(where: { $0.id == composition.libraryStore.selectedID })?.title ?? "Video"
     }
 
     private var toolBar: some View {
@@ -143,55 +143,55 @@ struct StudioView: View {
             Group {
                 switch selected {
                 case .crop:
-                    CropPanel(project: model.editProject,
+                    CropPanel(project: composition.editProject,
                               rotation: Binding(
-                                  get: { model.editProject.ffmpeg.rotation },
-                                  set: { model.editProject.ffmpeg.rotation = $0 }
+                                  get: { composition.editProject.ffmpeg.rotation },
+                                  set: { composition.editProject.ffmpeg.rotation = $0 }
                               ),
                               flip: Binding(
-                                  get: { model.editProject.ffmpeg.flip },
-                                  set: { model.editProject.ffmpeg.flip = $0 }
+                                  get: { composition.editProject.ffmpeg.flip },
+                                  set: { composition.editProject.ffmpeg.flip = $0 }
                               ))
                 case .cleanup:
                     Form {
                         engineNotice
                         CleanupPanel(
-                            project: model.editProject,
-                            exportEngine: model.exportEngine,
-                            isDisabled: model.exporting || model.inspecting ||
-                                (model.exportEngine == "FFmpeg" && model.editProject.ffmpeg.useCustom)
+                            project: composition.editProject,
+                            exportEngine: composition.editProject.exportEngine,
+                            isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting ||
+                                (composition.editProject.exportEngine == "FFmpeg" && composition.editProject.ffmpeg.useCustom)
                         )
                     }
                 case .color:
                     Form {
                         engineNotice
                         ColorPanel(
-                            project: model.editProject,
-                            isDisabled: model.exporting || model.inspecting ||
-                                (model.exportEngine == "FFmpeg" && model.editProject.ffmpeg.useCustom)
+                            project: composition.editProject,
+                            isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting ||
+                                (composition.editProject.exportEngine == "FFmpeg" && composition.editProject.ffmpeg.useCustom)
                         )
                     }
                 case .audio:
                     Form {
                         engineNotice
                         AudioPanel(
-                            project: model.editProject,
-                            exportEngine: model.exportEngine,
-                            isDisabled: model.exporting || model.inspecting ||
-                                (model.exportEngine == "FFmpeg" && model.editProject.ffmpeg.useCustom)
+                            project: composition.editProject,
+                            exportEngine: composition.editProject.exportEngine,
+                            isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting ||
+                                (composition.editProject.exportEngine == "FFmpeg" && composition.editProject.ffmpeg.useCustom)
                         )
                     }
                 case .captions:
-                    CaptionsPanel(captions: model.captions,
-                                  canGenerate: model.libraryStore.isLoaded && !model.exporting && !model.inspecting,
-                                  onGenerate: { Task { await model.generateCaptions() } })
+                    CaptionsPanel(captions: composition.captions,
+                                  canGenerate: composition.libraryStore.isLoaded && !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
+                                  onGenerate: { Task { await composition.generateCaptions() } })
                 case .export:
                     exportPanel
                 case .assistant:
                     EditRecipeAssistant(
-                        canGenerate: model.loaded && !model.exporting && !model.inspecting,
-                        canApply: !model.exporting && !model.inspecting,
-                        onApply: { model.editProject.applyAssistantProposal($0) }
+                        canGenerate: composition.libraryStore.isLoaded && !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
+                        canApply: !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
+                        onApply: { composition.editProject.applyAssistantProposal($0) }
                     )
                 }
             }
@@ -201,7 +201,7 @@ struct StudioView: View {
                 if selected != .captions && selected != .assistant {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Reset") { showingResetConfirmation = true }
-                            .disabled(!model.loaded || model.exporting || model.inspecting)
+                            .disabled(!composition.libraryStore.isLoaded || composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { panel = nil } }
@@ -211,7 +211,7 @@ struct StudioView: View {
                 isPresented: $showingResetConfirmation,
                 titleVisibility: .visible
             ) {
-                Button("Reset to Defaults", role: .destructive) { model.resetEdits() }
+                Button("Reset to Defaults", role: .destructive) { composition.resetEdits() }
                 Button("Cancel", role: .cancel) { }
             } message: {
                 Text("Restores the full trim range, original crop, default filters, HEVC, and FFmpeg export for this video.")
@@ -224,7 +224,7 @@ struct StudioView: View {
 
     @ViewBuilder
     private var engineNotice: some View {
-        if model.exportEngine == "Apple" {
+        if composition.editProject.exportEngine == "Apple" {
             Section {
                 Text("Apple export applies crop, rotate, mirror, color, denoising, sharpen, and volume reduction with AVFoundation, Core Image, and AVAudioMix. Deinterlacing, stabilization, and advanced filters still require FFmpeg.")
                     .font(.caption)
@@ -236,20 +236,20 @@ struct StudioView: View {
     private var exportPanel: some View {
         Form {
             ExportPanel(
-                project: model.editProject,
-                appleExportAvailable: model.appleExportAvailable,
-                ffmpegSettingsDisabled: model.exporting || model.inspecting || model.editProject.ffmpeg.useCustom,
-                canRender: model.loaded,
-                isExporting: model.exporting,
-                progress: model.progress,
-                status: model.status,
+                project: composition.editProject,
+                appleExportAvailable: composition.libraryStore.appleExportAvailable,
+                ffmpegSettingsDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting || composition.editProject.ffmpeg.useCustom,
+                canRender: composition.libraryStore.isLoaded,
+                isExporting: composition.renderCoordinator.isExporting,
+                progress: composition.renderCoordinator.progress,
+                status: composition.renderCoordinator.status,
                 onTestRender: renderTestPreview,
-                onExport: { Task { await model.export(test: false) } },
-                onCancel: { model.cancelExport() }
+                onExport: { Task { await composition.renderCoordinator.export(test: false) } },
+                onCancel: { composition.renderCoordinator.cancel() }
             )
-            if let result = model.result {
+            if let result = composition.renderCoordinator.result {
                 Section("Rendered result") {
-                    Button { model.playback.select(.output); model.playback.play(); panel = nil } label: { Label("Watch result", systemImage: "play.rectangle") }
+                    Button { composition.playback.select(.output); composition.playback.play(); panel = nil } label: { Label("Watch result", systemImage: "play.rectangle") }
                     ShareLink(item: result) { Label("Share or save to Files", systemImage: "square.and.arrow.up") }
                 }
             }
@@ -258,11 +258,11 @@ struct StudioView: View {
     }
 
     private var advancedFFmpegControls: some View {
-        let renderer = model.renderCoordinator
-        let isFFmpegSelected = model.editProject.exportEngine == "FFmpeg"
+        let renderer = composition.renderCoordinator
+        let isFFmpegSelected = composition.editProject.exportEngine == "FFmpeg"
         let canInspect = !renderer.isExporting && !renderer.isInspecting
         return AdvancedFFmpegControls(
-            project: model.editProject,
+            project: composition.editProject,
             isFFmpegSelected: isFFmpegSelected,
             canEditCustomArguments: isFFmpegSelected && canInspect,
             canInspect: canInspect,
@@ -275,9 +275,9 @@ struct StudioView: View {
 
     private func renderTestPreview() {
         Task {
-            guard let result = await model.export(test: true), model.result == result else { return }
-            model.playback.select(.output)
-            model.playback.play()
+            guard let result = await composition.renderCoordinator.export(test: true), composition.renderCoordinator.result == result else { return }
+            composition.playback.select(.output)
+            composition.playback.play()
             panel = nil
         }
     }
@@ -285,17 +285,17 @@ struct StudioView: View {
     private var fullscreenPlayer: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if model.externalDisplays == 0 && model.playback.hasSelection {
-                NativePlayerController(player: model.playback.player, showsPlaybackControls: true)
+            if composition.externalDisplays == 0 && composition.playback.hasSelection {
+                NativePlayerController(player: composition.playback.player, showsPlaybackControls: true)
                     .ignoresSafeArea()
             }
             VStack {
                 HStack {
                     Button { showFullscreen = false } label: { Label("Back to editor", systemImage: "chevron.down").padding(10).background(.black.opacity(0.65), in: Capsule()) }
                     Spacer()
-                    Picker("Playback source", selection: Binding(get: { model.playback.selection }, set: { model.playback.select($0) })) {
+                    Picker("Playback source", selection: Binding(get: { composition.playback.selection }, set: { composition.playback.select($0) })) {
                         Text("Original").tag(PlaybackController.Selection.source)
-                        if model.playback.hasOutput { Text("Result").tag(PlaybackController.Selection.output) }
+                        if composition.playback.hasOutput { Text("Result").tag(PlaybackController.Selection.output) }
                     }.pickerStyle(.segmented).frame(maxWidth: 220)
                 }
                 Spacer()

@@ -84,6 +84,15 @@ final class LivePreviewCoordinator {
         self.playback = playback
     }
 
+    var currentSettings: LivePreviewSettings {
+        LivePreviewSettings(
+            crop: project.crop,
+            cropPosition: project.cropPosition,
+            exportEngine: project.exportEngine,
+            options: project.ffmpeg
+        )
+    }
+
     func refresh() {
         updateTask?.cancel()
         let token = UUID()
@@ -97,12 +106,7 @@ final class LivePreviewCoordinator {
             return
         }
 
-        let settings = LivePreviewSettings(
-            crop: project.crop,
-            cropPosition: project.cropPosition,
-            exportEngine: project.exportEngine,
-            options: project.ffmpeg
-        )
+        let settings = currentSettings
 
         if settings.exportEngine == "FFmpeg" && settings.useCustomArguments {
             playback.setSourceVideoComposition(nil)

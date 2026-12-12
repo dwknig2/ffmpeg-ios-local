@@ -249,8 +249,24 @@ struct StudioView: View {
                     ShareLink(item: result) { Label("Share or save to Files", systemImage: "square.and.arrow.up") }
                 }
             }
-            AdvancedFFmpegControls(model: model)
+            advancedFFmpegControls
         }
+    }
+
+    private var advancedFFmpegControls: some View {
+        let renderer = model.renderCoordinator
+        let isFFmpegSelected = model.editProject.exportEngine == "FFmpeg"
+        let canInspect = !renderer.isExporting && !renderer.isInspecting
+        return AdvancedFFmpegControls(
+            project: model.editProject,
+            isFFmpegSelected: isFFmpegSelected,
+            canEditCustomArguments: isFFmpegSelected && canInspect,
+            canInspect: canInspect,
+            isInspecting: renderer.isInspecting,
+            commandPreview: { renderer.commandPreview },
+            engineLog: { renderer.engineLog },
+            onInspect: { Task { await renderer.inspectFFmpeg() } }
+        )
     }
 
     private func renderTestPreview() {

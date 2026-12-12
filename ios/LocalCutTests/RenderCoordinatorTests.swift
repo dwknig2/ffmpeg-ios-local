@@ -13,6 +13,9 @@ final class RenderCoordinatorTests: XCTestCase {
         project.setTrim(start: 0.25, end: 1.25)
         project.crop = .landscape
         project.ffmpeg.volume = -6
+        project.ffmpeg.useCustom = true
+        project.ffmpeg.custom = "-vf \"unfinished"
+        XCTAssertEqual(renderer.commandPreview, "Close all quotes and remove trailing backslashes.")
 
         withObservationTracking {
             _ = renderer.isExporting
@@ -32,6 +35,7 @@ final class RenderCoordinatorTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: output) }
         XCTAssertEqual(project.exportEngine, "FFmpeg")
         XCTAssertEqual(project.end, 2)
+        XCTAssertTrue(project.ffmpeg.useCustom, "Apple export leaves saved FFmpeg arguments alone")
         XCTAssertEqual(renderer.result, output)
         XCTAssertFalse(renderer.isExporting)
         XCTAssertEqual(renderer.progress, 1)
@@ -124,6 +128,56 @@ final class RenderCoordinatorTests: XCTestCase {
         XCTAssertEqual(playback.selection, .source)
         XCTAssertTrue(FileManager.default.fileExists(atPath: output.path),
                       "A later failure must leave the prior successful file available")
+    }
+
+    func testActiveCustomRenderKeepsItsArgumentsWhileDiagnosticsFollowEdits() async throws {
+        let (renderer, project, _, source) = try await makeEditor()
+        defer { try? FileManager.default.removeItem(at: source) }
+        project.setTrim(start: 0.25, end: 1.25)
+        project.ffmpeg.useCustom = true
+        project.ffmpeg.custom = #"-map 0:v:0 -vf "scale=32:48,setsar=1" -c:v libx264 -threads 1 -an"#
+
+        let preview = renderer.commandPreview
+        withObservationTracking {
+            _ = renderer.isExporting
+        } onChange: {
+            Task { @MainActor in
+                XCTAssertTrue(renderer.isExporting)
+                project.ffmpeg.custom = "-vf \"unfinished"
+                await renderer.inspectFFmpeg()
+                XCTAssertFalse(renderer.isInspecting)
+            }
+        }
+
+        let exported = await renderer.export(test: true)
+        let output = try XCTUnwrap(exported, renderer.status)
+        defer { try? FileManager.default.removeItem(at: output) }
+        XCTAssertEqual(renderer.commandPreview, "Close all quotes and remove trailing backslashes.")
+        let expectedCommand = preview.replacingOccurrences(of: "/output.mp4", with: output.path)
+        XCTAssertEqual(renderer.engineLog.split(separator: "\n").first.map { String($0) }, expectedCommand)
+        let tracks = try await AVURLAsset(url: output).loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let size = try await track.load(.naturalSize)
+        XCTAssertEqual(size, CGSize(width: 32, height: 48))
+
+        let malformedExport = await renderer.export(test: true)
+        XCTAssertNil(malformedExport)
+        XCTAssertNil(renderer.result)
+        XCTAssertEqual(renderer.status, "FFmpeg failed: Close all quotes and remove trailing backslashes.")
+    }
+
+    func testFFmpegInspectionStillRunsWhenAppleIsSelected() async {
+        let project = EditingProject()
+        project.exportEngine = "Apple"
+        let playback = PlaybackController()
+        let renderer = RenderCoordinator(library: MediaLibraryStore(playback: playback), project: project, playback: playback)
+
+        await renderer.inspectFFmpeg()
+
+        XCTAssertEqual(project.exportEngine, "Apple")
+        XCTAssertFalse(renderer.isInspecting)
+        XCTAssertEqual(renderer.status, "Native filters and encoders listed below.")
+        XCTAssertFalse(renderer.engineLog.isEmpty)
     }
 
     private func makeEditor() async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {

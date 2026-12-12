@@ -5,6 +5,60 @@ import XCTest
 
 @MainActor
 final class EditingProjectTests: XCTestCase {
+    func testAdvancedArgumentsPersistAcrossEngineSwitchAndReset() throws {
+        let suite = "LocalCut.AdvancedRecipeTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let mediaID = UUID()
+        let project = EditingProject(defaults: defaults)
+        project.load(for: mediaID, duration: 20)
+        let custom = "-vf \"scale=640:-2,setsar=1\"  -c:v libx264\n-an"
+        project.ffmpeg.custom = custom
+        project.ffmpeg.useCustom = true
+        project.exportEngine = "Apple"
+
+        let reopened = EditingProject(defaults: defaults)
+        reopened.load(for: mediaID, duration: 20)
+        XCTAssertEqual(reopened.exportEngine, "Apple")
+        reopened.exportEngine = "FFmpeg"
+        XCTAssertTrue(reopened.ffmpeg.useCustom)
+        XCTAssertEqual(reopened.ffmpeg.custom, custom)
+
+        reopened.ffmpeg.useCustom = false
+        project.load(for: mediaID, duration: 20)
+        XCTAssertFalse(project.ffmpeg.useCustom)
+        XCTAssertEqual(project.ffmpeg.custom, custom, "Disabling custom arguments preserves the saved text")
+
+        project.resetCurrentRecipe()
+        reopened.load(for: mediaID, duration: 20)
+        XCTAssertFalse(reopened.ffmpeg.useCustom)
+        XCTAssertEqual(reopened.ffmpeg.custom, "")
+    }
+
+    func testPlaybackTimeDoesNotInvalidateAdvancedSettingsOrDiagnostics() {
+        let playback = PlaybackController()
+        playback.setSource(AVPlayerItem(url: URL(fileURLWithPath: "/advanced-observation.mp4")))
+        let project = EditingProject()
+        let renderer = RenderCoordinator(library: MediaLibraryStore(playback: playback), project: project, playback: playback)
+        var changed = false
+        withObservationTracking {
+            _ = project.exportEngine
+            _ = project.ffmpeg.useCustom
+            _ = project.ffmpeg.custom
+            _ = renderer.isExporting
+            _ = renderer.isInspecting
+            _ = renderer.commandPreview
+            _ = renderer.engineLog
+        } onChange: {
+            changed = true
+        }
+
+        playback.seek(to: 0.5, exact: true)
+
+        XCTAssertEqual(playback.time, 0.5)
+        XCTAssertFalse(changed, "Playback seeks must not invalidate advanced settings or diagnostics")
+    }
+
     func testExportRecipePersistsAcrossEngineSwitchAndReset() throws {
         let suite = "LocalCut.ExportRecipeTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -59,6 +59,52 @@ final class FFmpegTests: XCTestCase {
         XCTAssertThrowsError(try options.arguments(input: input, output: output, start: 0, duration: 1, crop: .original, position: 0.5))
     }
 
+    func testCustomArgumentsReplaceStandardOptionsInExactOrder() throws {
+        let input = URL(fileURLWithPath: "/source recording.mov")
+        let output = URL(fileURLWithPath: "/rendered result.mp4")
+        var options = FFmpegOptions()
+        options.codec = "H.264"
+        options.rotation = "90°"
+        options.width = 640
+        options.audio = "Copy"
+        options.useCustom = true
+        options.custom = #"-map 0:v:0 -vf "scale=320:-2,setsar=1" -c:v libx265 -an -metadata "title=Family's clip""#
+
+        let prefix = ["-y", "-ss", "2.0", "-i", input.path, "-t", "4.0"]
+        let custom = try options.arguments(input: input, output: output, start: 2, duration: 4, crop: .square, position: 0.25)
+        XCTAssertEqual(custom, prefix + ["-map", "0:v:0", "-vf", "scale=320:-2,setsar=1", "-c:v", "libx265",
+                                         "-an", "-metadata", "title=Family's clip", output.path])
+        XCTAssertTrue(FFmpegOptions.display(custom).contains(#"'title=Family'\''s clip'"#))
+
+        options.useCustom = false
+        let standard = try options.arguments(input: input, output: output, start: 2, duration: 4, crop: .square, position: 0.25)
+        let graph = #"crop=w=trunc(min(iw\,ih*1.0)/2)*2:h=trunc(min(ih\,iw/1.0)/2)*2:x=(iw-ow)/2:y=(ih-oh)*0.25,transpose=1,scale=640:-2:scaler=lanczos"#
+        XCTAssertEqual(standard, prefix + ["-map", "0:v:0", "-map", "0:a:0?", "-vf", graph,
+                                           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23",
+                                           "-preset", "veryfast", "-c:a", "copy", "-movflags", "+faststart", output.path])
+    }
+
+    func testMalformedAndUnsupportedCustomArgumentsKeepExistingErrors() {
+        var options = FFmpegOptions()
+        options.useCustom = true
+        let cases = [
+            ("-vf \"unfinished", "Close all quotes and remove trailing backslashes."),
+            ("-vf scale=640:-2\\", "Close all quotes and remove trailing backslashes."),
+            (" \n ", "Enter output options only, without ffmpeg, input, or filenames."),
+            ("ffmpeg -an", "Enter output options only, without ffmpeg, input, or filenames."),
+            ("-i 'another source.mov'", "Enter output options only, without ffmpeg, input, or filenames.")
+        ]
+        for (command, message) in cases {
+            options.custom = command
+            XCTAssertThrowsError(try options.arguments(
+                input: URL(fileURLWithPath: "/source.mov"), output: URL(fileURLWithPath: "/output.mp4"),
+                start: 0, duration: 1, crop: .original, position: 0.5
+            )) { error in
+                XCTAssertEqual(error.localizedDescription, message, command)
+            }
+        }
+    }
+
     func testNewFiltersAndScaleChoicesBuildValidArguments() throws {
         var options = FFmpegOptions()
         options.deinterlace = "BWDIF 2x"

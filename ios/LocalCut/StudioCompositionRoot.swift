@@ -32,30 +32,32 @@ final class StudioCompositionRoot {
     }
 
     func importFile(_ url: URL) async {
-        guard !renderCoordinator.isExporting && !libraryStore.isImporting && !renderCoordinator.isInspecting else { return }
-        let previousSelection = libraryStore.selectedID
-        await libraryStore.importFile(url)
-        if libraryStore.isLoaded && libraryStore.selectedID != previousSelection {
-            if let selectedID = libraryStore.selectedID {
-                editProject.load(for: selectedID, duration: libraryStore.duration)
-                captions.load(for: selectedID)
-                livePreview.refresh()
-            }
-        }
-        else if !libraryStore.isLoaded { editProject.reset(for: 0) }
-        if !libraryStore.status.isEmpty { renderCoordinator.status = libraryStore.status }
+        guard !renderCoordinator.isExporting && !libraryStore.isImporting && !libraryStore.isLoading && !renderCoordinator.isInspecting else { return }
+        await libraryStore.importFile(url, onBegin: beginSelection, onCommit: commitSelection)
+        renderCoordinator.status = libraryStore.status
     }
 
-    func select(_ item: MediaItem) async {
-        guard !renderCoordinator.isExporting && !renderCoordinator.isInspecting else { return }
+    @discardableResult
+    func select(_ item: MediaItem) async -> Bool {
+        guard !renderCoordinator.isExporting && !renderCoordinator.isInspecting && !libraryStore.isImporting else { return false }
+        let current = await libraryStore.select(item, onBegin: beginSelection, onCommit: commitSelection)
+        if current { renderCoordinator.status = libraryStore.status }
+        return current
+    }
+
+    private func beginSelection(_ selection: MediaSelection) {
+        guard libraryStore.currentSelection == selection else { return }
         renderCoordinator.result = nil
-        await libraryStore.select(item)
-        if libraryStore.isLoaded {
-            editProject.load(for: item.id, duration: libraryStore.duration)
-            captions.load(for: item.id)
-            livePreview.refresh()
-        }
-        else { editProject.reset(for: 0) }
+        editProject.reset(for: 0)
+        captions.clearSelection()
+        livePreview.refresh()
+    }
+
+    private func commitSelection(_ selection: MediaSelection) {
+        guard libraryStore.currentSelection == selection, libraryStore.isLoaded else { return }
+        editProject.load(for: selection.mediaID, duration: libraryStore.duration)
+        captions.load(for: selection.mediaID)
+        livePreview.refresh()
         renderCoordinator.status = libraryStore.status
     }
 
@@ -80,5 +82,8 @@ final class StudioCompositionRoot {
         editProject.resetCurrentRecipe()
         livePreview.refresh()
     }
-    func generateCaptions() async { await captions.generate(from: libraryStore.sourceURL) }
+    func generateCaptions() async {
+        guard libraryStore.isLoaded, !libraryStore.isLoading, !libraryStore.isImporting else { return }
+        await captions.generate(from: libraryStore.sourceURL)
+    }
 }

@@ -31,7 +31,7 @@ final class RenderCoordinator {
 
     /// Capture the selected recipe before either engine can suspend.
     func export(test: Bool) async -> URL? {
-        guard library.isLoaded, !isExporting, !library.isImporting, !isInspecting else { return nil }
+        guard library.isLoaded, !library.isLoading, !isExporting, !library.isImporting, !isInspecting else { return nil }
         let recipe = Recipe(project: project)
         if recipe.engine == "FFmpeg" {
             guard let input = library.sourceURL else { return nil }
@@ -61,7 +61,7 @@ final class RenderCoordinator {
     }
 
     func inspectFFmpeg() async {
-        guard !isExporting && !library.isImporting && !isInspecting else { return }
+        guard !isExporting && !library.isImporting && !library.isLoading && !isInspecting else { return }
         isInspecting = true
         engineLog = "Native FFmpeg \(FFmpegService.version)\n"
         defer { isInspecting = false }

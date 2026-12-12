@@ -51,11 +51,10 @@ struct StudioView: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .sheet(isPresented: $showLibrary) {
                 LibrarySheet(store: composition.libraryStore, isPresented: $showLibrary,
-                             canSelect: !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
+                             canSelect: !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting && !composition.libraryStore.isImporting,
                              onSelect: { item in
                                  Task {
-                                     await composition.select(item)
-                                     showLibrary = false
+                                     if await composition.select(item) { showLibrary = false }
                                  }
                              })
                     .presentationDetents([.medium, .large])

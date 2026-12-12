@@ -10,6 +10,8 @@ struct MediaItem: Codable, Identifiable {
     var duration: Double? = nil
     var width: Int? = nil
     var height: Int? = nil
+    // nil means legacy catalog metadata has not been verified against the original.
+    var sourceMetadataVerified: Bool? = nil
 
     var details: String {
         let size: String?
@@ -35,6 +37,23 @@ enum StudioError: LocalizedError {
     }
 }
 
+struct MediaSelection: Equatable {
+    let mediaID: UUID
+    let generation: UUID
+}
+
+struct MediaProbe {
+    let duration: Double
+    let width: Int
+    let height: Int
+}
+
+struct PlaybackProxyDescriptor {
+    let selection: MediaSelection
+    let url: URL
+    let metadata: MediaProbe
+}
+
 /// Owns imported files, the persisted catalog, and source metadata.
 @MainActor
 @Observable
@@ -52,19 +71,25 @@ final class MediaLibraryStore {
     private(set) var sourceURL: URL?
 
     @ObservationIgnored private let playback: PlaybackController
-    @ObservationIgnored private let ffmpeg = FFmpegService()
+    @ObservationIgnored private var proxyService: FFmpegService?
+    @ObservationIgnored private let nativeProbe: ((AVURLAsset) async throws -> MediaProbe)?
+    @ObservationIgnored private let proxyEncoder: ((URL, URL) async throws -> Void)?
     @ObservationIgnored private let storage: URL
     @ObservationIgnored private let manifest: URL
-    @ObservationIgnored private var previewURL: URL?
-    @ObservationIgnored private var selectionToken = UUID()
+    private(set) var proxyDescriptor: PlaybackProxyDescriptor?
+    private(set) var currentSelection: MediaSelection?
 
-    init(playback: PlaybackController) {
+    init(playback: PlaybackController, storage: URL? = nil,
+         nativeProbe: ((AVURLAsset) async throws -> MediaProbe)? = nil,
+         proxyEncoder: ((URL, URL) async throws -> Void)? = nil) {
         self.playback = playback
-        storage = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        self.nativeProbe = nativeProbe
+        self.proxyEncoder = proxyEncoder
+        self.storage = storage ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Media", isDirectory: true)
-        manifest = storage.appendingPathComponent("library.json")
+        manifest = self.storage.appendingPathComponent("library.json")
         do {
-            try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: self.storage, withIntermediateDirectories: true)
             if let data = try? Data(contentsOf: manifest) {
                 items = try JSONDecoder().decode([MediaItem].self, from: data)
             }
@@ -73,8 +98,10 @@ final class MediaLibraryStore {
         }
     }
 
-    func importFile(_ url: URL) async {
-        guard !isImporting else { return }
+    func importFile(_ url: URL,
+                    onBegin: (MediaSelection) -> Void = { _ in },
+                    onCommit: (MediaSelection) -> Void = { _ in }) async {
+        guard !isImporting, !isLoading else { return }
         isImporting = true
         defer { isImporting = false }
         status = "Copying recording into the library…"
@@ -99,92 +126,132 @@ final class MediaLibraryStore {
             do { try persist(updated) }
             catch { try? FileManager.default.removeItem(at: destination); throw error }
             items = updated
-            await select(item)
+            await select(item, onBegin: onBegin, onCommit: onCommit)
         } catch {
             status = "Import failed: \(error.localizedDescription)"
         }
     }
 
-    func select(_ item: MediaItem) async {
-        let token = UUID()
-        selectionToken = token
+    @discardableResult
+    func select(_ item: MediaItem,
+                onBegin: (MediaSelection) -> Void = { _ in },
+                onCommit: (MediaSelection) -> Void = { _ in }) async -> Bool {
+        let selection = MediaSelection(mediaID: item.id, generation: UUID())
+        currentSelection = selection
         selectedID = item.id
         isLoading = true
-        defer { if selectionToken == token { isLoading = false } }
+        defer { if currentSelection == selection { isLoading = false } }
         isLoaded = false
+        appleExportAvailable = false
         duration = 0
         asset = nil
-        sourceURL = storage.appendingPathComponent(item.filename)
+        let source = storage.appendingPathComponent(item.filename)
+        sourceURL = source
         playback.setSource(nil)
-        if let previewURL {
-            try? FileManager.default.removeItem(at: previewURL)
-            self.previewURL = nil
+        proxyService?.cancel()
+        proxyService = nil
+        if let proxyDescriptor {
+            try? FileManager.default.removeItem(at: proxyDescriptor.url)
+            self.proxyDescriptor = nil
         }
+        sourceInfo = "Reading recording…"
+        status = sourceInfo
+        onBegin(selection)
 
-        guard let sourceURL else { return }
-        let next = AVURLAsset(url: sourceURL)
-        status = "Reading recording…"
+        let next = AVURLAsset(url: source)
         do {
-            let mediaDuration = try await next.load(.duration)
-            guard token == selectionToken else { return }
-            guard mediaDuration.seconds.isFinite, mediaDuration.seconds > 0 else {
-                throw StudioError.message("No finite playable duration.")
-            }
-            let tracks = try await next.loadTracks(withMediaType: .video)
-            guard let track = tracks.first else { throw StudioError.message("This version requires a video track.") }
-            let natural = try await track.load(.naturalSize)
-            let preferred = try await track.load(.preferredTransform)
-            guard token == selectionToken else { return }
-
-            let oriented = CGRect(origin: .zero, size: natural).applying(preferred).standardized.size
-            sourceInfo = "\(Int(oriented.width)) × \(Int(oriented.height)) · \(Int(mediaDuration.seconds)) seconds"
-            updateMetadata(for: item.id, duration: mediaDuration.seconds, width: Int(oriented.width), height: Int(oriented.height))
-            duration = mediaDuration.seconds
+            let metadata = try await probe(next)
+            guard currentSelection == selection else { return false }
+            try Task.checkCancellation()
+            updateMetadata(for: item.id, duration: metadata.duration, width: metadata.width, height: metadata.height)
+            sourceInfo = "\(metadata.width) × \(metadata.height) · \(Int(metadata.duration)) seconds"
+            duration = metadata.duration
             asset = next
             appleExportAvailable = true
             playback.setSource(AVPlayerItem(asset: next))
-            isLoaded = true
             status = "Source ready. Preview is unfiltered; render a test to inspect edits."
+            isLoaded = true
+            onCommit(selection)
+            return true
+        } catch is CancellationError {
+            guard currentSelection == selection else { return false }
+            status = "Selection cancelled."
+            return true
         } catch {
-            guard token == selectionToken else { return }
+            guard currentSelection == selection else { return false }
+            status = "Preparing an FFmpeg preview copy…"
+            let service = FFmpegService()
+            proxyService = service
+            defer { if proxyService === service { proxyService = nil } }
+            var unownedProxy: URL?
+            defer {
+                if let unownedProxy { try? FileManager.default.removeItem(at: unownedProxy) }
+            }
             do {
-                status = "Preparing an FFmpeg preview copy…"
-                let preview = try await makePreviewProxy(from: sourceURL)
-                guard token == selectionToken else { return }
-                previewURL = preview
+                let preview = try await makePreviewProxy(from: source, service: service)
+                unownedProxy = preview
+                guard currentSelection == selection else { return false }
+                try Task.checkCancellation()
                 let previewAsset = AVURLAsset(url: preview)
-                let previewDuration = try await previewAsset.load(.duration)
-                let tracks = try await previewAsset.loadTracks(withMediaType: .video)
-                guard previewDuration.seconds.isFinite, previewDuration.seconds > 0, let track = tracks.first else {
-                    throw StudioError.message("FFmpeg created no playable video preview.")
-                }
-                let size = try await track.load(.naturalSize)
-                guard token == selectionToken else { return }
-                duration = previewDuration.seconds
-                sourceInfo = "FFmpeg preview · \(Int(size.width)) × \(Int(size.height)) · \(Int(duration)) seconds"
-                updateMetadata(for: item.id, duration: duration, width: Int(size.width), height: Int(size.height))
+                let metadata = try await probe(previewAsset)
+                guard currentSelection == selection else { return false }
+                try Task.checkCancellation()
+                proxyDescriptor = PlaybackProxyDescriptor(selection: selection, url: preview, metadata: metadata)
+                unownedProxy = nil // The selected session now owns this file.
+                duration = metadata.duration
+                sourceInfo = "FFmpeg preview · \(metadata.width) × \(metadata.height) · \(Int(metadata.duration)) seconds"
+                // Proxy measurements must never replace the original catalog metadata.
                 asset = previewAsset
                 appleExportAvailable = false
                 playback.setSource(AVPlayerItem(asset: previewAsset))
-                isLoaded = true
                 status = "Preview uses a temporary compatibility transcode. FFmpeg export reads the original file."
+                isLoaded = true
+                onCommit(selection)
+                return true
             } catch {
-                status = "Cannot preview this file: \(error.localizedDescription)"
+                guard currentSelection == selection else { return false }
+                status = error is CancellationError ? "Selection cancelled." : "Cannot preview this file: \(error.localizedDescription)"
+                return true
             }
         }
     }
 
-    private func makePreviewProxy(from source: URL) async throws -> URL {
+    private func probe(_ asset: AVURLAsset) async throws -> MediaProbe {
+        if let nativeProbe { return try await nativeProbe(asset) }
+        let mediaDuration = try await asset.load(.duration)
+        guard mediaDuration.seconds.isFinite, mediaDuration.seconds > 0 else {
+            throw StudioError.message("No finite playable duration.")
+        }
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        guard let track = tracks.first else { throw StudioError.message("This version requires a video track.") }
+        let natural = try await track.load(.naturalSize)
+        let preferred = try await track.load(.preferredTransform)
+        let oriented = CGRect(origin: .zero, size: natural).applying(preferred).standardized.size
+        guard oriented.width.isFinite, oriented.height.isFinite, oriented.width > 0, oriented.height > 0 else {
+            throw StudioError.message("Invalid source dimensions.")
+        }
+        return MediaProbe(duration: mediaDuration.seconds, width: Int(oriented.width), height: Int(oriented.height))
+    }
+
+    private func makePreviewProxy(from source: URL, service: FFmpegService) async throws -> URL {
         let folder = storage.appendingPathComponent("Previews", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let proxy = folder.appendingPathComponent("preview-\(UUID().uuidString).mp4")
-        try await ffmpeg.execute(
-            ["-y", "-i", source.path, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale='min(1280,iw)':-2", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", proxy.path]
-        )
+        var complete = false
+        defer { if !complete { try? FileManager.default.removeItem(at: proxy) } }
+        if let proxyEncoder {
+            try await proxyEncoder(source, proxy)
+        } else {
+            try await service.execute(
+                ["-y", "-i", source.path, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale='min(1280,iw)':-2", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", proxy.path]
+            )
+        }
+        try Task.checkCancellation()
         let size = (try? proxy.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         guard FileManager.default.fileExists(atPath: proxy.path), size > 0 else {
             throw StudioError.message("FFmpeg could not decode this media into a preview.")
         }
+        complete = true
         return proxy
     }
 
@@ -194,6 +261,7 @@ final class MediaLibraryStore {
         updated[index].duration = duration
         updated[index].width = width
         updated[index].height = height
+        updated[index].sourceMetadataVerified = true
         do {
             try persist(updated)
             items = updated

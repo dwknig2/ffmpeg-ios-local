@@ -1,0 +1,41 @@
+# Local Cut — Architecture Baseline 1.1
+
+Approved by the project owner on 2026-12-12 via the instruction to implement the recommendations following LCUT-AR-002. Iteration: v0.3.0 — Media Engine Foundation.
+
+## Configuration authority
+
+- Repository: dwknig2/ffmpeg-ios-local
+- Accepted implementation: 4fe8a4d8c2741eed9c11eb4c16fc6044aa8cab35
+- Release tag v0.2.1: 98bcd7496efa7ec37338ab34ad157079ed9f00b1 (annotated tag a582c7ed0f5faabec438c0e8c517bfa0b44005b8)
+- Accepted unsigned IPA SHA-256: e83c1dd8324a72cc9f07d610418e54307995a33e580bf117b1b092789a87c814
+- Iteration parent: work at 08a1463a986676dcdb4804cac47009e152f5f2b5 (one documentation commit ahead of tag).
+- main at 18f432582c23d75dd676522e668ce21a028dedb0 is divergent; do not use as application baseline or automatically reconcile.
+- Development branch: development/v0.3.0. No tag movement, release replacement, signing, force push or main/work merge is authorized by implementation alone.
+
+## Adopted decisions
+
+Preserve existing native AVKit playback, shared AVPlayer, AirPlay, PiP, independent canvas, focused SwiftUI stores, captions, existing recipe persistence and both Apple/FFmpeg backends. Keep iOS 17 floor with capability gates. Originals immutable. Use an incremental backend-independent operation model, not a rewrite. Selection is generation-bearing, latest-wins; commit dependent state synchronously only for current selection. Proxy identity and metadata are independent of originals. FFmpeg job ownership is explicit with app-wide serialization until concurrency is qualified. RenderJob v1 wraps existing immutable recipe and source identity before introducing descriptors and processing graph. Media descriptors represent unknown/inferred/observed values; timing uses rational rates, explicit cadence and separate repair/CFR/interpolation operations. Color policy explicit, no silent HDR conversion. Validate output before publication. Foundation Models remains a constrained intent plane; Metal/MPS/Core ML production integration requires device benchmarks and correctness qualification. Independent non-production prototypes allowed after baseline measurements. SBOM and corresponding-source/license obligations are immediate parallel work, not assumed complete.
+
+Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven Spiral principles, NIST SSDF, V-model traceability proportionate to project size.
+
+## Iteration backlog and gates
+
+| ID | Work | Gate / state at this commit |
+| --- | --- | --- |
+| LCUT-012 | Repository authority | Remote lineage verified; isolated branch planned; default-branch reconciliation remains separate |
+| LCUT-001 | Media session | Generation-bearing selection, synchronous begin/commit, stale completion rejection; regression tests authored, CI pending |
+| LCUT-002 | Source/proxy lifecycle | Separate proxy descriptor, stale/failed file cleanup, no new proxy catalog overwrite; legacy metadata verification, startup cleanup and original timing diagnostics remain open |
+| LCUT-003 | Execution ownership | App-wide single-flight FFmpeg queue and job-scoped cancellation/callback filtering implemented; native stress tests, callback coalescing and qualification pending |
+| LCUT-004 | RenderJob v1 | Existing private recipe snapshot retained; job identity/destination/provenance contract pending |
+| LCUT-005 | Media descriptors | Partial proxy descriptor only; source probe, staged stream diagnostics, certainty and timing/color metadata pending |
+| LCUT-013 | Artifact validation | Pending; validated stream/layout/timing/color and atomic publication |
+| LCUT-007 | HDR/rational timing | Pending; fixture-based validation before claiming preservation |
+| LCUT-006 | Typed operations/planner | Pending; lossless recipe migration and backend mapping |
+| LCUT-008 | Preview/persistence optimization | Pending; profile then coalesce and reuse |
+| LCUT-009 | Metal qualification | Gated; compare correctness, resource use and performance with current Core Image |
+| LCUT-010 | MPS/Core ML restoration | Gated; temporal history, resource ceilings and provenance |
+| LCUT-011 | Dependency/security/license governance | Open; reconcile GPL-enabled distribution and corresponding source, dependency/SBOM and CI permissions, expert argument restrictions |
+
+## Verification
+
+No new tests, CI or physical-device results are claimed by this document. Existing 49/49 device acceptance applies only to v0.2.1 build 4. Verify new source against simulator suite, unsigned build and package checks before device testing; preserve exact commit and IPA digest. Test A→B→A, stale proxy success/failure and original metadata, caption generation invalidation, FFmpeg queued/running cancellation, callback ownership, retry and no leaks. A proxy duration remains a playback approximation until source timing mapping is implemented. Reconcile release documentation without changing the release tag. No release until the applicable gates pass and licensing obligations are resolved.

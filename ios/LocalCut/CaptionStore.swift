@@ -13,6 +13,8 @@ final class CaptionStore {
     private(set) var status = "Generate captions for the selected video."
     private(set) var shareURL: URL?
     @ObservationIgnored private var mediaID: UUID?
+    @ObservationIgnored private var selectionGeneration = UUID()
+    @ObservationIgnored private var cancellationRequested = false
     @ObservationIgnored private var transcriber: Any?
     @ObservationIgnored private let storage: URL
 
@@ -21,9 +23,18 @@ final class CaptionStore {
             .appendingPathComponent("Captions", isDirectory: true)
     }
 
+    func clearSelection() {
+        selectionGeneration = UUID()
+        if isGenerating { cancelGeneration() }
+        mediaID = nil
+        cues = []
+        shareURL = nil
+        status = "Generate captions for the selected video."
+    }
+
     func load(for id: UUID) {
         guard mediaID != id else { return }
-        if isGenerating { cancelGeneration() }
+        clearSelection()
         mediaID = id
         shareURL = nil
         do {
@@ -57,6 +68,8 @@ final class CaptionStore {
             return
         }
 
+        let generation = selectionGeneration
+        cancellationRequested = false
         isGenerating = true
         shareURL = nil
         status = "Preparing audio for transcription…"
@@ -69,21 +82,27 @@ final class CaptionStore {
 
         do {
             let result = try await worker.transcribe(sourceURL: sourceURL) { [weak self] message in
-                self?.status = message
+                guard let self, self.selectionGeneration == generation, !self.cancellationRequested else { return }
+                self.status = message
             }
             try Task.checkCancellation()
-            guard self.mediaID == mediaID else { return }
+            guard selectionGeneration == generation, self.mediaID == mediaID else { return }
+            if cancellationRequested { throw CancellationError() }
             try save(result, for: mediaID)
             cues = result
             status = result.isEmpty ? "No speech was detected." : "Review \(result.count) caption cues, then export SRT."
         } catch is CancellationError {
-            status = "Caption generation cancelled."
+            if selectionGeneration == generation { status = "Caption generation cancelled." }
         } catch {
-            status = "Caption generation failed: \(error.localizedDescription)"
+            if selectionGeneration == generation {
+                status = cancellationRequested ? "Caption generation cancelled." : "Caption generation failed: \(error.localizedDescription)"
+            }
         }
     }
 
     func cancelGeneration() {
+        guard isGenerating else { return }
+        cancellationRequested = true
         if #available(iOS 26.0, *), let worker = transcriber as? NativeCaptionTranscriber {
             Task { await worker.cancel() }
         }
@@ -227,6 +246,7 @@ private final class NativeCaptionTranscriber {
                 try? FileManager.default.removeItem(at: destination)
             }
         } catch is CancellationError {
+            try? FileManager.default.removeItem(at: destination)
             throw CancellationError()
         } catch {
             try? FileManager.default.removeItem(at: destination)

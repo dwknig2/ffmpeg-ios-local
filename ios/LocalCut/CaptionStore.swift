@@ -3,6 +3,12 @@ import Foundation
 import Observation
 import Speech
 
+@MainActor
+protocol CaptionTranscribing: AnyObject {
+    func cancel() async
+    func transcribe(sourceURL: URL, status: @escaping (String) -> Void) async throws -> [CaptionCue]
+}
+
 /// Owns per-source caption drafts and their SRT export. Speech work stays separate
 /// from the shared playback session and the video render coordinators.
 @MainActor
@@ -15,10 +21,12 @@ final class CaptionStore {
     @ObservationIgnored private var mediaID: UUID?
     @ObservationIgnored private var selectionGeneration = UUID()
     @ObservationIgnored private var cancellationRequested = false
-    @ObservationIgnored private var transcriber: Any?
+    @ObservationIgnored private var transcriber: CaptionTranscribing?
+    @ObservationIgnored private let makeTranscriber: (() -> CaptionTranscribing)?
     @ObservationIgnored private let storage: URL
 
-    init(storage: URL? = nil) {
+    init(storage: URL? = nil, makeTranscriber: (() -> CaptionTranscribing)? = nil) {
+        self.makeTranscriber = makeTranscriber
         self.storage = storage ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Captions", isDirectory: true)
     }
@@ -59,21 +67,28 @@ final class CaptionStore {
             status = "Select a video before generating captions."
             return
         }
-        guard #available(iOS 26.0, *) else {
-            status = "Native transcription requires iOS 26 or later."
-            return
-        }
-        guard SpeechTranscriber.isAvailable else {
-            status = "Apple's on-device transcription is unavailable on this device."
-            return
+        let worker: CaptionTranscribing
+        if let makeTranscriber {
+            worker = makeTranscriber()
+        } else {
+            guard #available(iOS 26.0, *) else {
+                status = "Native transcription requires iOS 26 or later."
+                return
+            }
+            guard SpeechTranscriber.isAvailable else {
+                status = "Apple's on-device transcription is unavailable on this device."
+                return
+            }
+            worker = NativeCaptionTranscriber()
         }
 
-        let generation = selectionGeneration
+        // Invalidate callbacks from earlier attempts, including retries on the same clip.
+        let generation = UUID()
+        selectionGeneration = generation
         cancellationRequested = false
         isGenerating = true
         shareURL = nil
         status = "Preparing audio for transcription…"
-        let worker = NativeCaptionTranscriber()
         transcriber = worker
         defer {
             transcriber = nil
@@ -82,7 +97,7 @@ final class CaptionStore {
 
         do {
             let result = try await worker.transcribe(sourceURL: sourceURL) { [weak self] message in
-                guard let self, self.selectionGeneration == generation, !self.cancellationRequested else { return }
+                guard let self, self.isGenerating, self.selectionGeneration == generation, !self.cancellationRequested else { return }
                 self.status = message
             }
             try Task.checkCancellation()
@@ -101,9 +116,9 @@ final class CaptionStore {
     }
 
     func cancelGeneration() {
-        guard isGenerating else { return }
+        guard isGenerating, !cancellationRequested else { return }
         cancellationRequested = true
-        if #available(iOS 26.0, *), let worker = transcriber as? NativeCaptionTranscriber {
+        if let worker = transcriber {
             Task { await worker.cancel() }
         }
         status = "Cancelling caption generation…"
@@ -158,7 +173,7 @@ final class CaptionStore {
 
 @available(iOS 26.0, *)
 @MainActor
-private final class NativeCaptionTranscriber {
+private final class NativeCaptionTranscriber: CaptionTranscribing {
     private var exporter: AVAssetExportSession?
     private var analyzer: SpeechAnalyzer?
     private var cancelled = false
@@ -225,6 +240,7 @@ private final class NativeCaptionTranscriber {
         do {
             let asset = AVURLAsset(url: sourceURL)
             let tracks = try await asset.loadTracks(withMediaType: .audio)
+            try checkCancelled()
             guard !tracks.isEmpty else { throw StudioError.message("This video has no audio track to transcribe.") }
             let preset = AVAssetExportPresetAppleM4A
             if AVAssetExportSession.exportPresets(compatibleWith: asset).contains(preset),

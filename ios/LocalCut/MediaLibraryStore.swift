@@ -52,6 +52,13 @@ struct PlaybackProxyDescriptor {
     let selection: MediaSelection
     let url: URL
     let metadata: MediaProbe
+    let originalDuration: Double?
+
+    var timingNote: String {
+        guard let originalDuration else { return "Original duration unknown. Trim timing is approximate." }
+        return String(format: "Original %.3f s, preview %.3f s. Trim timing is approximate.",
+                      originalDuration, metadata.duration)
+    }
 }
 
 /// Owns imported files, the persisted catalog, and source metadata.
@@ -95,6 +102,31 @@ final class MediaLibraryStore {
             }
         } catch {
             status = "Library setup: \(error.localizedDescription)"
+        }
+    }
+
+    // Called once by the shared composition root before any scene can select media.
+    func removeOrphanedPreviewsAtLaunch() {
+        guard currentSelection == nil else { return }
+        let folder = storage.appendingPathComponent("Previews", isDirectory: true)
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: folder.path) else { return }
+        do {
+            let info = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard info.isDirectory == true, info.isSymbolicLink == false else { return }
+            let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
+            let files = try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))
+            for file in files where file.pathExtension == "mp4" {
+                let stem = file.deletingPathExtension().lastPathComponent
+                guard stem.hasPrefix("preview-"),
+                      UUID(uuidString: String(stem.dropFirst("preview-".count))) != nil,
+                      let values = try? file.resourceValues(forKeys: keys),
+                      values.isRegularFile == true, values.isSymbolicLink == false else { continue }
+                do { try fm.removeItem(at: file) }
+                catch { status = "Preview cleanup: \(error.localizedDescription)" }
+            }
+        } catch {
+            status = "Preview cleanup: \(error.localizedDescription)"
         }
     }
 
@@ -159,8 +191,11 @@ final class MediaLibraryStore {
         onBegin(selection)
 
         let next = AVURLAsset(url: source)
+        // Never use measurements from an unverified legacy catalog as source timing.
+        let verified = items.first { $0.id == item.id && $0.sourceMetadataVerified == true }
+        var originalDuration = verified?.duration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         do {
-            let metadata = try await probe(next)
+            let metadata = try await probe(next) { originalDuration = $0 }
             guard currentSelection == selection else { return false }
             try Task.checkCancellation()
             updateMetadata(for: item.id, duration: metadata.duration, width: metadata.width, height: metadata.height)
@@ -179,6 +214,10 @@ final class MediaLibraryStore {
             return true
         } catch {
             guard currentSelection == selection else { return false }
+            guard !Task.isCancelled else {
+                status = "Selection cancelled."
+                return true
+            }
             status = "Preparing an FFmpeg preview copy…"
             let service = FFmpegService()
             proxyService = service
@@ -196,7 +235,9 @@ final class MediaLibraryStore {
                 let metadata = try await probe(previewAsset)
                 guard currentSelection == selection else { return false }
                 try Task.checkCancellation()
-                proxyDescriptor = PlaybackProxyDescriptor(selection: selection, url: preview, metadata: metadata)
+                let descriptor = PlaybackProxyDescriptor(selection: selection, url: preview,
+                                                         metadata: metadata, originalDuration: originalDuration)
+                proxyDescriptor = descriptor
                 unownedProxy = nil // The selected session now owns this file.
                 duration = metadata.duration
                 sourceInfo = "FFmpeg preview · \(metadata.width) × \(metadata.height) · \(Int(metadata.duration)) seconds"
@@ -204,7 +245,7 @@ final class MediaLibraryStore {
                 asset = previewAsset
                 appleExportAvailable = false
                 playback.setSource(AVPlayerItem(asset: previewAsset))
-                status = "Preview uses a temporary compatibility transcode. FFmpeg export reads the original file."
+                status = "\(descriptor.timingNote) FFmpeg export reads the original file."
                 isLoaded = true
                 onCommit(selection)
                 return true
@@ -216,12 +257,13 @@ final class MediaLibraryStore {
         }
     }
 
-    private func probe(_ asset: AVURLAsset) async throws -> MediaProbe {
+    private func probe(_ asset: AVURLAsset, onDuration: (Double) -> Void = { _ in }) async throws -> MediaProbe {
         if let nativeProbe { return try await nativeProbe(asset) }
         let mediaDuration = try await asset.load(.duration)
         guard mediaDuration.seconds.isFinite, mediaDuration.seconds > 0 else {
             throw StudioError.message("No finite playable duration.")
         }
+        onDuration(mediaDuration.seconds)
         let tracks = try await asset.loadTracks(withMediaType: .video)
         guard let track = tracks.first else { throw StudioError.message("This version requires a video track.") }
         let natural = try await track.load(.naturalSize)

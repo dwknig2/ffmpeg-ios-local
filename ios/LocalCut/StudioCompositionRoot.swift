@@ -17,11 +17,16 @@ final class StudioCompositionRoot {
 
     var externalDisplays = 0 { didSet { playback.setCanvasConnected(externalDisplays > 0) } }
 
-    init() {
+    private convenience init() {
         let playback = PlaybackController()
         let project = EditingProject()
         let library = MediaLibraryStore(playback: playback)
-        let captions = CaptionStore()
+        library.removeOrphanedPreviewsAtLaunch()
+        self.init(playback: playback, library: library, project: project, captions: CaptionStore())
+    }
+
+    init(playback: PlaybackController, library: MediaLibraryStore,
+         project: EditingProject, captions: CaptionStore) {
         let livePreview = LivePreviewCoordinator(library: library, project: project, playback: playback)
         self.playback = playback
         editProject = project

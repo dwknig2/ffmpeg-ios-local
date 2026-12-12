@@ -1,0 +1,164 @@
+name: Publish Local Cut v0.2.1
+
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: release-v0.2.1-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out workflow revision
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Verify source artifact and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export GH_TOKEN REPOSITORY
+          python3 <<'PY'
+          import hashlib, json, os, pathlib, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
+
+          repo = os.environ["REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          tag = "v0.2.1"
+          tag_object = "a582c7ed0f5faabec438c0e8c517bfa0b44005b8"
+          target = "98bcd7496efa7ec37338ab34ad157079ed9f00b1"
+          artifact_id = "16611802671"
+          archive_sha = "7ca0e0c7903d1b70ecbe5c01281d33961f3c243e75cf17e2e9274fcf63df7db3"
+          ipa_sha = "e83c1dd8324a72cc9f07d610418e54307995a33e580bf117b1b092789a87c814"
+          ipa_name = "LocalCut-unsigned.ipa"
+          checksum_name = ipa_name + ".sha256"
+          api = f"https://api.github.com/repos/{repo}"
+          headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+
+          def request(url, method="GET", data=None, extra=None):
+              body = None if data is None else (data if isinstance(data, bytes) else json.dumps(data).encode())
+              h = dict(headers)
+              if body is not None and not isinstance(data, bytes): h["Content-Type"] = "application/json"
+              if extra: h.update(extra)
+              req = urllib.request.Request(url, data=body, headers=h, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as response:
+                      return response.status, response.read(), response.headers
+              except urllib.error.HTTPError as e:
+                  detail = e.read().decode("utf-8", "replace")[:1000]
+                  # Never print redirect locations or authorization headers.
+                  raise RuntimeError(f"GitHub API {method} {urllib.parse.urlsplit(url).path} failed ({e.code}): {detail}") from None
+
+          def api_json(path, method="GET", payload=None):
+              status, raw, _ = request(api + path, method, payload)
+              return json.loads(raw) if raw else {}
+
+          def digest(path):
+              h = hashlib.sha256()
+              with open(path, "rb") as f:
+                  for block in iter(lambda: f.read(1024 * 1024), b""): h.update(block)
+              return h.hexdigest()
+
+          def safe_download(url, dest, accept):
+              result = subprocess.run(["curl", "--fail", "--silent", "--location", "--header", f"Authorization: Bearer {token}", "--header", f"Accept: {accept}", "--output", str(dest), url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              if result.returncode:
+                  raise RuntimeError("GitHub artifact or asset download failed; check workflow token actions:read and artifact availability")
+
+          def verify_tag():
+              ref = api_json(f"/git/ref/tags/{tag}")["object"]
+              if ref != {"sha": tag_object, "type": "tag", "url": ref.get("url")} or ref.get("sha") != tag_object or ref.get("type") != "tag":
+                  raise RuntimeError(f"Tag {tag} is not the expected annotated tag object")
+              obj = api_json(f"/git/tags/{tag_object}")["object"]
+              if obj.get("sha") != target or obj.get("type") != "commit":
+                  raise RuntimeError(f"Annotated tag {tag} does not target expected commit {target}")
+
+          # Validate permissions and all source inputs before touching a release.
+          artifact = api_json(f"/actions/artifacts/{artifact_id}")
+          if artifact.get("expired") or artifact.get("digest") != "sha256:" + archive_sha:
+              raise RuntimeError("Accepted artifact is expired or its API archive digest conflicts")
+          if artifact.get("workflow_run", {}).get("id") != 48961945839:
+              raise RuntimeError("Artifact does not belong to the accepted workflow run")
+          verify_tag()
+          pathlib.Path("release-work").mkdir()
+          archive = pathlib.Path("release-work/artifact.zip")
+          # curl follows the short-lived redirect internally; never print it.
+          safe_download(api + f"/actions/artifacts/{artifact_id}/zip", archive, "application/vnd.github+json")
+          if digest(archive) != archive_sha:
+              raise RuntimeError("Downloaded artifact archive SHA-256 does not match the accepted digest")
+          with zipfile.ZipFile(archive) as z:
+              names = [n for n in z.namelist() if pathlib.PurePosixPath(n).name == ipa_name]
+              if len(names) != 1: raise RuntimeError(f"Expected exactly one {ipa_name} in artifact archive")
+              with z.open(names[0]) as src, open("release-work/" + ipa_name, "wb") as dst:
+                  while block := src.read(1024 * 1024): dst.write(block)
+          ipa = pathlib.Path("release-work/" + ipa_name)
+          if digest(ipa) != ipa_sha: raise RuntimeError("Extracted IPA SHA-256 does not match accepted digest")
+          with zipfile.ZipFile(ipa) as z:
+              import plistlib
+              info = plistlib.loads(z.read("Payload/LocalCut.app/Info.plist"))
+          if info.get("CFBundleShortVersionString") != "0.2.1" or info.get("CFBundleVersion") != "4":
+              raise RuntimeError("IPA version/build does not equal 0.2.1 (4)")
+          pathlib.Path("release-work/" + checksum_name).write_text(f"{ipa_sha}  {ipa_name}\n")
+
+          # Verify token write access before release creation; failures leave no partial release.
+          try:
+              request(api + "/releases", "POST", {"tag_name": tag, "target_commitish": target, "name": "Local Cut 0.2.1 (build 4)", "draft": True, "prerelease": False, "body": "Local Cut 0.2.1 (build 4). Accepted unsigned IPA; SHA-256 verified in the publication workflow."})
+          except RuntimeError as e:
+              msg = str(e)
+              if "(422)" not in msg and "(409)" not in msg: raise
+          releases = api_json("/releases?per_page=100")
+          matches = [r for r in releases if r.get("tag_name") == tag]
+          if len(matches) != 1: raise RuntimeError("Could not resolve a unique release for v0.2.1")
+          release = matches[0]
+          if release.get("target_commitish") not in (target, ""):
+              raise RuntimeError("Existing release has conflicting target commit")
+          if not release.get("draft"):
+              # Fully matching published releases are idempotent success; otherwise fail closed.
+              pass
+          expected = {ipa_name: ipa_sha, checksum_name: hashlib.sha256(pathlib.Path("release-work/" + checksum_name).read_bytes()).hexdigest()}
+
+          def verify_asset(asset, name, sha):
+              if asset.get("name") != name: return False
+              reported = asset.get("digest")
+              if reported:
+                  if reported != "sha256:" + sha: raise RuntimeError(f"Existing asset {name} digest conflicts")
+                  return True
+              # Fallback: download asset bytes via authenticated API redirect, without logging URL.
+              dest = pathlib.Path("release-work") / ("check-" + name)
+              safe_download(asset["url"], dest, "application/octet-stream")
+              if digest(dest) != sha: raise RuntimeError(f"Downloaded release asset {name} digest conflicts")
+              return True
+
+          assets = api_json(f"/releases/{release['id']}/assets?per_page=100")
+          if not release.get("draft"):
+              if all(any(verify_asset(a, n, h) for a in assets) for n, h in expected.items()):
+                  verify_tag(); print("Already published matching release verified."); sys.exit(0)
+              raise RuntimeError("Published release is not a fully matching idempotent success")
+          for name, sha in expected.items():
+              same = [a for a in assets if a.get("name") == name]
+              if len(same) > 1: raise RuntimeError(f"Duplicate conflicting asset entries for {name}")
+              if same and verify_asset(same[0], name, sha): continue
+              if same: raise RuntimeError(f"Asset {name} exists but cannot be verified")
+              path = pathlib.Path("release-work") / name
+              upload = release["upload_url"].split("{", 1)[0] + "?name=" + urllib.parse.quote(name)
+              with open(path, "rb") as f: payload = f.read()
+              status, raw, _ = request(upload, "POST", payload, {"Content-Type": "application/octet-stream"})
+              # A JSON digest is preferred; otherwise verify via downloaded asset bytes.
+              new_asset = json.loads(raw)
+              if not verify_asset(new_asset, name, sha): raise RuntimeError(f"Could not verify uploaded {name}")
+          # Re-read each asset and confirm it before making the release public.
+          assets = api_json(f"/releases/{release['id']}/assets?per_page=100")
+          for name, sha in expected.items():
+              found = [a for a in assets if a.get("name") == name]
+              if len(found) != 1 or not verify_asset(found[0], name, sha): raise RuntimeError(f"Final asset verification failed for {name}")
+          verify_tag()
+          api_json(f"/releases/{release['id']}", "PATCH", {"draft": False})
+          print(f"Published verified release {tag} with IPA and checksum assets.")
+          PY

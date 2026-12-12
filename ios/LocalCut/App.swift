@@ -25,7 +25,7 @@ final class StudioSceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: StudioView(model: .shared))
+        window.rootViewController = UIHostingController(rootView: StudioView(composition: .shared))
         self.window = window
         window.makeKeyAndVisible()
     }

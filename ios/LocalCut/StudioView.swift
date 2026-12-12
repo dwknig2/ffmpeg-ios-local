@@ -3,28 +3,34 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private enum EditorPanel: String, Identifiable, CaseIterable {
-    case crop = "Crop", cleanup = "Cleanup", color = "Color", audio = "Audio", export = "Export"
+    case crop = "Crop", cleanup = "Cleanup", color = "Color", audio = "Audio", captions = "Captions", export = "Export", assistant = "Edit Assistant"
     var id: String { rawValue }
     var symbol: String {
-        switch self { case .crop: "crop.rotate"; case .cleanup: "sparkles"; case .color: "slider.horizontal.3"; case .audio: "waveform"; case .export: "square.and.arrow.up" }
+        switch self { case .crop: "crop.rotate"; case .cleanup: "sparkles"; case .color: "slider.horizontal.3"; case .audio: "waveform"; case .captions: "captions.bubble"; case .export: "square.and.arrow.up"; case .assistant: "sparkles" }
     }
 }
 
 struct StudioView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @ObservedObject var model: StudioModel
+    @Bindable var composition: StudioCompositionRoot
     @State private var showImporter = false
     @State private var showLibrary = false
     @State private var showFullscreen = false
     @State private var panel: EditorPanel?
+    @State private var showingResetConfirmation = false
 
     var body: some View {
         NavigationStack {
             Group {
-                if model.loaded { editor }
-                else { libraryLanding }
+                if composition.libraryStore.isLoaded { editor }
+                else {
+                    LibraryLandingView(store: composition.libraryStore,
+                                       onImport: { showImporter = true },
+                                       onBrowse: { showLibrary = true })
+                }
             }
             .background(Color.black)
+            .onChange(of: composition.livePreview.currentSettings) { _, _ in composition.livePreview.refresh() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showLibrary = true } label: { Image(systemName: "square.stack.3d.up") }
@@ -32,19 +38,35 @@ struct StudioView: View {
                 }
                 ToolbarItem(placement: .principal) { Text("LOCAL CUT").font(.caption.weight(.bold).monospaced()).tracking(2) }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showImporter = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Import video")
+                    HStack(spacing: 18) {
+                        Button { panel = .assistant } label: { Image(systemName: "sparkles") }
+                            .accessibilityLabel("Edit assistant")
+                            .disabled(!composition.libraryStore.isLoaded || composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting)
+                        Button { showImporter = true } label: { Image(systemName: "plus") }
+                            .accessibilityLabel("Import video")
+                    }
                 }
             }
             .toolbarBackground(.black, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
-            .sheet(isPresented: $showLibrary) { librarySheet.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
+            .sheet(isPresented: $showLibrary) {
+                LibrarySheet(store: composition.libraryStore, isPresented: $showLibrary,
+                             canSelect: !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
+                             onSelect: { item in
+                                 Task {
+                                     await composition.select(item)
+                                     showLibrary = false
+                                 }
+                             })
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
             .sheet(item: $panel) { selected in panelSheet(selected) }
             .fullScreenCover(isPresented: $showFullscreen) { fullscreenPlayer }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
                 switch result {
-                case .success(let urls): if let url = urls.first { Task { await model.importFile(url) } }
-                case .failure(let error): model.status = "Import: \(error.localizedDescription)"
+                case .success(let urls): if let url = urls.first { Task { await composition.importFile(url) } }
+                case .failure(let error): composition.renderCoordinator.status = "Import: \(error.localizedDescription)"
                 }
             }
         }
@@ -56,15 +78,19 @@ struct StudioView: View {
         GeometryReader { geometry in
             if verticalSizeClass == .compact {
                 HStack(spacing: 0) {
-                    viewer
+                    PlaybackViewer(playback: composition.playback, preview: composition.livePreview,
+                                   isExternalCanvasConnected: composition.externalDisplays > 0,
+                                   isFullscreenPresented: $showFullscreen)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .frame(maxWidth: geometry.size.width * 0.58)
                         .background(.black)
                     VStack(spacing: 0) {
-                        timeline
+                        EditorTimeline(playback: composition.playback, project: composition.editProject,
+                                       isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting,
+                                       markStart: { composition.markStart() }, markEnd: { composition.markEnd() })
                             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 14)
                             .background(Color(uiColor: .secondarySystemBackground))
-                        EditorMediaHeader(title: selectedTitle, sourceInfo: model.sourceInfo)
+                        EditorMediaHeader(title: selectedTitle, sourceInfo: composition.libraryStore.sourceInfo)
                             .padding(.horizontal, 14).padding(.vertical, 10)
                         Spacer(minLength: 0)
                         toolBar
@@ -73,14 +99,18 @@ struct StudioView: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    viewer
+                    PlaybackViewer(playback: composition.playback, preview: composition.livePreview,
+                                   isExternalCanvasConnected: composition.externalDisplays > 0,
+                                   isFullscreenPresented: $showFullscreen)
                         .frame(maxWidth: .infinity)
                         .frame(height: min(360, max(220, geometry.size.height * 0.40)))
                         .background(.black)
-                    timeline
+                    EditorTimeline(playback: composition.playback, project: composition.editProject,
+                                   isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting,
+                                   markStart: { composition.markStart() }, markEnd: { composition.markEnd() })
                         .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 18)
                         .background(Color(uiColor: .secondarySystemBackground))
-                    EditorMediaHeader(title: selectedTitle, sourceInfo: model.sourceInfo)
+                    EditorMediaHeader(title: selectedTitle, sourceInfo: composition.libraryStore.sourceInfo)
                         .padding(.horizontal, 18).padding(.vertical, 12)
                     Spacer(minLength: 0)
                     toolBar
@@ -91,71 +121,12 @@ struct StudioView: View {
     }
 
     private var selectedTitle: String {
-        model.library.first(where: { $0.id == model.selectedID })?.title ?? "Video"
-    }
-
-    private var viewer: some View {
-        ZStack(alignment: .topTrailing) {
-            if model.externalDisplays == 0 && model.playback.hasSelection {
-                PlayerSurface(player: model.playback.activePlayer).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if model.externalDisplays > 0 {
-                VStack(spacing: 10) { Image(systemName: "display.2").font(.largeTitle); Text("Playing on external canvas") }
-                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            VStack {
-                HStack {
-                    Picker("Playback source", selection: Binding(get: { model.playback.selection }, set: { model.playback.select($0) })) {
-                        Text("Original").tag(PlaybackController.Selection.source)
-                        if model.playback.hasOutput { Text("Result").tag(PlaybackController.Selection.output) }
-                    }.pickerStyle(.segmented).frame(maxWidth: 220)
-                    Spacer()
-                    Button { showFullscreen = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").padding(10).background(.black.opacity(0.65), in: Circle()) }
-                        .accessibilityLabel("Expand video fullscreen")
-                        .accessibilityIdentifier("fullscreenButton")
-                }
-                Spacer()
-                HStack {
-                    Text(model.playback.selection == .source ? "ORIGINAL · UNFILTERED" : "RENDERED RESULT")
-                        .font(.caption2.weight(.bold)).tracking(1).padding(8).background(.black.opacity(0.65), in: Capsule())
-                    Spacer()
-                    if !model.playback.isPlaying {
-                        Button { model.playback.play() } label: { Image(systemName: "play.fill").font(.title2).padding(14).background(.black.opacity(0.65), in: Circle()) }
-                            .accessibilityLabel("Play video")
-                    }
-                }
-            }.padding(14)
-        }
-        .foregroundStyle(.white)
-        .accessibilityElement(children: .contain)
-    }
-
-    private var timeline: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text(PlaybackController.timestamp(model.playback.time)).monospacedDigit()
-                Spacer()
-                Text("IN  \(PlaybackController.timestamp(model.start))   ·   OUT  \(PlaybackController.timestamp(model.end))").foregroundStyle(.mint)
-                Spacer()
-                Text(PlaybackController.timestamp(model.playback.duration)).monospacedDigit()
-            }.font(.caption2.weight(.medium))
-            TrimRangeTimeline(start: $model.start, end: $model.end, duration: model.duration,
-                              playhead: model.playback.time, seek: { model.playback.seek(to: $0) })
-                .frame(height: 34)
-                .disabled(model.playback.selection != .source)
-            HStack(spacing: 16) {
-                Button { model.markStart() } label: { Label("Set In", systemImage: "lefttriangle") }
-                Button { model.playback.skip(-10) } label: { Image(systemName: "gobackward.10") }.accessibilityLabel("Back 10 seconds")
-                Button { model.playback.toggle() } label: { Image(systemName: model.playback.isPlaying ? "pause.fill" : "play.fill").font(.title3).frame(width: 38, height: 38).background(.mint, in: Circle()).foregroundStyle(.black) }.accessibilityLabel(model.playback.isPlaying ? "Pause" : "Play")
-                Button { model.playback.skip(10) } label: { Image(systemName: "goforward.10") }.accessibilityLabel("Forward 10 seconds")
-                Button { model.markEnd() } label: { Label("Set Out", systemImage: "righttriangle") }
-            }.buttonStyle(.plain).font(.caption.weight(.semibold))
-        }
-        .disabled(model.exporting || model.inspecting)
+        composition.libraryStore.items.first(where: { $0.id == composition.libraryStore.selectedID })?.title ?? "Video"
     }
 
     private var toolBar: some View {
         HStack(spacing: 0) {
-            ForEach(EditorPanel.allCases) { item in
+            ForEach(EditorPanel.allCases.filter { $0 != .assistant }) { item in
                 Button { panel = item } label: {
                     VStack(spacing: 6) {
                         Image(systemName: item.symbol).font(.system(size: 19, weight: .medium))
@@ -167,115 +138,167 @@ struct StudioView: View {
         }.padding(.top, 12).padding(.bottom, 8).background(Color(uiColor: .secondarySystemBackground))
     }
 
-    private var libraryLanding: some View {
-        VStack(spacing: 18) {
-            Image(systemName: "film.stack").font(.system(size: 48)).foregroundStyle(.mint)
-            Text("Your video workspace").font(.title2.weight(.semibold))
-            Text("FFmpeg \(FFmpegService.version) · native editing ready")
-                .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("ffmpegVersion")
-            Text(model.status).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button { showImporter = true } label: { Label("Import from Files", systemImage: "plus.rectangle.on.folder").fontWeight(.semibold).padding(.horizontal, 20).padding(.vertical, 12).background(.mint, in: Capsule()).foregroundStyle(.black) }
-            if !model.library.isEmpty { Button("Browse library") { showLibrary = true }.foregroundStyle(.mint) }
-        }.padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var librarySheet: some View {
-        NavigationStack {
-            List(model.library) { item in
-                Button {
-                    Task { await model.select(item); showLibrary = false }
-                } label: {
-                    HStack { Image(systemName: "video").foregroundStyle(.mint); VStack(alignment: .leading) { Text(item.title).lineLimit(1); Text(item.imported, style: .date).font(.caption).foregroundStyle(.secondary) }; Spacer(); if item.id == model.selectedID { Image(systemName: "checkmark.circle.fill").foregroundStyle(.mint) } }
-                }.disabled(model.exporting || model.importing || model.inspecting)
-            }.navigationTitle("Library").toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showLibrary = false } } }
-        }.preferredColorScheme(.dark)
-    }
-
     private func panelSheet(_ selected: EditorPanel) -> some View {
         NavigationStack {
             Group {
                 switch selected {
                 case .crop:
-                    Form {
-                        Picker("Frame", selection: $model.crop) { ForEach(CropMode.allCases) { Text($0.rawValue).tag($0) } }
-                        if model.crop != .original { Slider(value: $model.cropPosition, in: 0...1); Text("Vertical position · \(Int(model.cropPosition * 100))%") }
-                        if model.exportEngine == "FFmpeg" {
-                            Picker("Rotation", selection: $model.ffmpeg.rotation) { ForEach(["None", "90°", "180°", "270°"], id: \.self) { Text($0) } }
-                            Picker("Flip", selection: $model.ffmpeg.flip) { ForEach(["None", "Horizontal", "Vertical", "Both"], id: \.self) { Text($0) } }
-                        } else {
-                            Text("Rotation and flip are available with the FFmpeg export engine.").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
+                    CropPanel(project: composition.editProject,
+                              rotation: Binding(
+                                  get: { composition.editProject.ffmpeg.rotation },
+                                  set: { composition.editProject.ffmpeg.rotation = $0 }
+                              ),
+                              flip: Binding(
+                                  get: { composition.editProject.ffmpeg.flip },
+                                  set: { composition.editProject.ffmpeg.flip = $0 }
+                              ))
                 case .cleanup:
-                    Form { FFmpegControls(model: model, scope: .cleanup) }
+                    Form {
+                        engineNotice
+                        CleanupPanel(
+                            project: composition.editProject,
+                            exportEngine: composition.editProject.exportEngine,
+                            isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting ||
+                                (composition.editProject.exportEngine == "FFmpeg" && composition.editProject.ffmpeg.useCustom)
+                        )
+                    }
                 case .color:
-                    Form { FFmpegControls(model: model, scope: .color) }
+                    Form {
+                        engineNotice
+                        ColorPanel(
+                            project: composition.editProject,
+                            isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting ||
+                                (composition.editProject.exportEngine == "FFmpeg" && composition.editProject.ffmpeg.useCustom)
+                        )
+                    }
                 case .audio:
-                    Form { FFmpegControls(model: model, scope: .audio) }
+                    Form {
+                        engineNotice
+                        AudioPanel(
+                            project: composition.editProject,
+                            exportEngine: composition.editProject.exportEngine,
+                            isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting ||
+                                (composition.editProject.exportEngine == "FFmpeg" && composition.editProject.ffmpeg.useCustom)
+                        )
+                    }
+                case .captions:
+                    CaptionsPanel(captions: composition.captions,
+                                  canGenerate: composition.libraryStore.isLoaded && !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
+                                  onGenerate: { Task { await composition.generateCaptions() } })
                 case .export:
                     exportPanel
+                case .assistant:
+                    EditRecipeAssistant(
+                        canGenerate: composition.libraryStore.isLoaded && !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
+                        canApply: !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
+                        onApply: { composition.editProject.applyAssistantProposal($0) }
+                    )
                 }
             }
             .navigationTitle(selected.rawValue)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { panel = nil } } }
+            .toolbar {
+                if selected != .captions && selected != .assistant {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Reset") { showingResetConfirmation = true }
+                            .disabled(!composition.libraryStore.isLoaded || composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { panel = nil } }
+            }
+            .confirmationDialog(
+                "Reset this video's edit settings?",
+                isPresented: $showingResetConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Reset to Defaults", role: .destructive) { composition.resetEdits() }
+                Button("Cancel", role: .cancel) { }
+            } message: {
+                Text("Restores the full trim range, original crop, default filters, HEVC, and FFmpeg export for this video.")
+            }
         }
-        .presentationDetents(selected == .export ? [.large] : [.medium, .large])
+        .presentationDetents(selected == .export || selected == .assistant || selected == .captions ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
     }
 
+    @ViewBuilder
+    private var engineNotice: some View {
+        if composition.editProject.exportEngine == "Apple" {
+            Section {
+                Text("Apple export applies crop, rotate, mirror, color, denoising, sharpen, and volume reduction with AVFoundation, Core Image, and AVAudioMix. Deinterlacing, stabilization, and advanced filters still require FFmpeg.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private var exportPanel: some View {
         Form {
-            Section("Output") {
-                Picker("Engine", selection: $model.exportEngine) { Text("FFmpeg · editing & codecs").tag("FFmpeg"); Text("Apple · basic export").tag("Apple").disabled(!model.appleExportAvailable) }
-                Picker("Codec", selection: $model.codec) { Text("HEVC").tag("HEVC"); Text("H.264").tag("H.264") }
-                if model.exportEngine == "Apple" {
-                    Text("Apple manages encoder quality. Crop and trim apply; FFmpeg adjustments are unavailable.").font(.caption)
-                }
-            }
-            if model.exportEngine == "FFmpeg" { FFmpegControls(model: model, scope: .export) }
-            Section("Render") {
-                if model.exporting {
-                    ProgressView(value: Double(model.progress))
-                    Button("Cancel export", role: .destructive) { model.cancelExport() }
-                } else {
-                    Button("Render 10-second test") { Task { await model.export(test: true) } }.disabled(!model.loaded)
-                    Button("Export selected range") { Task { await model.export(test: false) } }.disabled(!model.loaded)
-                }
-                Text(model.status).font(.caption).foregroundStyle(.secondary)
-            }
-            if let result = model.result {
+            ExportPanel(
+                project: composition.editProject,
+                appleExportAvailable: composition.libraryStore.appleExportAvailable,
+                ffmpegSettingsDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting || composition.editProject.ffmpeg.useCustom,
+                canRender: composition.libraryStore.isLoaded,
+                isExporting: composition.renderCoordinator.isExporting,
+                progress: composition.renderCoordinator.progress,
+                status: composition.renderCoordinator.status,
+                onTestRender: renderTestPreview,
+                onExport: { Task { await composition.renderCoordinator.export(test: false) } },
+                onCancel: { composition.renderCoordinator.cancel() }
+            )
+            if let result = composition.renderCoordinator.result {
                 Section("Rendered result") {
-                    Button { model.playback.select(.output); model.playback.play(); panel = nil } label: { Label("Watch result", systemImage: "play.rectangle") }
+                    Button { composition.playback.select(.output); composition.playback.play(); panel = nil } label: { Label("Watch result", systemImage: "play.rectangle") }
                     ShareLink(item: result) { Label("Share or save to Files", systemImage: "square.and.arrow.up") }
                 }
             }
-            AdvancedFFmpegControls(model: model)
+            advancedFFmpegControls
+        }
+    }
+
+    private var advancedFFmpegControls: some View {
+        let renderer = composition.renderCoordinator
+        let isFFmpegSelected = composition.editProject.exportEngine == "FFmpeg"
+        let canInspect = !renderer.isExporting && !renderer.isInspecting
+        return AdvancedFFmpegControls(
+            project: composition.editProject,
+            isFFmpegSelected: isFFmpegSelected,
+            canEditCustomArguments: isFFmpegSelected && canInspect,
+            canInspect: canInspect,
+            isInspecting: renderer.isInspecting,
+            commandPreview: { renderer.commandPreview },
+            engineLog: { renderer.engineLog },
+            onInspect: { Task { await renderer.inspectFFmpeg() } }
+        )
+    }
+
+    private func renderTestPreview() {
+        Task {
+            guard let result = await composition.renderCoordinator.export(test: true), composition.renderCoordinator.result == result else { return }
+            composition.playback.select(.output)
+            composition.playback.play()
+            panel = nil
         }
     }
 
     private var fullscreenPlayer: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if model.externalDisplays == 0 && model.playback.hasSelection { PlayerSurface(player: model.playback.activePlayer).ignoresSafeArea() }
+            if composition.externalDisplays == 0 && composition.playback.hasSelection {
+                NativePlayerController(player: composition.playback.player, showsPlaybackControls: true)
+                    .ignoresSafeArea()
+            }
             VStack {
                 HStack {
                     Button { showFullscreen = false } label: { Label("Back to editor", systemImage: "chevron.down").padding(10).background(.black.opacity(0.65), in: Capsule()) }
                     Spacer()
-                    Picker("Playback source", selection: Binding(get: { model.playback.selection }, set: { model.playback.select($0) })) {
+                    Picker("Playback source", selection: Binding(get: { composition.playback.selection }, set: { composition.playback.select($0) })) {
                         Text("Original").tag(PlaybackController.Selection.source)
-                        if model.playback.hasOutput { Text("Result").tag(PlaybackController.Selection.output) }
+                        if composition.playback.hasOutput { Text("Result").tag(PlaybackController.Selection.output) }
                     }.pickerStyle(.segmented).frame(maxWidth: 220)
                 }
                 Spacer()
-                HStack {
-                    Button { model.playback.skip(-10) } label: { Image(systemName: "gobackward.10") }
-                    Spacer()
-                    Button { model.playback.toggle() } label: { Image(systemName: model.playback.isPlaying ? "pause.fill" : "play.fill").font(.largeTitle) }
-                    Spacer()
-                    Button { model.playback.skip(10) } label: { Image(systemName: "goforward.10") }
-                }.padding(.horizontal, 42).padding(.bottom, 30)
             }.padding(.top, 12).foregroundStyle(.white)
         }.statusBarHidden().accessibilityIdentifier("fullscreenPlayer")
     }
@@ -291,78 +314,5 @@ private struct EditorMediaHeader: View {
             Spacer(minLength: 8)
             Text(sourceInfo).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
-    }
-}
-
-private struct TrimRangeTimeline: View {
-    @Binding var start: Double
-    @Binding var end: Double
-    let duration: Double
-    let playhead: Double
-    let seek: (Double) -> Void
-    @State private var startDragOrigin: Double?
-    @State private var endDragOrigin: Double?
-
-    var body: some View {
-        GeometryReader { proxy in
-            let width = max(1, proxy.size.width)
-            let length = duration.isFinite ? max(0.001, duration) : 0.001
-            let inX = CGFloat(start / length) * width
-            let outX = CGFloat(end / length) * width
-            let headX = CGFloat(playhead / length) * width
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.gray.opacity(0.35)).frame(height: 6)
-                Rectangle().fill(Color.mint.opacity(0.45)).frame(width: max(0, outX - inX), height: 8).offset(x: inX)
-                Rectangle().fill(Color.white).frame(width: 2, height: 24).offset(x: headX)
-                Circle().fill(.mint).frame(width: 14, height: 14).offset(x: max(0, min(width - 14, inX - 7)))
-                    .contentShape(Rectangle().size(width: 28, height: 34).offset(x: -7, y: -10))
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                let origin = startDragOrigin ?? start
-                                if startDragOrigin == nil { startDragOrigin = origin }
-                                start = TrimTimelineMath.startValue(origin: origin, translation: value.translation.width, width: width, duration: length, end: end)
-                            }
-                            .onEnded { _ in startDragOrigin = nil }
-                    )
-                    .accessibilityElement()
-                    .accessibilityLabel("Trim start")
-                    .accessibilityIdentifier("trimStartHandle")
-                    .accessibilityValue(PlaybackController.timestamp(start))
-                    .accessibilityAdjustableAction { direction in
-                        switch direction {
-                        case .increment: start = TrimTimelineMath.moveStart(start, by: 0.5, end: end, duration: length)
-                        case .decrement: start = TrimTimelineMath.moveStart(start, by: -0.5, end: end, duration: length)
-                        @unknown default: break
-                        }
-                    }
-                Circle().fill(.mint).frame(width: 14, height: 14).offset(x: max(0, min(width - 14, outX - 7)))
-                    .contentShape(Rectangle().size(width: 28, height: 34).offset(x: -7, y: -10))
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
-                            .onChanged { value in
-                                let origin = endDragOrigin ?? end
-                                if endDragOrigin == nil { endDragOrigin = origin }
-                                end = TrimTimelineMath.endValue(origin: origin, translation: value.translation.width, width: width, duration: length, start: start)
-                            }
-                            .onEnded { _ in endDragOrigin = nil }
-                    )
-                    .accessibilityElement()
-                    .accessibilityLabel("Trim end")
-                    .accessibilityIdentifier("trimEndHandle")
-                    .accessibilityValue(PlaybackController.timestamp(end))
-                    .accessibilityAdjustableAction { direction in
-                        switch direction {
-                        case .increment: end = TrimTimelineMath.moveEnd(end, by: 0.5, start: start, duration: length)
-                        case .decrement: end = TrimTimelineMath.moveEnd(end, by: -0.5, start: start, duration: length)
-                        @unknown default: break
-                        }
-                    }
-            }
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture { location in seek(max(0, min(length, Double(location.x / width) * length))) }
-        }
-        .accessibilityElement(children: .contain)
     }
 }

@@ -1,0 +1,281 @@
+import AVFoundation
+import CoreImage
+import Foundation
+import Observation
+
+/// The native subset of an edit recipe shared by source preview and Apple export.
+/// Unsupported FFmpeg filters remain available in the FFmpeg render path.
+struct LivePreviewSettings: Equatable {
+    let crop: CropMode
+    let cropPosition: Double
+    let rotation: String
+    let flip: String
+    let exportEngine: String
+    let useCustomArguments: Bool
+    let brightness: Double
+    let contrast: Double
+    let gamma: Double
+    let saturation: Double
+    let denoise: String
+    let denoiseStrength: Double
+    let sharpen: Double
+    let hasOtherFFmpegEffects: Bool
+    let hasUnappliedAppleEffects: Bool
+
+    init(crop: CropMode, cropPosition: Double, exportEngine: String, options: FFmpegOptions) {
+        self.crop = crop
+        self.cropPosition = cropPosition
+        rotation = options.rotation
+        flip = options.flip
+        self.exportEngine = exportEngine
+        useCustomArguments = options.useCustom
+        brightness = options.brightness
+        contrast = options.contrast
+        gamma = options.gamma
+        saturation = options.saturation
+        denoise = options.denoise
+        denoiseStrength = options.strength
+        sharpen = options.sharpen
+        hasOtherFFmpegEffects = options.deinterlace != "Off"
+            || options.deblock || options.deband || options.deflicker || options.stabilize
+            || options.audioDenoise || options.volume != 0 || options.normalize
+            || options.width != 0 || options.fps != 0
+        hasUnappliedAppleEffects = options.deinterlace != "Off"
+            || options.deblock || options.deband || options.deflicker || options.stabilize
+            || options.audioDenoise || options.volume > 0 || options.normalize
+            || options.audio != "Encode" || options.audioBitrate != 128 || options.channels != 0
+            || options.stripMetadata || options.width != 0 || options.fps != 0
+    }
+
+    var usesFFmpegSettings: Bool { exportEngine == "FFmpeg" && !useCustomArguments }
+    var appliesNativeImageAdjustments: Bool { exportEngine == "Apple" || usesFFmpegSettings }
+
+    var hasNativeEffects: Bool {
+        rotation != "None" || flip != "None"
+            || (crop != .original && appliesNativeImageAdjustments) || (appliesNativeImageAdjustments && (
+            brightness != 0 || contrast != 1 || gamma != 1 || saturation != 1
+                || denoise != "Off" || sharpen > 0
+        ))
+    }
+
+    var hasUnpreviewedEffects: Bool {
+        (usesFFmpegSettings && (hasOtherFFmpegEffects || denoise != "Off"))
+            || (exportEngine == "Apple" && hasUnappliedAppleEffects)
+    }
+}
+
+/// Builds per-frame Core Image compositions and applies them only to the source item.
+@MainActor
+@Observable
+final class LivePreviewCoordinator {
+    private(set) var isActive = false
+    private(set) var isUpdating = false
+    private(set) var label = "Source preview · no native adjustments"
+
+    @ObservationIgnored private let library: MediaLibraryStore
+    @ObservationIgnored private let project: EditingProject
+    @ObservationIgnored private let playback: PlaybackController
+    @ObservationIgnored private var updateTask: Task<Void, Never>?
+    @ObservationIgnored private var updateToken = UUID()
+
+    init(library: MediaLibraryStore, project: EditingProject, playback: PlaybackController) {
+        self.library = library
+        self.project = project
+        self.playback = playback
+    }
+
+    var currentSettings: LivePreviewSettings {
+        LivePreviewSettings(
+            crop: project.crop,
+            cropPosition: project.cropPosition,
+            exportEngine: project.exportEngine,
+            options: project.ffmpeg
+        )
+    }
+
+    func refresh() {
+        updateTask?.cancel()
+        let token = UUID()
+        updateToken = token
+
+        guard library.isLoaded, let asset = library.asset else {
+            playback.setSourceVideoComposition(nil)
+            isActive = false
+            isUpdating = false
+            label = "Source preview · no native adjustments"
+            return
+        }
+
+        let settings = currentSettings
+
+        if settings.exportEngine == "FFmpeg" && settings.useCustomArguments {
+            playback.setSourceVideoComposition(nil)
+            isActive = false
+            isUpdating = false
+            label = "Custom FFmpeg arguments · render a test to preview"
+            return
+        }
+
+        guard settings.hasNativeEffects else {
+            playback.setSourceVideoComposition(nil)
+            isActive = false
+            isUpdating = false
+            label = settings.hasUnpreviewedEffects
+                ? "FFmpeg-only effects · render a test to preview"
+                : "Source preview · no native adjustments"
+            return
+        }
+
+        isUpdating = true
+        label = "Updating live preview…"
+        updateTask = Task { @MainActor [weak self] in
+            do {
+                let composition = try await Self.makeComposition(asset: asset, settings: settings)
+                try Task.checkCancellation()
+                guard let self, self.updateToken == token else { return }
+                self.playback.setSourceVideoComposition(composition)
+                self.isActive = true
+                self.isUpdating = false
+                self.label = settings.hasUnpreviewedEffects
+                    ? "Live Core Image preview · some effects require a test render"
+                    : "Live Core Image preview"
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let self, self.updateToken == token else { return }
+                self.playback.setSourceVideoComposition(nil)
+                self.isActive = false
+                self.isUpdating = false
+                self.label = "Live preview unavailable · render a test to inspect edits"
+            }
+        }
+    }
+
+    static func makeComposition(asset: AVAsset, settings: LivePreviewSettings) async throws -> AVMutableVideoComposition {
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        guard let track = tracks.first else { throw StudioError.message("No video track for live preview.") }
+        let naturalSize = try await track.load(.naturalSize)
+        let preferredTransform = try await track.load(.preferredTransform)
+        let geometry = FrameGeometry(
+            natural: naturalSize,
+            preferred: preferredTransform,
+            crop: settings.crop,
+            verticalPosition: settings.cropPosition
+        )
+        let context = CIContext()
+
+        return try await withCheckedThrowingContinuation { continuation in
+            AVMutableVideoComposition.videoComposition(
+                with: asset,
+                applyingCIFiltersWithHandler: { request in
+                    var image = Self.cropAndNormalize(request.sourceImage, mode: settings.crop, position: settings.cropPosition)
+                    image = Self.orient(image, rotation: settings.rotation, flip: settings.flip)
+                    if settings.appliesNativeImageAdjustments {
+                        image = Self.applyCoreImageAdjustments(image, settings: settings)
+                    }
+                    request.finish(with: image, context: context)
+                },
+                completionHandler: { composition, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else if let composition {
+                        composition.renderSize = Self.outputSize(geometry.size, rotation: settings.rotation)
+                        continuation.resume(returning: composition)
+                    } else {
+                        continuation.resume(throwing: StudioError.message("AVFoundation could not prepare a live preview."))
+                    }
+                }
+            )
+        }
+    }
+
+    private static func cropAndNormalize(_ image: CIImage, mode: CropMode, position: Double) -> CIImage {
+        let extent = image.extent
+        guard let aspect = mode.aspect, extent.width > 0, extent.height > 0 else {
+            return image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+        }
+
+        var cropWidth = extent.width
+        var cropHeight = extent.height
+        if extent.width / extent.height > aspect {
+            cropWidth = extent.height * aspect
+        } else {
+            cropHeight = extent.width / aspect
+        }
+        cropWidth = max(2, floor(cropWidth / 2) * 2)
+        cropHeight = max(2, floor(cropHeight / 2) * 2)
+        let x = extent.minX + (extent.width - cropWidth) / 2
+        // Core Image's origin is at the lower left; editor position zero means top.
+        let vertical = min(1, max(0, position.isFinite ? position : 0.5))
+        let y = extent.minY + (extent.height - cropHeight) * (1 - vertical)
+        let cropRect = CGRect(x: x, y: y, width: cropWidth, height: cropHeight)
+        return image.cropped(to: cropRect)
+            .transformed(by: CGAffineTransform(translationX: -cropRect.minX, y: -cropRect.minY))
+    }
+
+    static func outputSize(_ size: CGSize, rotation: String) -> CGSize {
+        rotation == "90°" || rotation == "270°"
+            ? CGSize(width: size.height, height: size.width)
+            : size
+    }
+
+    static func orient(_ image: CIImage, rotation: String, flip: String) -> CIImage {
+        let extent = image.extent
+        guard extent.width > 0, extent.height > 0 else { return image }
+        var output = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
+        let width = extent.width
+        let height = extent.height
+        switch rotation {
+        case "90°": output = output.transformed(by: CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: width))
+        case "180°": output = output.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: width, ty: height))
+        case "270°": output = output.transformed(by: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: height, ty: 0))
+        default: break
+        }
+        let rotatedExtent = output.extent.standardized
+        if flip == "Horizontal" || flip == "Both" {
+            output = output.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: rotatedExtent.minX + rotatedExtent.maxX, ty: 0))
+        }
+        if flip == "Vertical" || flip == "Both" {
+            let flippedExtent = output.extent.standardized
+            output = output.transformed(by: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: flippedExtent.minY + flippedExtent.maxY))
+        }
+        let finalExtent = output.extent.standardized
+        return output.transformed(by: CGAffineTransform(translationX: -finalExtent.minX, y: -finalExtent.minY))
+    }
+
+    private static func applyCoreImageAdjustments(_ image: CIImage, settings: LivePreviewSettings) -> CIImage {
+        var output = image
+
+        if settings.denoise != "Off", let filter = CIFilter(name: "CINoiseReduction") {
+            filter.setValue(output, forKey: kCIInputImageKey)
+            let strength = min(6, max(0.5, settings.denoiseStrength))
+            let base = settings.denoise == "NLMeans" || settings.denoise == "Combined" ? 0.025 : 0.012
+            filter.setValue(min(0.09, base * strength), forKey: "inputNoiseLevel")
+            filter.setValue(0.2, forKey: "inputSharpness")
+            output = filter.outputImage ?? output
+        }
+
+        if settings.brightness != 0 || settings.contrast != 1 || settings.saturation != 1,
+           let filter = CIFilter(name: "CIColorControls") {
+            filter.setValue(output, forKey: kCIInputImageKey)
+            filter.setValue(min(0.2, max(-0.2, settings.brightness)), forKey: kCIInputBrightnessKey)
+            filter.setValue(min(1.5, max(0.5, settings.contrast)), forKey: kCIInputContrastKey)
+            filter.setValue(min(2, max(0, settings.saturation)), forKey: kCIInputSaturationKey)
+            output = filter.outputImage ?? output
+        }
+
+        if settings.gamma != 1, let filter = CIFilter(name: "CIGammaAdjust") {
+            filter.setValue(output, forKey: kCIInputImageKey)
+            filter.setValue(min(1.5, max(0.7, settings.gamma)), forKey: "inputPower")
+            output = filter.outputImage ?? output
+        }
+
+        if settings.sharpen > 0, let filter = CIFilter(name: "CISharpenLuminance") {
+            filter.setValue(output, forKey: kCIInputImageKey)
+            filter.setValue(min(1.5, max(0, settings.sharpen)), forKey: "inputSharpness")
+            output = filter.outputImage ?? output
+        }
+
+        return output
+    }
+}

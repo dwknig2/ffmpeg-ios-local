@@ -25,7 +25,7 @@ final class FFmpegService {
     }
 }
 
-struct FFmpegOptions {
+struct FFmpegOptions: Codable {
     var codec = "HEVC"
     var encoder = "Software"
     var crf = 23.0
@@ -36,23 +36,82 @@ struct FFmpegOptions {
     var denoise = "Off"
     var strength = 2.0
     var temporalWindow = 5
+    var deinterlace = "Off"
+    var deblock = false
+    var deband = false
+    var deflicker = false
+    var stabilize = false
     var brightness = 0.0
     var contrast = 1.0
     var gamma = 1.0
     var saturation = 1.0
     var sharpen = 0.0
     var width = 0
+    var scaleFilter = "Lanczos"
     var fps = 0
     var rotation = "None"
     var flip = "None"
     var audio = "Encode"
     var audioBitrate = 128
+    var audioDenoise = false
+    var audioNoiseReduction = 12.0
     var volume = 0.0
     var normalize = false
     var channels = 0
     var stripMetadata = false
     var custom = ""
     var useCustom = false
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case codec, encoder, crf, preset, bitrate, rateControl, threads
+        case denoise, strength, temporalWindow, deinterlace, deblock, deband, deflicker, stabilize
+        case brightness, contrast, gamma, saturation, sharpen, width, scaleFilter, fps, rotation, flip
+        case audio, audioBitrate, audioDenoise, audioNoiseReduction, volume, normalize, channels
+        case stripMetadata, custom, useCustom
+    }
+
+    /// Recipes written by older releases do not contain the newer filter settings.
+    init(from decoder: Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        codec = try values.decodeIfPresent(String.self, forKey: .codec) ?? codec
+        encoder = try values.decodeIfPresent(String.self, forKey: .encoder) ?? encoder
+        crf = try values.decodeIfPresent(Double.self, forKey: .crf) ?? crf
+        preset = try values.decodeIfPresent(String.self, forKey: .preset) ?? preset
+        bitrate = try values.decodeIfPresent(Double.self, forKey: .bitrate) ?? bitrate
+        rateControl = try values.decodeIfPresent(String.self, forKey: .rateControl) ?? rateControl
+        threads = try values.decodeIfPresent(Int.self, forKey: .threads) ?? threads
+        denoise = try values.decodeIfPresent(String.self, forKey: .denoise) ?? denoise
+        strength = try values.decodeIfPresent(Double.self, forKey: .strength) ?? strength
+        temporalWindow = try values.decodeIfPresent(Int.self, forKey: .temporalWindow) ?? temporalWindow
+        deinterlace = try values.decodeIfPresent(String.self, forKey: .deinterlace) ?? deinterlace
+        deblock = try values.decodeIfPresent(Bool.self, forKey: .deblock) ?? deblock
+        deband = try values.decodeIfPresent(Bool.self, forKey: .deband) ?? deband
+        deflicker = try values.decodeIfPresent(Bool.self, forKey: .deflicker) ?? deflicker
+        stabilize = try values.decodeIfPresent(Bool.self, forKey: .stabilize) ?? stabilize
+        brightness = try values.decodeIfPresent(Double.self, forKey: .brightness) ?? brightness
+        contrast = try values.decodeIfPresent(Double.self, forKey: .contrast) ?? contrast
+        gamma = try values.decodeIfPresent(Double.self, forKey: .gamma) ?? gamma
+        saturation = try values.decodeIfPresent(Double.self, forKey: .saturation) ?? saturation
+        sharpen = try values.decodeIfPresent(Double.self, forKey: .sharpen) ?? sharpen
+        width = try values.decodeIfPresent(Int.self, forKey: .width) ?? width
+        scaleFilter = try values.decodeIfPresent(String.self, forKey: .scaleFilter) ?? scaleFilter
+        fps = try values.decodeIfPresent(Int.self, forKey: .fps) ?? fps
+        rotation = try values.decodeIfPresent(String.self, forKey: .rotation) ?? rotation
+        flip = try values.decodeIfPresent(String.self, forKey: .flip) ?? flip
+        audio = try values.decodeIfPresent(String.self, forKey: .audio) ?? audio
+        audioBitrate = try values.decodeIfPresent(Int.self, forKey: .audioBitrate) ?? audioBitrate
+        audioDenoise = try values.decodeIfPresent(Bool.self, forKey: .audioDenoise) ?? audioDenoise
+        audioNoiseReduction = try values.decodeIfPresent(Double.self, forKey: .audioNoiseReduction) ?? audioNoiseReduction
+        volume = try values.decodeIfPresent(Double.self, forKey: .volume) ?? volume
+        normalize = try values.decodeIfPresent(Bool.self, forKey: .normalize) ?? normalize
+        channels = try values.decodeIfPresent(Int.self, forKey: .channels) ?? channels
+        stripMetadata = try values.decodeIfPresent(Bool.self, forKey: .stripMetadata) ?? stripMetadata
+        custom = try values.decodeIfPresent(String.self, forKey: .custom) ?? custom
+        useCustom = try values.decodeIfPresent(Bool.self, forKey: .useCustom) ?? useCustom
+    }
 
     func arguments(input: URL, output: URL, start: Double, duration: Double, crop: CropMode, position: Double) throws -> [String] {
         guard start.isFinite, duration.isFinite, start >= 0, duration > 0 else { throw StudioError.message("Invalid trim range.") }
@@ -64,6 +123,12 @@ struct FFmpegOptions {
         }
         args += ["-map", "0:v:0", "-map", "0:a:0?"]
         var filters: [String] = []
+        if deinterlace == "BWDIF" {
+            filters.append("bwdif=mode=send_frame:parity=auto:deint=interlaced")
+        } else if deinterlace == "BWDIF 2x" {
+            filters.append("bwdif=mode=send_field:parity=auto:deint=interlaced")
+        }
+        if stabilize { filters.append("deshake=rx=16:ry=16:edge=mirror") }
         if let ratio = crop.aspect {
             let r = String(Double(ratio))
             filters.append("crop=w=trunc(min(iw\\,ih*\(r))/2)*2:h=trunc(min(ih\\,iw/\(r))/2)*2:x=(iw-ow)/2:y=(ih-oh)*\(min(1,max(0,position)))")
@@ -73,13 +138,18 @@ struct FFmpegOptions {
         if rotation == "270°" { filters.append("transpose=2") }
         if flip == "Horizontal" || flip == "Both" { filters.append("hflip") }
         if flip == "Vertical" || flip == "Both" { filters.append("vflip") }
+        if deblock { filters.append("deblock=filter=weak:block=8") }
         if denoise == "HQDN3D" { filters.append("hqdn3d=\(strength):\(strength * 0.75):\(strength * 1.5):\(strength * 1.125)") }
         if denoise == "NLMeans" || denoise == "Combined" { filters.append("nlmeans=s=\(max(1, strength)):p=7:r=15") }
         if denoise == "Temporal" || denoise == "Combined" { filters.append("atadenoise=s=\(temporalWindow)") }
+        if deband { filters.append("deband") }
+        if deflicker { filters.append("deflicker=mode=median:size=5") }
         if brightness != 0 || contrast != 1 || gamma != 1 || saturation != 1 {
             filters.append("eq=brightness=\(brightness):contrast=\(contrast):gamma=\(gamma):saturation=\(saturation)")
         }
-        filters.append(width > 0 ? "scale=\(width):-2:flags=lanczos" : "scale=trunc(iw/2)*2:trunc(ih/2)*2")
+        let scaler = ["Lanczos": "lanczos", "Spline": "spline", "Bicubic": "bicubic", "Bilinear": "bilinear", "Area": "area", "Nearest": "neighbor"][scaleFilter] ?? "lanczos"
+        let dimensions = width > 0 ? "\(width):-2" : "trunc(iw/2)*2:trunc(ih/2)*2"
+        filters.append("scale=\(dimensions):scaler=\(scaler)")
         if sharpen > 0 { filters.append("unsharp=5:5:\(sharpen):5:5:0") }
         args += ["-vf", filters.joined(separator: ",")]
         if fps > 0 { args += ["-r", String(fps)] }
@@ -98,6 +168,7 @@ struct FFmpegOptions {
         else {
             args += ["-c:a", "aac", "-b:a", "\(audioBitrate)k"]
             var af: [String] = []
+            if audioDenoise { af.append("afftdn=nr=\(max(1, min(24, audioNoiseReduction)))") }
             if normalize { af.append("loudnorm=I=-16:TP=-1.5:LRA=11") }
             if volume != 0 && !normalize { af.append("volume=\(volume)dB") }
             if !af.isEmpty { args += ["-af", af.joined(separator: ",")] }

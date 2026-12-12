@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-enum CropMode: String, CaseIterable, Identifiable {
+enum CropMode: String, CaseIterable, Identifiable, Codable {
     case original = "Original", landscape = "16:9", portrait = "9:16", square = "Square"
     var id: String { rawValue }
     var aspect: CGFloat? {

@@ -1,11 +1,11 @@
-Native full-GPL FFmpegKit 6.0 binaries (FFmpeg 6.0 generation).
-Binary mirror: https://github.com/NooruddinLakhani/ffmpeg-kit-ios-full-gpl
-Pinned commit: 8006263515e85a382052fd6388ed57b6a019811c
-Directory: ffmpeg-kit-ios-full-gpl/6.0-80adc
-Original source/build scripts: https://github.com/arthenica/ffmpeg-kit/tree/v6.0
-FFmpeg source: https://ffmpeg.org/releases/ffmpeg-6.0.tar.xz
-FFmpegKit is retired; this is a pinned third-party binary mirror, not a fresh source rebuild.
-The app includes GPL FFmpeg components, libx264/libx265 and additional libraries.
-Upstream license notices are included here and within the embedded frameworks.
-Simulator tests verify real x264/x265 encoding and denoise processing; they are not an independent binary/source reproducibility audit.
-Intended for this user's personally signed installation. Before redistribution, review the applicable GPL/LGPL source, relinking and notice obligations for the whole combined app and all libraries; these source links alone are not a corresponding-source distribution.
+Native iOS framework provenance for the full-GPL FFmpegKitNext build.
+FFmpegKitNext source: https://github.com/arthenica/ffmpeg-kit-next
+Pinned FFmpegKitNext commit: 9f04bf1e3c97def70b98e198cb80a57b43ef5b45 (v9.0.2 source release).
+FFmpeg source: https://github.com/arthenica/FFmpeg, upstream tag n9.1.
+Build wrapper: Nix iOS/Xcode 26, source package script ./nix-ios.sh -p xcode26 -x --spm.
+Enabled: GPL, x264, x265, iOS VideoToolbox, AudioToolbox, AVFoundation, and zlib.
+Slices: arm64 iOS device and arm64 iOS simulator.
+Compatibility patches: omit the removed --disable-opengl configure switch and two unused header includes removed from FFmpeg n9.1.
+Qualification: GitHub Actions run 46880455463, source branch commit ca577e80bbcf957fe912c3e83151ca6b6ce92353. Simulator tests, unsigned device build, and IPA framework verification passed. The user confirmed the FFmpeg 9.1 build works on their iPhone on 2026-12-02.
+Checked-in package: ios/Dependencies/FFmpegKitNext-FFmpeg-9.1-iOS.tar.gz; verified package SHA-256 c565835d5291ea660a70fc9cade55cf56bbdc0954df4ee06af93a698eaf12a98.
+The framework bundles retain their embedded license files. App notices include the FFmpegKitNext GPL-3.0 license and the enabled x264/x265 GPL-2.0 license texts; the existing third-party notice collection is retained pending a full transitive dependency reconciliation.

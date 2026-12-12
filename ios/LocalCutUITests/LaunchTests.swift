@@ -8,6 +8,14 @@ final class LaunchTests: XCTestCase {
         let importButton = app.buttons["Import from Files"]
         XCTAssertTrue(importButton.waitForExistence(timeout: 15), "Studio must render, not a blank window")
         XCTAssertTrue(importButton.isHittable)
+        let libraryButton = app.buttons["Media library"]
+        XCTAssertTrue(libraryButton.exists, "The library sheet must be reachable from the landing screen")
+        libraryButton.tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
+        let doneButton = app.buttons["Done"]
+        XCTAssertTrue(doneButton.waitForExistence(timeout: 5))
+        doneButton.tap()
+        XCTAssertTrue(importButton.waitForExistence(timeout: 5), "Dismissing the library must return to the landing screen")
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Local Cut launch"
         screenshot.lifetime = .keepAlways

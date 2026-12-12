@@ -109,14 +109,21 @@ jobs:
 
           # Verify token write access before release creation; failures leave no partial release.
           try:
-              request(api + "/releases", "POST", {"tag_name": tag, "target_commitish": target, "name": "Local Cut 0.2.1 (build 4)", "draft": True, "prerelease": False, "body": "Local Cut 0.2.1 (build 4). Accepted unsigned IPA; SHA-256 verified in the publication workflow."})
+              _, raw, _ = request(api + "/releases", "POST", {"tag_name": tag, "target_commitish": target, "name": "Local Cut 0.2.1 (build 4)", "draft": True, "prerelease": False, "body": "Local Cut 0.2.1 (build 4). Accepted unsigned IPA; SHA-256 verified in the publication workflow."})
+              release = json.loads(raw)
           except RuntimeError as e:
               msg = str(e)
               if "(422)" not in msg and "(409)" not in msg: raise
-          releases = api_json("/releases?per_page=100")
-          matches = [r for r in releases if r.get("tag_name") == tag]
-          if len(matches) != 1: raise RuntimeError("Could not resolve a unique release for v0.2.1")
-          release = matches[0]
+              # An existing draft may take a moment to appear in the release list.
+              release = None
+              for attempt in range(6):
+                  matches = [r for r in api_json("/releases?per_page=100") if r.get("tag_name") == tag]
+                  if len(matches) == 1:
+                      release = matches[0]
+                      break
+                  if len(matches) > 1: raise RuntimeError("Multiple releases exist for v0.2.1")
+                  time.sleep(2)
+              if release is None: raise RuntimeError("Release creation conflicted but no existing release could be resolved")
           if release.get("target_commitish") not in (target, ""):
               raise RuntimeError("Existing release has conflicting target commit")
           if not release.get("draft"):

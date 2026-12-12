@@ -22,11 +22,11 @@ Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven
 
 | ID | Work | Gate / state at this commit |
 | --- | --- | --- |
-| LCUT-012 | Repository authority | Remote lineage verified; isolated branch planned; default-branch reconciliation remains separate |
-| LCUT-001 | Media session | Generation-bearing selection, synchronous begin/commit, stale completion rejection; regression tests authored, CI pending |
-| LCUT-002 | Source/proxy lifecycle | Separate proxy descriptor, stale/failed file cleanup, no new proxy catalog overwrite; legacy metadata verification, startup cleanup and original timing diagnostics remain open |
-| LCUT-003 | Execution ownership | App-wide single-flight FFmpeg queue and job-scoped cancellation/callback filtering implemented; native stress tests, callback coalescing and qualification pending |
-| LCUT-004 | RenderJob v1 | Existing private recipe snapshot retained; job identity/destination/provenance contract pending |
+| LCUT-012 | Repository authority | Remote lineage verified; isolated development branch active; default-branch reconciliation remains separate |
+| LCUT-001 | Media session | Generation-bearing selection, synchronous begin/commit, stale completion rejection; initial tests passed at 4710e1f, three-clip integration coverage added |
+| LCUT-002 | Source/proxy lifecycle | Separate proxy descriptor, stale/failed file cleanup, no new proxy catalog overwrite; startup cleanup, legacy verification on native probe and original duration diagnostics added. Exact timeline mapping remains open |
+| LCUT-003 | Execution ownership | App-wide single-flight FFmpeg queue and job-scoped cancellation/callback filtering implemented; controlled cancellation and retry tests added. Native stress tests and callback coalescing remain open |
+| LCUT-004 | RenderJob v1 | Both engines use a frozen source, selection, file revision, recipe, backend and destination. Typed color and timing policies follow descriptor work |
 | LCUT-005 | Media descriptors | Partial proxy descriptor only; source probe, staged stream diagnostics, certainty and timing/color metadata pending |
 | LCUT-013 | Artifact validation | Pending; validated stream/layout/timing/color and atomic publication |
 | LCUT-007 | HDR/rational timing | Pending; fixture-based validation before claiming preservation |
@@ -34,7 +34,7 @@ Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven
 | LCUT-008 | Preview/persistence optimization | Pending; profile then coalesce and reuse |
 | LCUT-009 | Metal qualification | Gated; compare correctness, resource use and performance with current Core Image |
 | LCUT-010 | MPS/Core ML restoration | Gated; temporal history, resource ceilings and provenance |
-| LCUT-011 | Dependency/security/license governance | Open; reconcile GPL-enabled distribution and corresponding source, dependency/SBOM and CI permissions, expert argument restrictions |
+| LCUT-011 | Dependency/security/license governance | [Partial inventory and open release checks](DEPENDENCY-LEDGER.md) cover corresponding source, CI permissions and expert arguments |
 
 ## Verification
 

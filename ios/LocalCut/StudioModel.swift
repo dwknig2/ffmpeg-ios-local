@@ -16,24 +16,13 @@ final class StudioModel {
     let captions: CaptionStore
     let livePreview: LivePreviewCoordinator
 
-    var player: AVPlayer { playback.player }
-    var library: [MediaItem] { libraryStore.items }
-    var selectedID: UUID? { libraryStore.selectedID }
-    var importing: Bool { libraryStore.isImporting }
     var loaded: Bool { libraryStore.isLoaded }
     var appleExportAvailable: Bool { libraryStore.appleExportAvailable }
-    var duration: Double { editProject.duration }
-    var start: Double { get { editProject.start } set { editProject.start = newValue } }
-    var end: Double { get { editProject.end } set { editProject.end = newValue } }
-    var crop: CropMode { get { editProject.crop } set { editProject.crop = newValue } }
-    var cropPosition: Double { get { editProject.cropPosition } set { editProject.cropPosition = newValue } }
-    var codec: String { get { editProject.codec } set { editProject.codec = newValue } }
     var exportEngine: String { get { editProject.exportEngine } set { editProject.exportEngine = newValue } }
-    var ffmpeg: FFmpegOptions { get { editProject.ffmpeg } set { editProject.ffmpeg = newValue } }
     var livePreviewSettings: LivePreviewSettings {
-        LivePreviewSettings(crop: crop, cropPosition: cropPosition, exportEngine: exportEngine, options: ffmpeg)
+        LivePreviewSettings(crop: editProject.crop, cropPosition: editProject.cropPosition,
+                            exportEngine: exportEngine, options: editProject.ffmpeg)
     }
-    var engineLog: String { renderCoordinator.engineLog }
     var inspecting: Bool { renderCoordinator.isInspecting }
     var sourceInfo: String { libraryStore.sourceInfo }
     var status: String {
@@ -63,7 +52,7 @@ final class StudioModel {
     }
 
     func importFile(_ url: URL) async {
-        guard !exporting && !importing && !inspecting else { return }
+        guard !exporting && !libraryStore.isImporting && !inspecting else { return }
         let previousSelection = libraryStore.selectedID
         await libraryStore.importFile(url)
         if libraryStore.isLoaded && libraryStore.selectedID != previousSelection {
@@ -95,7 +84,7 @@ final class StudioModel {
             status = "Select Source in playback before marking trim points."
             return
         }
-        editProject.markStart(at: player.currentTime().seconds)
+        editProject.markStart(at: playback.player.currentTime().seconds)
     }
 
     func markEnd() {
@@ -103,7 +92,7 @@ final class StudioModel {
             status = "Select Source in playback before marking trim points."
             return
         }
-        editProject.markEnd(at: player.currentTime().seconds)
+        editProject.markEnd(at: playback.player.currentTime().seconds)
     }
 
     @discardableResult
@@ -116,6 +105,4 @@ final class StudioModel {
     }
     func refreshLivePreview() { livePreview.refresh() }
     func generateCaptions() async { await captions.generate(from: libraryStore.sourceURL) }
-    var commandPreview: String { renderCoordinator.commandPreview }
-    func inspectFFmpeg() async { await renderCoordinator.inspectFFmpeg() }
 }

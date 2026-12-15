@@ -11,7 +11,7 @@ struct ArtifactValidationReport: Codable, Sendable {
         let detail: String
     }
     var criteria: [Criterion] = []
-    var accepted: Bool { criteria.allSatisfy { $0.outcome != .failed && (!$0.required || $0.outcome == .passed) } }
+    var accepted: Bool { !criteria.isEmpty && criteria.allSatisfy { $0.outcome != .failed && (!$0.required || $0.outcome == .passed) } }
     mutating func record(_ name: String, _ outcome: Outcome, required: Bool = false, _ detail: String) {
         criteria.append(Criterion(name: name, outcome: outcome, required: required, detail: detail))
     }
@@ -173,7 +173,7 @@ struct ArtifactValidator: ArtifactValidating {
             while index < arguments.count {
                 if flags.contains(arguments[index]) { index += 1; continue }
                 guard index + 1 < arguments.count else { break }
-                requested[arguments[index]] = arguments[index + 1]
+                requested[arguments[index] == "-codec:v" ? "-c:v" : arguments[index]] = arguments[index + 1]
                 index += 2
             }
         }

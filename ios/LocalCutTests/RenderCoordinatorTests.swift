@@ -232,6 +232,7 @@ final class RenderCoordinatorTests: XCTestCase {
         gate.release()
         let cancelled = await task.value
         XCTAssertNil(cancelled)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: job.stagingDirectory.path))
         XCTAssertEqual(renderer.lastOutcome, .cancelled)
         XCTAssertNil(renderer.activeJob)
         XCTAssertFalse(FileManager.default.fileExists(atPath: job.destination.path))

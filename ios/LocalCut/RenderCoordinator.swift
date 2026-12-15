@@ -36,7 +36,7 @@ final class RenderCoordinator {
     @ObservationIgnored private let playback: PlaybackController
     @ObservationIgnored private let ffmpeg = FFmpegService()
     @ObservationIgnored private var exporter: AVAssetExportSession?
-    @ObservationIgnored private var appleCancellationRequested = false
+    @ObservationIgnored private var cancellationRequested = false
     @ObservationIgnored private var progressTask: Task<Void, Never>?
 
     init(library: MediaLibraryStore, project: EditingProject, playback: PlaybackController, validator: any ArtifactValidating = ArtifactValidator()) {
@@ -58,28 +58,37 @@ final class RenderCoordinator {
                                     descriptor: library.sourceDescriptor)
             try Task.checkCancellation()
             activeJob = job
-            appleCancellationRequested = false
+            cancellationRequested = false
             isExporting = true
             lastOutcome = nil
             defer {
-                lastOutcome = completedArtifact?.job.id == job.id ? .published : (appleCancellationRequested || Task.isCancelled ? .cancelled : .failed)
+                lastOutcome = completedArtifact?.job.id == job.id ? .published : (cancellationRequested || Task.isCancelled ? .cancelled : .failed)
                 activeJob = nil
                 isExporting = false
                 validationTask = nil
-                Task.detached(priority: .utility) { ArtifactStorage.cleanup(job) }
             }
-            await Self.recovery.value
-            try await Task.detached(priority: .utility) { try ArtifactStorage.prepare(job) }.value
-            try checkOwnership(job)
-            switch job.backend {
-            case .ffmpeg:
-                return await exportWithFFmpeg(job)
-            case .apple:
-                guard library.appleExportAvailable, let asset = library.asset, asset.url == job.source else {
-                    throw StudioError.message("Apple export requires the original recording.")
+            let output: URL?
+            do {
+                await Self.recovery.value
+                try await Task.detached(priority: .utility) { try ArtifactStorage.prepare(job) }.value
+                try checkOwnership(job)
+                switch job.backend {
+                case .ffmpeg:
+                    output = await exportWithFFmpeg(job)
+                case .apple:
+                    guard library.appleExportAvailable, let asset = library.asset, asset.url == job.source else {
+                        throw StudioError.message("Apple export requires the original recording.")
+                    }
+                    output = await exportWithApple(asset: asset, job: job)
                 }
-                return await exportWithApple(asset: asset, job: job)
+            } catch {
+                if error is CancellationError { cancellationRequested = true }
+                status = error is CancellationError ? "Export cancelled." : error.localizedDescription
+                output = nil
             }
+            // Do not release ownership or permit a retry until cleanup completes.
+            await Task.detached(priority: .utility) { ArtifactStorage.cleanup(job) }.value
+            return output
         } catch {
             status = error is CancellationError ? "Export cancelled." : error.localizedDescription
             return nil
@@ -89,12 +98,13 @@ final class RenderCoordinator {
     private func checkOwnership(_ job: RenderJob) throws {
         try Task.checkCancellation()
         guard activeJob?.id == job.id, library.currentSelection == job.selection,
-              !appleCancellationRequested else { throw CancellationError() }
+              !cancellationRequested else { throw CancellationError() }
         try job.verifySource()
     }
 
     private func publish(_ job: RenderJob) async throws {
         try checkOwnership(job)
+        progressTask?.cancel()
         status = "Validating output…"
         let task = Task { try await validator.validate(job) }
         validationTask = task
@@ -118,7 +128,7 @@ final class RenderCoordinator {
 
     func cancel(jobID: UUID) {
         guard activeJob?.id == jobID else { return }
-        appleCancellationRequested = true
+        cancellationRequested = true
         validationTask?.cancel()
         if let exporter {
             exporter.cancelExport()
@@ -155,7 +165,6 @@ final class RenderCoordinator {
         let recipe = job.recipe
         let test = job.test
         let url = job.stagedURL
-        isExporting = true
         progress = 0
         result = nil
         playback.pause()
@@ -164,7 +173,6 @@ final class RenderCoordinator {
             progressTask?.cancel()
             progressTask = nil
             exporter = nil
-            isExporting = false
             UIApplication.shared.isIdleTimerDisabled = false
         }
 
@@ -185,7 +193,7 @@ final class RenderCoordinator {
                 options: recipe.options
             )
             let composition = try await LivePreviewCoordinator.makeComposition(asset: asset, settings: nativeSettings)
-            if appleCancellationRequested { throw CancellationError() }
+            if cancellationRequested { throw CancellationError() }
             let renderSize = composition.renderSize
 
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -196,7 +204,7 @@ final class RenderCoordinator {
             if let audioMix = try await Self.nativeAudioMix(asset: asset, gainDB: recipe.options.volume) {
                 session.audioMix = audioMix
             }
-            if appleCancellationRequested { throw CancellationError() }
+            if cancellationRequested { throw CancellationError() }
             session.timeRange = CMTimeRange(
                 start: CMTime(seconds: recipe.start, preferredTimescale: 60000),
                 duration: CMTime(seconds: recipe.renderDuration(test: test), preferredTimescale: 60000)
@@ -226,9 +234,8 @@ final class RenderCoordinator {
                 throw session.error ?? StudioError.message("Export did not complete.")
             }
         } catch {
-            if error is CancellationError { appleCancellationRequested = true }
-            try? FileManager.default.removeItem(at: url)
-            status = appleCancellationRequested || error is CancellationError
+            if error is CancellationError { cancellationRequested = true }
+            status = cancellationRequested || error is CancellationError
                 ? "Export cancelled."
                 : "Export failed: \(error.localizedDescription)"
             return nil
@@ -239,14 +246,12 @@ final class RenderCoordinator {
         let recipe = job.recipe
         let test = job.test
         let url = job.stagedURL
-        isExporting = true
         progress = 0
         result = nil
         playback.pause()
         engineLog = ""
         UIApplication.shared.isIdleTimerDisabled = true
         defer {
-            isExporting = false
             UIApplication.shared.isIdleTimerDisabled = false
         }
 
@@ -263,17 +268,12 @@ final class RenderCoordinator {
                     self?.progress = Float(min(0.99, max(0, elapsed / seconds)))
                 }
             )
-            let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            guard FileManager.default.fileExists(atPath: url.path), fileSize > 0 else {
-                throw StudioError.message("FFmpeg produced no output.")
-            }
             try await publish(job)
             status = "FFmpeg \(test ? "test" : "export") ready. Saved in Files → Local Cut → Exports."
             return job.destination
         } catch {
-            if error is CancellationError { appleCancellationRequested = true }
-            try? FileManager.default.removeItem(at: url)
-            status = appleCancellationRequested || error is CancellationError ? "Export cancelled." : "FFmpeg failed: \(error.localizedDescription)"
+            if error is CancellationError { cancellationRequested = true }
+            status = cancellationRequested || error is CancellationError ? "Export cancelled." : "FFmpeg failed: \(error.localizedDescription)"
             return nil
         }
     }

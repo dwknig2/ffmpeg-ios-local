@@ -290,7 +290,7 @@ struct FFmpegOptions: Codable {
             "-metadata", "-metadata:s:v:0", "-color_primaries", "-color_trc", "-colorspace", "-color_range"]
         let filters: Set<String> = ["scale", "crop", "setsar", "setdar", "transpose", "hflip", "vflip",
             "fps", "format", "eq", "hqdn3d", "nlmeans", "atadenoise", "unsharp", "bwdif", "yadif",
-            "deblock", "deband", "deflicker", "deshake", "null", "volume", "loudnorm", "afftdn",
+            "deblock", "deband", "deflicker", "null", "volume", "loudnorm", "afftdn",
             "aresample", "aformat", "anull", "setpts", "asetpts", "trim", "atrim"]
         var index = 0
         while index < arguments.count {

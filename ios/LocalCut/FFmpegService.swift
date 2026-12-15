@@ -1,26 +1,128 @@
 import Foundation
 
+/// The native adapter delivers all callbacks on the owner actor, after start returns.
+@MainActor
+protocol FFmpegRunning: AnyObject {
+    func start(_ arguments: [String], log: @escaping (String) -> Void,
+               progress: @escaping (Double) -> Void,
+               completion: @escaping (Int32, String) -> Void) -> Int64
+    func cancel(_ session: Int64)
+}
+
+@MainActor
+private final class NativeFFmpegRunner: FFmpegRunning {
+    func start(_ arguments: [String], log: @escaping (String) -> Void,
+               progress: @escaping (Double) -> Void,
+               completion: @escaping (Int32, String) -> Void) -> Int64 {
+        LCFFmpeg.runArguments(arguments, log: { message in
+            Task { @MainActor in log(message) }
+        }, progress: { seconds in
+            Task { @MainActor in progress(seconds) }
+        }, completion: { code, output in
+            Task { @MainActor in completion(code, output) }
+        })
+    }
+
+    func cancel(_ session: Int64) { LCFFmpeg.cancelSession(session) }
+}
+
+/// Single-flight native execution across all service instances. Each caller owns
+/// its cancellation and callbacks, including while waiting for the shared slot.
 @MainActor
 final class FFmpegService {
+    private struct Waiter {
+        let id: UUID
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
+    private static var activeJob: UUID?
+    private static var waiters: [Waiter] = []
+    private var jobID: UUID?
     private var sessionID: Int64?
     private var cancelled = false
+
+    private let runner: FFmpegRunning
+
+    init(runner: FFmpegRunning? = nil) {
+        self.runner = runner ?? NativeFFmpegRunner()
+    }
+
+    var isQueued: Bool {
+        guard let jobID else { return false }
+        return Self.waiters.contains { $0.id == jobID }
+    }
+
     static var version: String { LCFFmpeg.version() }
-    func cancel() { cancelled = true; if let sessionID { LCFFmpeg.cancelSession(sessionID) } }
+
+    func cancel() {
+        guard let jobID else { return }
+        cancel(jobID: jobID)
+    }
+
+    private func cancel(jobID id: UUID) {
+        guard jobID == id, !cancelled else { return }
+        cancelled = true
+        if let sessionID { runner.cancel(sessionID) }
+        else if let index = Self.waiters.firstIndex(where: { $0.id == id }) {
+            Self.waiters.remove(at: index).continuation.resume()
+        }
+    }
+
+    private static func acquire(_ id: UUID) async {
+        if activeJob == nil {
+            activeJob = id
+            return
+        }
+        await withCheckedContinuation { continuation in
+            waiters.append(Waiter(id: id, continuation: continuation))
+        }
+    }
+
+    private static func release(_ id: UUID) {
+        guard activeJob == id else { return }
+        if waiters.isEmpty {
+            activeJob = nil
+        } else {
+            let next = waiters.removeFirst()
+            activeJob = next.id
+            next.continuation.resume()
+        }
+    }
+
     func execute(_ arguments: [String], log: @escaping (String) -> Void = { _ in }, progress: @escaping (Double) -> Void = { _ in }) async throws {
+        guard jobID == nil else { throw StudioError.message("This FFmpeg service already owns a job.") }
+        let id = UUID()
+        jobID = id
         cancelled = false
-        defer { sessionID = nil }
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            sessionID = LCFFmpeg.runArguments(arguments, log: { message in
-                Task { @MainActor in log(message) }
-            }, progress: { seconds in
-                Task { @MainActor in progress(seconds) }
-            }, completion: { code, output in
-                Task { @MainActor in
+        defer {
+            sessionID = nil
+            jobID = nil
+            Self.release(id)
+        }
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            await Self.acquire(id)
+            try Task.checkCancellation()
+            guard !cancelled else { throw CancellationError() }
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                sessionID = runner.start(arguments, log: { [weak self] message in
+                    guard let self, self.jobID == id, self.sessionID != nil, !self.cancelled else { return }
+                    log(message)
+                }, progress: { [weak self] seconds in
+                    guard let self, self.jobID == id, self.sessionID != nil, !self.cancelled else { return }
+                    progress(seconds)
+                }, completion: { [weak self] code, output in
+                    guard let self, self.jobID == id, self.sessionID != nil else { return }
+                    self.sessionID = nil
                     if self.cancelled { continuation.resume(throwing: CancellationError()) }
                     else if code == 0 { continuation.resume() }
                     else { continuation.resume(throwing: StudioError.message("FFmpeg exit \(code): \(output.suffix(2000))")) }
-                }
-            })
+                })
+            }
+            try Task.checkCancellation()
+            guard !cancelled else { throw CancellationError() }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancel(jobID: id) }
         }
     }
 }

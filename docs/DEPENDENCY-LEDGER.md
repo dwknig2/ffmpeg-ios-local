@@ -1,0 +1,26 @@
+# Local Cut native dependency ledger
+
+## Scope and evidence, 2026-12-12
+
+The [partial CycloneDX inventory](FFMPEG-SOURCES.cdx.json) covers the native FFmpeg build inputs and eight embedded device framework executables. The component versions for the frameworks come from each framework's Info.plist. The FFmpegKitNext wrapper and upstream FFmpeg have independent versions. The archive pin in ios/fetch_ffmpeg.py matches the digest recorded in ios/LocalCut/Notices/FFmpeg-PROVENANCE.txt. Both builds passed the archive check during CI.
+
+| Evidence | Accepted release | Initial development build |
+| --- | --- | --- |
+| Source | 4fe8a4d | 4710e1f |
+| Actions run | [48961945839](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/48961945839) | [49032399148](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/49032399148) |
+| Actions artifact | 16611802671 | 16641148867 |
+| IPA SHA-256 | e83c1dd8324a72cc9f07d610418e54307995a33e580bf117b1b092789a87c814 | 374ccf8b08f29e634fedc0a0deebd2124c4d6d876bb75ce3c320221e965aaad2 |
+| Bundle version | 0.2.1 (4) | 0.2.1 (4) |
+
+Each Actions ZIP digest was checked before reading its IPA. All eight device framework executables compared equal across these two IPAs. The embedded libavutil configuration lists GPL, version3, libx264, libx265, zlib, AudioToolbox, VideoToolbox and AVFoundation. The IPAs include the FFmpeg provenance file, FFmpegKitNext GPL-3.0 notice and x264/x265 GPL-2.0 notices. Matching framework executables do not establish identical app behavior or complete source coverage. Only the accepted IPA has the owner's reported 49/49 device result.
+
+## Reproduction inputs
+
+The [qualification run](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/46880455463) used [this workflow](https://github.com/dwknig2/ffmpeg-ios-local/blob/ca577e80bbcf957fe912c3e83151ca6b6ce92353/.github/workflows/ios-ipa.yml). Its qualification job matches the one at 4710e1f. The workflow changes FFmpeg from n9.0.2 to n9.1, omits the obsolete OpenGL configure switch and removes references to two obsolete headers in the wrapper. The [pinned source script](https://github.com/arthenica/ffmpeg-kit-next/blob/9f04bf1e3c97def70b98e198cb80a57b43ef5b45/scripts/source.sh) specifies the x264 commit and x265 tag. The inventory records the FFmpeg and x265 tag resolutions observed on 2026-12-12. Historical build logs or archived source snapshots are still needed to verify the exact commits fetched at build time.
+
+## Open release checks for LCUT-011
+
+- Reconcile linked and statically included dependencies, system libraries and retained notices. The inventory excludes the simulator executables, build tools and web editor.
+- Recover and archive the exact source trees, patches, toolchain identifiers, build options and installation instructions. Verify a clean rebuild and review distribution terms and corresponding source availability before another release. The inventory is incomplete.
+- Separate the publishing job from PR validation. The build workflow currently declares contents write at workflow scope. Review permissions and action pins separately before changing the publication path.
+- Restrict expert arguments through a tested option and operand policy before treating custom FFmpeg output as confined to a single destination.

@@ -51,11 +51,10 @@ struct StudioView: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .sheet(isPresented: $showLibrary) {
                 LibrarySheet(store: composition.libraryStore, isPresented: $showLibrary,
-                             canSelect: !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
+                             canSelect: !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting && !composition.libraryStore.isImporting,
                              onSelect: { item in
                                  Task {
-                                     await composition.select(item)
-                                     showLibrary = false
+                                     if await composition.select(item) { showLibrary = false }
                                  }
                              })
                     .presentationDetents([.medium, .large])
@@ -90,7 +89,7 @@ struct StudioView: View {
                                        markStart: { composition.markStart() }, markEnd: { composition.markEnd() })
                             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 14)
                             .background(Color(uiColor: .secondarySystemBackground))
-                        EditorMediaHeader(title: selectedTitle, sourceInfo: composition.libraryStore.sourceInfo)
+                        EditorMediaHeader(title: selectedTitle, store: composition.libraryStore)
                             .padding(.horizontal, 14).padding(.vertical, 10)
                         Spacer(minLength: 0)
                         toolBar
@@ -110,7 +109,7 @@ struct StudioView: View {
                                    markStart: { composition.markStart() }, markEnd: { composition.markEnd() })
                         .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 18)
                         .background(Color(uiColor: .secondarySystemBackground))
-                    EditorMediaHeader(title: selectedTitle, sourceInfo: composition.libraryStore.sourceInfo)
+                    EditorMediaHeader(title: selectedTitle, store: composition.libraryStore)
                         .padding(.horizontal, 18).padding(.vertical, 12)
                     Spacer(minLength: 0)
                     toolBar
@@ -306,13 +305,17 @@ struct StudioView: View {
 
 private struct EditorMediaHeader: View {
     let title: String
-    let sourceInfo: String
+    let store: MediaLibraryStore
+    @State private var showingDetails = false
 
     var body: some View {
         HStack {
             Text(title).font(.headline).lineLimit(1)
             Spacer(minLength: 8)
-            Text(sourceInfo).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(store.sourceInfo).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Button { showingDetails = true } label: { Image(systemName: "info.circle") }
+                .accessibilityLabel("Original stream details")
+                .sheet(isPresented: $showingDetails) { SourceDetails(store: store) }
         }
     }
 }

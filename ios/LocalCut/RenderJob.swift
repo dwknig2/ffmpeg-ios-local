@@ -1,0 +1,106 @@
+import Foundation
+
+/// Immutable v1 request. Export reads the original even when the player uses a proxy.
+/// A file stamp is a change detector for a local import, not a content digest.
+struct RenderJob: Identifiable, Sendable {
+    enum Backend: Sendable { case apple, ffmpeg }
+    struct Revision: Equatable, Sendable {
+        let bytes: Int
+        let modified: Date
+
+        init(source: URL) throws {
+            let values = try URL(fileURLWithPath: source.path).resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            guard let bytes = values.fileSize, bytes > 0, let modified = values.contentModificationDate else {
+                throw StudioError.message("Cannot verify the imported recording.")
+            }
+            self.bytes = bytes
+            self.modified = modified
+        }
+    }
+
+    let id: UUID
+    let selection: MediaSelection
+    let source: URL
+    let revision: Revision
+    let proxyDuration: Double?
+    let descriptor: SourceDescriptor?
+    let recipe: Recipe
+    let backend: Backend
+    let test: Bool
+    let destination: URL
+
+    init(selection: MediaSelection, source: URL, proxyDuration: Double?,
+         recipe: Recipe, test: Bool, folder: URL, descriptor: SourceDescriptor? = nil) throws {
+        guard recipe.hasValidRange else { throw StudioError.message("Choose a valid start and end.") }
+        let id = UUID()
+        let backend: Backend
+        switch recipe.engine {
+        case "Apple": backend = .apple
+        case "FFmpeg": backend = .ffmpeg
+        default: throw StudioError.message("Unknown export engine.")
+        }
+        guard backend != .apple || proxyDuration == nil else {
+            throw StudioError.message("Choose FFmpeg to export the original recording.")
+        }
+        self.id = id
+        self.selection = selection
+        self.source = source
+        revision = try Revision(source: source)
+        if let descriptor, descriptor.selection == selection, descriptor.revision == revision {
+            self.descriptor = descriptor
+        } else {
+            self.descriptor = nil
+        }
+        self.proxyDuration = proxyDuration
+        self.recipe = recipe
+        self.backend = backend
+        self.test = test
+        let prefix = backend == .ffmpeg ? "LocalCut-FFmpeg" : "LocalCut"
+        destination = folder.appendingPathComponent("\(prefix)-\(test ? "test" : "export")-\(id.uuidString).mp4")
+    }
+
+    func verifySource() throws {
+        guard try Revision(source: source) == revision else {
+            throw StudioError.message("The imported recording changed during export.")
+        }
+    }
+
+    struct Recipe: Sendable {
+        let engine: String
+        let codec: String
+        let start: Double
+        let end: Double
+        let duration: Double
+        let crop: CropMode
+        let cropPosition: Double
+        let options: FFmpegOptions
+
+        @MainActor
+        init(project: EditingProject) {
+            engine = project.exportEngine
+            codec = project.codec
+            start = project.start
+            end = project.end
+            duration = project.duration
+            crop = project.crop
+            cropPosition = project.cropPosition
+            var options = project.ffmpeg
+            options.codec = codec
+            self.options = options
+        }
+
+        var hasValidRange: Bool {
+            FrameGeometry.validRange(start: start, end: end, duration: duration)
+        }
+
+        func renderDuration(test: Bool) -> Double {
+            let selected = end - start
+            return test ? min(10, selected) : selected
+        }
+
+        func arguments(input: URL, output: URL, test: Bool) throws -> [String] {
+            try options.arguments(input: input, output: output, start: start,
+                                  duration: renderDuration(test: test), crop: crop, position: cropPosition)
+        }
+    }
+}

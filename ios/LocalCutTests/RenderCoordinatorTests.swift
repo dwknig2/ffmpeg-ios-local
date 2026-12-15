@@ -5,6 +5,35 @@ import XCTest
 
 @MainActor
 final class RenderCoordinatorTests: XCTestCase {
+    func testJobFreezesOriginalRevisionDestinationAndProxyTiming() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("original.mkv")
+        try Data([1, 2]).write(to: source)
+        let selection = MediaSelection(mediaID: UUID(), generation: UUID())
+        let project = EditingProject()
+        project.reset(for: 20)
+        project.setTrim(start: 1, end: 15)
+        project.ffmpeg.fps = 24
+        let job = try RenderJob(selection: selection, source: source, proxyDuration: 20,
+                                recipe: RenderJob.Recipe(project: project), test: true, folder: folder)
+        project.exportEngine = "Apple"
+        project.ffmpeg.fps = 60
+        XCTAssertEqual(job.selection, selection)
+        XCTAssertEqual(job.backend, .ffmpeg)
+        XCTAssertEqual(job.source, source)
+        XCTAssertEqual(job.proxyDuration, 20)
+        XCTAssertEqual(job.recipe.options.fps, 24)
+        XCTAssertEqual(job.recipe.renderDuration(test: job.test), 10)
+        XCTAssertTrue(job.destination.lastPathComponent.contains(job.id.uuidString))
+        XCTAssertThrowsError(try RenderJob(selection: selection, source: source, proxyDuration: 20,
+                                            recipe: RenderJob.Recipe(project: project), test: false, folder: folder))
+        try job.verifySource()
+        try Data([1, 2, 3]).write(to: source)
+        XCTAssertThrowsError(try job.verifySource())
+    }
+
     func testAppleExportUsesStartingRecipeDuringEditsAndPublishesPlayableOutput() async throws {
         let (renderer, project, playback, source) = try await makeEditor()
         defer { try? FileManager.default.removeItem(at: source) }
@@ -22,6 +51,7 @@ final class RenderCoordinatorTests: XCTestCase {
         } onChange: {
             Task { @MainActor in
                 XCTAssertTrue(renderer.isExporting)
+                renderer.cancel(jobID: UUID()) // A stale cancel must not stop this job.
                 project.exportEngine = "FFmpeg"
                 project.codec = "HEVC"
                 project.setTrim(start: 0, end: 2)
@@ -33,6 +63,10 @@ final class RenderCoordinatorTests: XCTestCase {
         let exported = await renderer.export(test: false)
         let output = try XCTUnwrap(exported, renderer.status)
         defer { try? FileManager.default.removeItem(at: output) }
+        XCTAssertNil(renderer.activeJob)
+        XCTAssertEqual(renderer.completedJob?.backend, .apple)
+        XCTAssertEqual(renderer.completedJob?.destination, output)
+        XCTAssertEqual(renderer.completedJob?.recipe.end, 1.25)
         XCTAssertEqual(project.exportEngine, "FFmpeg")
         XCTAssertEqual(project.end, 2)
         XCTAssertTrue(project.ffmpeg.useCustom, "Apple export leaves saved FFmpeg arguments alone")
@@ -107,6 +141,10 @@ final class RenderCoordinatorTests: XCTestCase {
         let exported = await renderer.export(test: true)
         let output = try XCTUnwrap(exported, renderer.status)
         defer { try? FileManager.default.removeItem(at: output) }
+        XCTAssertNil(renderer.activeJob)
+        XCTAssertEqual(renderer.completedJob?.backend, .ffmpeg)
+        XCTAssertEqual(renderer.completedJob?.source, source)
+        XCTAssertEqual(renderer.completedJob?.destination, output)
         let expectedCommand = FFmpegOptions.display(Array(previewArguments.dropLast()) + [output.path])
         XCTAssertEqual(renderer.engineLog.split(separator: "\n").first.map { String($0) }, expectedCommand)
         XCTAssertTrue(renderer.engineLog.contains("libx264"))
@@ -121,6 +159,7 @@ final class RenderCoordinatorTests: XCTestCase {
         project.ffmpeg.custom = "-c:v missing_encoder"
         let failure = await renderer.export(test: false)
         XCTAssertNil(failure)
+        XCTAssertNil(renderer.completedJob)
         XCTAssertNil(renderer.result)
         XCTAssertTrue(renderer.status.hasPrefix("FFmpeg failed:"), renderer.status)
         XCTAssertFalse(renderer.isExporting)

@@ -1,0 +1,229 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:c847584c-ef4a-41d6-a504-0d5c8c83a3be",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "file",
+      "bom-ref": "ios-xcframework-archive",
+      "name": "FFmpegKitNext-FFmpeg-9.1-iOS.tar.gz",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c565835d5291ea660a70fc9cade55cf56bbdc0954df4ee06af93a698eaf12a98"
+        }
+      ],
+      "description": "Partial source and device framework inventory. The archive SHA-256 comes from the checked-in fetch pin. Framework hashes cover the device executables in the two referenced IPAs. See the dependency ledger for scope and remaining verification.",
+      "externalReferences": [
+        {
+          "type": "build-system",
+          "url": "https://github.com/dwknig2/ffmpeg-ios-local/blob/ca577e80bbcf957fe912c3e83151ca6b6ce92353/.github/workflows/ios-ipa.yml"
+        },
+        {
+          "type": "other",
+          "url": "https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/46880455463"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "ffmpeg-kit-next",
+      "group": "arthenica",
+      "name": "ffmpeg-kit-next",
+      "version": "9f04bf1e3c97def70b98e198cb80a57b43ef5b45",
+      "description": "Wrapper checkout with the FFmpeg source override and compatibility changes recorded in the qualification workflow.",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/arthenica/ffmpeg-kit-next/tree/9f04bf1e3c97def70b98e198cb80a57b43ef5b45"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "FFmpeg",
+      "group": "arthenica",
+      "name": "FFmpeg",
+      "version": "n9.1",
+      "description": "Source tag selected by the qualification workflow. The VCS reference is the tag resolution on 2026-12-12.",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/arthenica/FFmpeg/tree/74e4393595cf2b5857f0da925c4e0dd74ea306e5"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "x264",
+      "group": "arthenica",
+      "name": "x264",
+      "version": "b35605ace3ddf7c1a5d67a2eb553f034aef41d55",
+      "description": "Source commit specified by the pinned wrapper for the enabled x264 build.",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/arthenica/x264/tree/b35605ace3ddf7c1a5d67a2eb553f034aef41d55"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "x265",
+      "group": "arthenica",
+      "name": "x265",
+      "version": "4.2",
+      "description": "Source tag specified by the pinned wrapper for the enabled x265 build. The VCS reference is the tag resolution on 2026-12-12.",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/arthenica/x265/tree/e444744c03978c1fb4e037168967020cf2648427"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "ios:ffmpegkit",
+      "name": "ffmpegkit.framework",
+      "version": "9.0.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bf3c9db25095b686a0ec73844a2ae9d2e60bcae67831f471f10235ecc9c94371"
+        }
+      ],
+      "description": "Device executable in Payload/LocalCut.app/Frameworks/ffmpegkit.framework/ffmpegkit. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
+    },
+    {
+      "type": "library",
+      "bom-ref": "ios:libavcodec",
+      "name": "libavcodec.framework",
+      "version": "63.24.100",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "cb5bc31ad3000de9e28e0d5449fa63d78ba3be01787b4f3ca6bae04b9a4d724d"
+        }
+      ],
+      "description": "Device executable in Payload/LocalCut.app/Frameworks/libavcodec.framework/libavcodec. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
+    },
+    {
+      "type": "library",
+      "bom-ref": "ios:libavdevice",
+      "name": "libavdevice.framework",
+      "version": "63.5.100",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a77313182c568f99ebf700d250b1efbf8467f8e24c7d6ea7dca41bfa502f9f26"
+        }
+      ],
+      "description": "Device executable in Payload/LocalCut.app/Frameworks/libavdevice.framework/libavdevice. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
+    },
+    {
+      "type": "library",
+      "bom-ref": "ios:libavfilter",
+      "name": "libavfilter.framework",
+      "version": "12.8.100",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "98cc57fba6dc96042b39b3599c37016da7462ed83a7c3d7cec36904f23038e23"
+        }
+      ],
+      "description": "Device executable in Payload/LocalCut.app/Frameworks/libavfilter.framework/libavfilter. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
+    },
+    {
+      "type": "library",
+      "bom-ref": "ios:libavformat",
+      "name": "libavformat.framework",
+      "version": "63.16.100",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "56d903b6907853553ccf77b4d3b712947fd7db87677ffba061a4bb00b688ae07"
+        }
+      ],
+      "description": "Device executable in Payload/LocalCut.app/Frameworks/libavformat.framework/libavformat. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
+    },
+    {
+      "type": "library",
+      "bom-ref": "ios:libavutil",
+      "name": "libavutil.framework",
+      "version": "61.19.100",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b87296723b819379787971e29f5d456479fea8751f53597713cc857600e60b80"
+        }
+      ],
+      "description": "Device executable in Payload/LocalCut.app/Frameworks/libavutil.framework/libavutil. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
+    },
+    {
+      "type": "library",
+      "bom-ref": "ios:libswresample",
+      "name": "libswresample.framework",
+      "version": "7.6.100",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6642fa04569e891db5728ade415b427d63ef9b9ca14edaa674d80f2e3fe1c702"
+        }
+      ],
+      "description": "Device executable in Payload/LocalCut.app/Frameworks/libswresample.framework/libswresample. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
+    },
+    {
+      "type": "library",
+      "bom-ref": "ios:libswscale",
+      "name": "libswscale.framework",
+      "version": "10.5.100",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "729754ffb0f3c59500a5934a644b42fd09cdc2818ec6f735d241c5a92046a674"
+        }
+      ],
+      "description": "Device executable in Payload/LocalCut.app/Frameworks/libswscale.framework/libswscale. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "ios-xcframework-archive",
+      "dependsOn": [
+        "ffmpeg-kit-next",
+        "ios:ffmpegkit",
+        "ios:libavcodec",
+        "ios:libavdevice",
+        "ios:libavfilter",
+        "ios:libavformat",
+        "ios:libavutil",
+        "ios:libswresample",
+        "ios:libswscale"
+      ]
+    },
+    {
+      "ref": "ffmpeg-kit-next",
+      "dependsOn": [
+        "FFmpeg"
+      ]
+    },
+    {
+      "ref": "FFmpeg",
+      "dependsOn": [
+        "x264",
+        "x265"
+      ]
+    }
+  ],
+  "compositions": [
+    {
+      "aggregate": "incomplete",
+      "assemblies": [
+        "ios-xcframework-archive"
+      ]
+    }
+  ]
+}

@@ -3,6 +3,12 @@ import Foundation
 import Observation
 import Speech
 
+@MainActor
+protocol CaptionTranscribing: AnyObject {
+    func cancel() async
+    func transcribe(sourceURL: URL, status: @escaping (String) -> Void) async throws -> [CaptionCue]
+}
+
 /// Owns per-source caption drafts and their SRT export. Speech work stays separate
 /// from the shared playback session and the video render coordinators.
 @MainActor
@@ -13,17 +19,30 @@ final class CaptionStore {
     private(set) var status = "Generate captions for the selected video."
     private(set) var shareURL: URL?
     @ObservationIgnored private var mediaID: UUID?
-    @ObservationIgnored private var transcriber: Any?
+    @ObservationIgnored private var selectionGeneration = UUID()
+    @ObservationIgnored private var cancellationRequested = false
+    @ObservationIgnored private var transcriber: CaptionTranscribing?
+    @ObservationIgnored private let makeTranscriber: (() -> CaptionTranscribing)?
     @ObservationIgnored private let storage: URL
 
-    init(storage: URL? = nil) {
+    init(storage: URL? = nil, makeTranscriber: (() -> CaptionTranscribing)? = nil) {
+        self.makeTranscriber = makeTranscriber
         self.storage = storage ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Captions", isDirectory: true)
     }
 
+    func clearSelection() {
+        selectionGeneration = UUID()
+        if isGenerating { cancelGeneration() }
+        mediaID = nil
+        cues = []
+        shareURL = nil
+        status = "Generate captions for the selected video."
+    }
+
     func load(for id: UUID) {
         guard mediaID != id else { return }
-        if isGenerating { cancelGeneration() }
+        clearSelection()
         mediaID = id
         shareURL = nil
         do {
@@ -48,19 +67,28 @@ final class CaptionStore {
             status = "Select a video before generating captions."
             return
         }
-        guard #available(iOS 26.0, *) else {
-            status = "Native transcription requires iOS 26 or later."
-            return
-        }
-        guard SpeechTranscriber.isAvailable else {
-            status = "Apple's on-device transcription is unavailable on this device."
-            return
+        let worker: CaptionTranscribing
+        if let makeTranscriber {
+            worker = makeTranscriber()
+        } else {
+            guard #available(iOS 26.0, *) else {
+                status = "Native transcription requires iOS 26 or later."
+                return
+            }
+            guard SpeechTranscriber.isAvailable else {
+                status = "Apple's on-device transcription is unavailable on this device."
+                return
+            }
+            worker = NativeCaptionTranscriber()
         }
 
+        // Invalidate callbacks from earlier attempts, including retries on the same clip.
+        let generation = UUID()
+        selectionGeneration = generation
+        cancellationRequested = false
         isGenerating = true
         shareURL = nil
         status = "Preparing audio for transcription…"
-        let worker = NativeCaptionTranscriber()
         transcriber = worker
         defer {
             transcriber = nil
@@ -69,22 +97,28 @@ final class CaptionStore {
 
         do {
             let result = try await worker.transcribe(sourceURL: sourceURL) { [weak self] message in
-                self?.status = message
+                guard let self, self.isGenerating, self.selectionGeneration == generation, !self.cancellationRequested else { return }
+                self.status = message
             }
             try Task.checkCancellation()
-            guard self.mediaID == mediaID else { return }
+            guard selectionGeneration == generation, self.mediaID == mediaID else { return }
+            if cancellationRequested { throw CancellationError() }
             try save(result, for: mediaID)
             cues = result
             status = result.isEmpty ? "No speech was detected." : "Review \(result.count) caption cues, then export SRT."
         } catch is CancellationError {
-            status = "Caption generation cancelled."
+            if selectionGeneration == generation { status = "Caption generation cancelled." }
         } catch {
-            status = "Caption generation failed: \(error.localizedDescription)"
+            if selectionGeneration == generation {
+                status = cancellationRequested ? "Caption generation cancelled." : "Caption generation failed: \(error.localizedDescription)"
+            }
         }
     }
 
     func cancelGeneration() {
-        if #available(iOS 26.0, *), let worker = transcriber as? NativeCaptionTranscriber {
+        guard isGenerating, !cancellationRequested else { return }
+        cancellationRequested = true
+        if let worker = transcriber {
             Task { await worker.cancel() }
         }
         status = "Cancelling caption generation…"
@@ -139,7 +173,7 @@ final class CaptionStore {
 
 @available(iOS 26.0, *)
 @MainActor
-private final class NativeCaptionTranscriber {
+private final class NativeCaptionTranscriber: CaptionTranscribing {
     private var exporter: AVAssetExportSession?
     private var analyzer: SpeechAnalyzer?
     private var cancelled = false
@@ -206,6 +240,7 @@ private final class NativeCaptionTranscriber {
         do {
             let asset = AVURLAsset(url: sourceURL)
             let tracks = try await asset.loadTracks(withMediaType: .audio)
+            try checkCancelled()
             guard !tracks.isEmpty else { throw StudioError.message("This video has no audio track to transcribe.") }
             let preset = AVAssetExportPresetAppleM4A
             if AVAssetExportSession.exportPresets(compatibleWith: asset).contains(preset),
@@ -227,6 +262,7 @@ private final class NativeCaptionTranscriber {
                 try? FileManager.default.removeItem(at: destination)
             }
         } catch is CancellationError {
+            try? FileManager.default.removeItem(at: destination)
             throw CancellationError()
         } catch {
             try? FileManager.default.removeItem(at: destination)

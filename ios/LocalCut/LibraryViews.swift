@@ -51,7 +51,9 @@ struct LibrarySheet: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(item.title).lineLimit(1)
                                     HStack(spacing: 8) {
-                                        if !item.details.isEmpty { Text(item.details) }
+                                        if !item.details.isEmpty {
+                                            Text(item.sourceMetadataVerified == true ? item.details : "Unverified · \(item.details)")
+                                        }
                                         Text(item.imported, style: .date)
                                     }
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)

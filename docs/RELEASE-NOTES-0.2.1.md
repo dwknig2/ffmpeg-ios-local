@@ -8,7 +8,7 @@
 - Automated validation: [Actions run 48961945839](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/48961945839) and [PR run 48961952390](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/48961952390)
 - Physical-device acceptance: user reports all 49 acceptance checks passed on this candidate, including AirPlay receiver and independent external-display behavior. Device model, OS, test date, and per-test results were not supplied; see [DEVICE-VALIDATION.md](DEVICE-VALIDATION.md).
 
-This is an unsigned release candidate for the established personal signing workflow. It has not been tagged or published as a release.
+This candidate was published unchanged as [v0.2.1](https://github.com/dwknig2/ffmpeg-ios-local/releases/tag/v0.2.1) on 2026-12-12; the publication workflow verified the accepted unsigned IPA digest. Personal signing is still required. This clarification is on the development branch only; the release tag remains unchanged.
 
 ## Highlights
 

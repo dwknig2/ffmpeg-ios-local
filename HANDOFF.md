@@ -220,3 +220,11 @@ The owner approved implementation of the LCUT-AR-002 recommendations. The author
 Continue on development/v0.3.0 in [draft PR #6](https://github.com/dwknig2/ffmpeg-ios-local/pull/6), based on work. [Run 49032399148](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/49032399148) passed 60 unit tests, the UI suite, unsigned device build and IPA checks on 4710e1f. That development artifact still identified as 0.2.1 (4). Use the [dependency ledger](docs/DEPENDENCY-LEDGER.md) for exact digests. Development version now targets 0.3.0 (5). No new device acceptance is claimed.
 
 2a9f1b3 adds deterministic media overlap, queued and running cancellation, caption invalidation and retry coverage. Startup cleanup is limited to generated preview files. Legacy dimensions remain unverified until an original probe succeeds. dd7b127 adds RenderJob v1 for both engines. The file revision is a size and modification date check. Proxy timing remains approximate. Confirm CI for the current PR head before any device handoff. Next work is LCUT-005 source descriptors, followed by LCUT-013 output validation and atomic publication. Carry forward native cancellation stress testing and the LCUT-011 release checks. Keep main, work and v0.2.1 unchanged.
+
+## LCUT-005 · 0.3.0 build 6
+
+Parent 277f243 passed 68 unit tests and one UI test in run 49033802670. The earlier dd7b127 run passed its unit suite but timed out launching the simulator app. Keep PR #6 in draft and use the checks on its current head for build 6.
+
+SourceInspection queues a local FFprobe read after playback selection commits. The info button shows original stream fields and separate compatibility preview measurements. Inferred HDR signalling, pixel depth and possible timing variation are labelled. A maximum of 512 packets across streams provides cadence evidence only. Tags and packet timestamps cannot establish full-file CFR, frame-level HDR metadata or an exact proxy map. A RenderJob freezes matching available evidence and can start with no descriptor if inspection is pending or unavailable. No encoding policy changes.
+
+Next is LCUT-013 output validation and atomic publication. Keep exact source/proxy timestamp mapping, color qualification, device tests and licensing gates open.

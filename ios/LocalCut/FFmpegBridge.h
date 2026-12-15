@@ -6,6 +6,8 @@ NS_ASSUME_NONNULL_BEGIN
                    log:(void (^)(NSString *))log
               progress:(void (^)(double))progress
             completion:(void (^)(int, NSString *))completion;
++ (int64_t)probeArguments:(NSArray<NSString *> *)arguments
+               completion:(void (^)(int, NSData * _Nullable))completion;
 + (void)cancelSession:(int64_t)sessionID;
 @end
 NS_ASSUME_NONNULL_END

@@ -23,13 +23,14 @@ struct RenderJob: Identifiable, Sendable {
     let source: URL
     let revision: Revision
     let proxyDuration: Double?
+    let descriptor: SourceDescriptor?
     let recipe: Recipe
     let backend: Backend
     let test: Bool
     let destination: URL
 
     init(selection: MediaSelection, source: URL, proxyDuration: Double?,
-         recipe: Recipe, test: Bool, folder: URL) throws {
+         recipe: Recipe, test: Bool, folder: URL, descriptor: SourceDescriptor? = nil) throws {
         guard recipe.hasValidRange else { throw StudioError.message("Choose a valid start and end.") }
         let id = UUID()
         let backend: Backend
@@ -45,6 +46,11 @@ struct RenderJob: Identifiable, Sendable {
         self.selection = selection
         self.source = source
         revision = try Revision(source: source)
+        if let descriptor, descriptor.selection == selection, descriptor.revision == revision {
+            self.descriptor = descriptor
+        } else {
+            self.descriptor = nil
+        }
         self.proxyDuration = proxyDuration
         self.recipe = recipe
         self.backend = backend

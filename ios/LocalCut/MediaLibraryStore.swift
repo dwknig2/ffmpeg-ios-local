@@ -85,6 +85,24 @@ final class MediaLibraryStore {
     @ObservationIgnored private let manifest: URL
     private(set) var proxyDescriptor: PlaybackProxyDescriptor?
     private(set) var currentSelection: MediaSelection?
+    private(set) var sourceDescriptor: SourceDescriptor?
+    private(set) var inspectionStatus = "No recording selected."
+    @ObservationIgnored private var inspection: Task<Void, Never>?
+
+    private func inspectOriginal(_ url: URL, selection: MediaSelection) {
+        inspectionStatus = "Inspecting original streams…"
+        inspection = Task { [weak self] in
+            let descriptor = try? await SourceInspection.read(url, selection: selection)
+            guard let self, !Task.isCancelled, self.currentSelection == selection else { return }
+            self.sourceDescriptor = descriptor
+            self.inspectionStatus = descriptor == nil ? "Original stream information unavailable." : "Original recording"
+            self.inspection = nil
+        }
+    }
+
+    func waitForInspection() async {
+        await inspection?.value
+    }
 
     init(playback: PlaybackController, storage: URL? = nil,
          nativeProbe: ((AVURLAsset) async throws -> MediaProbe)? = nil,
@@ -169,6 +187,10 @@ final class MediaLibraryStore {
                 onBegin: (MediaSelection) -> Void = { _ in },
                 onCommit: (MediaSelection) -> Void = { _ in }) async -> Bool {
         let selection = MediaSelection(mediaID: item.id, generation: UUID())
+        inspection?.cancel()
+        inspection = nil
+        sourceDescriptor = nil
+        inspectionStatus = "Waiting for recording…"
         currentSelection = selection
         selectedID = item.id
         isLoading = true
@@ -206,6 +228,7 @@ final class MediaLibraryStore {
             playback.setSource(AVPlayerItem(asset: next))
             status = "Source ready. Preview is unfiltered; render a test to inspect edits."
             isLoaded = true
+            inspectOriginal(source, selection: selection)
             onCommit(selection)
             return true
         } catch is CancellationError {
@@ -247,6 +270,7 @@ final class MediaLibraryStore {
                 playback.setSource(AVPlayerItem(asset: previewAsset))
                 status = "\(descriptor.timingNote) FFmpeg export reads the original file."
                 isLoaded = true
+                inspectOriginal(source, selection: selection)
                 onCommit(selection)
                 return true
             } catch {

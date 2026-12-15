@@ -43,7 +43,8 @@ final class RenderCoordinator {
         do {
             let job = try RenderJob(selection: selection, source: source,
                                     proxyDuration: library.proxyDescriptor?.metadata.duration,
-                                    recipe: RenderJob.Recipe(project: project), test: test, folder: exportsFolder())
+                                    recipe: RenderJob.Recipe(project: project), test: test, folder: exportsFolder(),
+                                    descriptor: library.sourceDescriptor)
             try Task.checkCancellation()
             activeJob = job
             defer { activeJob = nil }

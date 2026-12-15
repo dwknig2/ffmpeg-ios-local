@@ -27,7 +27,7 @@ Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven
 | LCUT-002 | Source/proxy lifecycle | Separate proxy descriptor, stale/failed file cleanup, no new proxy catalog overwrite; startup cleanup, legacy verification on native probe and original duration diagnostics added. Exact timeline mapping remains open |
 | LCUT-003 | Execution ownership | App-wide single-flight FFmpeg queue and job-scoped cancellation/callback filtering implemented; controlled cancellation and retry tests added. Native stress tests and callback coalescing remain open |
 | LCUT-004 | RenderJob v1 | Both engines use a frozen source, selection, file revision, recipe, backend and destination. Typed color and timing policies follow descriptor work |
-| LCUT-005 | Media descriptors | Partial proxy descriptor only; source probe, staged stream diagnostics, certainty and timing/color metadata pending |
+| LCUT-005 | Media descriptors | Original FFprobe stream descriptors, bounded PTS sampling and per-field evidence implemented. Full timeline mapping and frame-level metadata remain open |
 | LCUT-013 | Artifact validation | Pending; validated stream/layout/timing/color and atomic publication |
 | LCUT-007 | HDR/rational timing | Pending; fixture-based validation before claiming preservation |
 | LCUT-006 | Typed operations/planner | Pending; lossless recipe migration and backend mapping |

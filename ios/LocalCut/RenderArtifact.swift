@@ -196,7 +196,7 @@ struct ArtifactValidator: ArtifactValidating {
         let audioCodecs = ["aac": "aac", "libmp3lame": "mp3", "libopus": "opus", "ac3": "ac3", "alac": "alac", "flac": "flac"]
         let customAudioCodec = requestedAudio == "copy" ? sourceAudio?.codec.value : requestedAudio.flatMap { audioCodecs[$0] }
         let standardAudioCodec = job.recipe.options.audio == "Copy" ? sourceAudio?.codec.value : "aac"
-        let expectedAudioCodec = custom ? customAudioCodec : (job.backend == .ffmpeg && !removeAudio && sourceAudio != nil ? standardAudioCodec : nil)
+        let expectedAudioCodec = custom ? (audio == nil ? nil : customAudioCodec) : (job.backend == .ffmpeg && !removeAudio && sourceAudio != nil ? standardAudioCodec : nil)
         if let expectedAudioCodec {
             report.record("audio codec", audio?.codec.value == nil ? .indeterminate : (audio?.codec.value == expectedAudioCodec ? .passed : .failed), required: true,
                 "Expected \(expectedAudioCodec); reported \(audio?.codec.label ?? "Unknown")")

@@ -68,7 +68,7 @@ final class RenderArtifactTests: XCTestCase {
     }
 
     func testCustomDoesNotInheritRecipeCodecDimensionsOrTrim() throws {
-        let (job, folder) = try fixture(custom: true)
+        let (job, folder) = try fixture(custom: true, arguments: "-c:a aac -an")
         defer { try? FileManager.default.removeItem(at: folder) }
         let report = ArtifactValidator.evaluate(job: job, source: try descriptor(job),
             output: try descriptor(job, duration: "4", codec: "hevc", width: 32))

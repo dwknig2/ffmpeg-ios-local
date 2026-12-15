@@ -115,6 +115,7 @@ protocol ArtifactValidating {
 
 @MainActor
 struct ArtifactValidator: ArtifactValidating {
+    nonisolated init() {}
     func validate(_ job: RenderJob) async throws -> RenderArtifact {
         try Task.checkCancellation()
         // Inspect the original even if its background descriptor was not ready at capture.
@@ -129,7 +130,10 @@ struct ArtifactValidator: ArtifactValidating {
             "-protocol_whitelist", "file", "-i", job.stagedURL.path,
             "-map", "0:v?", "-map", "0:a?", "-f", "null", "-"])
         report.record("decode integrity", .passed, required: true, "Complete A/V decode without reported errors; not a fidelity comparison")
-        let (bytes, hash) = try await Task.detached(priority: .utility) { try ArtifactStorage.digest(job.stagedURL) }.value
+        let hashing = Task.detached(priority: .utility) { try ArtifactStorage.digest(job.stagedURL) }
+        let (bytes, hash) = try await withTaskCancellationHandler {
+            try await hashing.value
+        } onCancel: { hashing.cancel() }
         try Task.checkCancellation()
         report.record("file and SHA-256", .passed, required: true, "Nonempty regular file; streaming SHA-256")
         let artifact = RenderArtifact(job: job, source: source, output: output, report: report, bytes: bytes, sha256: hash,

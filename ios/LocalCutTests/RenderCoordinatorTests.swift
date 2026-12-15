@@ -219,7 +219,77 @@ final class RenderCoordinatorTests: XCTestCase {
         XCTAssertFalse(renderer.engineLog.isEmpty)
     }
 
-    private func makeEditor() async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
+    func testCancellationDuringValidationCannotPublishAndRetrySucceeds() async throws {
+        let gate = ValidationGate()
+        let (renderer, _, _, source) = try await makeEditor(validator: gate)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let task = Task { await renderer.export(test: true) }
+        await gate.waitUntilEntered()
+        let job = try XCTUnwrap(renderer.activeJob)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: job.destination.path))
+        renderer.cancel(jobID: UUID())
+        renderer.cancel(jobID: job.id)
+        gate.release()
+        let cancelled = await task.value
+        XCTAssertNil(cancelled)
+        XCTAssertEqual(renderer.lastOutcome, .cancelled)
+        XCTAssertNil(renderer.activeJob)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: job.destination.path))
+        gate.suspend = false
+        let retried = await renderer.export(test: true)
+        let output = try XCTUnwrap(retried, renderer.status)
+        defer { try? FileManager.default.removeItem(at: output.deletingLastPathComponent()) }
+        XCTAssertEqual(renderer.lastOutcome, .published)
+        renderer.cancel(jobID: job.id)
+        XCTAssertEqual(renderer.lastOutcome, .published, "Late cancellation cannot change a terminal outcome")
+    }
+
+    func testSourceRevisionChangeDuringValidationRejectsPublication() async throws {
+        let gate = ValidationGate()
+        let (renderer, _, _, source) = try await makeEditor(validator: gate)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let task = Task { await renderer.export(test: true) }
+        await gate.waitUntilEntered()
+        let job = try XCTUnwrap(renderer.activeJob)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: source.path)
+        gate.release()
+        let output = await task.value
+        XCTAssertNil(output)
+        XCTAssertEqual(renderer.lastOutcome, .failed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: job.destination.path))
+    }
+
+    func testSelectionGenerationChangeDuringValidationRejectsPublication() async throws {
+        let gate = ValidationGate()
+        var library: MediaLibraryStore?
+        let (renderer, _, _, source) = try await makeEditor(validator: gate, capture: { library = $0 })
+        defer { try? FileManager.default.removeItem(at: source) }
+        let task = Task { await renderer.export(test: true) }
+        await gate.waitUntilEntered()
+        let job = try XCTUnwrap(renderer.activeJob)
+        let item = MediaItem(id: job.selection.mediaID, filename: source.lastPathComponent, title: "Reselected", imported: Date())
+        await library?.select(item)
+        gate.release()
+        let output = await task.value
+        XCTAssertNil(output)
+        XCTAssertNil(renderer.activeJob)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: job.destination.path))
+    }
+
+    func testMissingEmptyAndUnreadableEncodedArtifactsNeverPublish() async throws {
+        for damage in [0, 1, 2] {
+            let validator = DamagedOutputValidator(damage: damage)
+            let (renderer, _, playback, source) = try await makeEditor(validator: validator)
+            defer { try? FileManager.default.removeItem(at: source) }
+            let result = await renderer.export(test: true)
+            XCTAssertNil(result)
+            XCTAssertNil(renderer.completedJob)
+            XCTAssertFalse(playback.hasOutput)
+            XCTAssertEqual(renderer.lastOutcome, .failed)
+        }
+    }
+
+    private func makeEditor(validator: any ArtifactValidating = ArtifactValidator(), capture: ((MediaLibraryStore) -> Void)? = nil) async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
         let playback = PlaybackController()
         let library = MediaLibraryStore(playback: playback)
         let project = EditingProject()
@@ -238,10 +308,54 @@ final class RenderCoordinatorTests: XCTestCase {
             XCTAssertTrue(library.isLoaded, library.status)
             XCTAssertTrue(library.appleExportAvailable, library.status)
             project.reset(for: library.duration)
-            return (RenderCoordinator(library: library, project: project, playback: playback), project, playback, source)
+            capture?(library)
+            return (RenderCoordinator(library: library, project: project, playback: playback, validator: validator), project, playback, source)
         } catch {
             try? FileManager.default.removeItem(at: source)
             throw error
         }
+    }
+}
+
+/// Deterministic suspension after genuine validation and before the commit check.
+@MainActor
+private final class ValidationGate: ArtifactValidating {
+    var suspend = true
+    private var entered = false
+    private var waiter: CheckedContinuation<Void, Never>?
+    private var resume: CheckedContinuation<Void, Never>?
+    func validate(_ job: RenderJob) async throws -> RenderArtifact {
+        let artifact: RenderArtifact
+        do { artifact = try await ArtifactValidator().validate(job) }
+        catch { entered = true; waiter?.resume(); waiter = nil; throw error }
+        if suspend {
+            await withCheckedContinuation { continuation in
+                resume = continuation
+                entered = true
+                waiter?.resume()
+                waiter = nil
+            }
+        }
+        return artifact
+    }
+    func waitUntilEntered() async {
+        if entered { return }
+        await withCheckedContinuation { waiter = $0 }
+    }
+    func release() { resume?.resume(); resume = nil }
+}
+
+@MainActor
+private struct DamagedOutputValidator: ArtifactValidating {
+    let damage: Int
+    func validate(_ job: RenderJob) async throws -> RenderArtifact {
+        switch damage {
+        case 0: try FileManager.default.removeItem(at: job.stagedURL)
+        case 1: try Data().write(to: job.stagedURL)
+        default:
+            let data = try Data(contentsOf: job.stagedURL)
+            try Data(data.prefix(64)).write(to: job.stagedURL)
+        }
+        return try await ArtifactValidator().validate(job)
     }
 }

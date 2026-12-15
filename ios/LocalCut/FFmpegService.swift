@@ -221,6 +221,7 @@ struct FFmpegOptions: Codable {
         if useCustom {
             let extra = try Self.tokenize(custom)
             guard !extra.isEmpty, !extra.contains("-i"), !extra.contains("ffmpeg") else { throw StudioError.message("Enter output options only, without ffmpeg, input, or filenames.") }
+            try Self.validateCustomOutput(extra)
             return args + extra + [output.path]
         }
         args += ["-map", "0:v:0", "-map", "0:a:0?"]
@@ -279,6 +280,39 @@ struct FFmpegOptions: Codable {
         if stripMetadata { args += ["-map_metadata", "-1"] }
         return args + ["-movflags", "+faststart", output.path]
     }
+    /// A single owned output is essential to staging. Reject extra operands,
+    /// scripts, secondary inputs and options/filters capable of writing other files.
+    static func validateCustomOutput(_ arguments: [String]) throws {
+        let flags: Set<String> = ["-an", "-vn", "-sn", "-dn", "-shortest"]
+        let values: Set<String> = ["-map", "-c:v", "-c:a", "-codec:v", "-codec:a", "-b:v", "-b:a",
+            "-crf", "-preset", "-tune", "-profile:v", "-level:v", "-pix_fmt", "-r", "-s", "-ar", "-ac",
+            "-threads", "-filter_threads", "-movflags", "-tag:v", "-vf", "-af", "-map_metadata",
+            "-metadata", "-metadata:s:v:0", "-color_primaries", "-color_trc", "-colorspace", "-color_range"]
+        let filters: Set<String> = ["scale", "crop", "setsar", "setdar", "transpose", "hflip", "vflip",
+            "fps", "format", "eq", "hqdn3d", "nlmeans", "atadenoise", "unsharp", "bwdif", "yadif",
+            "deblock", "deband", "deflicker", "deshake", "null", "volume", "loudnorm", "afftdn",
+            "aresample", "aformat", "anull", "setpts", "asetpts", "trim", "atrim"]
+        var index = 0
+        while index < arguments.count {
+            let option = arguments[index]
+            if flags.contains(option) { index += 1; continue }
+            guard values.contains(option), index + 1 < arguments.count else {
+                throw StudioError.message("Custom option or extra output is not supported by artifact staging: \(option)")
+            }
+            let value = arguments[index + 1]
+            if option == "-vf" || option == "-af" {
+                // Disallow graph labels/branches and file-backed expressions. The
+                // supported linear filter subset has no filesystem side effects.
+                guard !value.contains(";"), !value.contains("["), !value.contains("]"),
+                      !value.contains("/"), !value.contains("\\"),
+                      value.split(separator: ",").allSatisfy({ filters.contains(String($0.split(separator: "=", maxSplits: 1)[0]).trimmingCharacters(in: .whitespaces)) }) else {
+                    throw StudioError.message("Custom filters must use supported linear filters without file references.")
+                }
+            }
+            index += 2
+        }
+    }
+
     static func tokenize(_ text: String) throws -> [String] {
         var args: [String] = [], word = "", quote: Character?, escaped = false, started = false
         for c in text {

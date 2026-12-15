@@ -226,6 +226,7 @@ final class RenderCoordinator {
                 throw session.error ?? StudioError.message("Export did not complete.")
             }
         } catch {
+            if error is CancellationError { appleCancellationRequested = true }
             try? FileManager.default.removeItem(at: url)
             status = appleCancellationRequested || error is CancellationError
                 ? "Export cancelled."
@@ -270,6 +271,7 @@ final class RenderCoordinator {
             status = "FFmpeg \(test ? "test" : "export") ready. Saved in Files → Local Cut → Exports."
             return job.destination
         } catch {
+            if error is CancellationError { appleCancellationRequested = true }
             try? FileManager.default.removeItem(at: url)
             status = appleCancellationRequested || error is CancellationError ? "Export cancelled." : "FFmpeg failed: \(error.localizedDescription)"
             return nil

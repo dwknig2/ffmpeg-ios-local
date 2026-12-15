@@ -26,6 +26,15 @@ final class RenderArtifactTests: XCTestCase {
         return try SourceDescriptor(data: Data(json.utf8), selection: job.selection, revision: job.revision)
     }
 
+    func testCustomArgumentsCannotEscapeOwnedOutput() throws {
+        for arguments in [["-y"], ["/tmp/source.mp4"], ["-passlogfile", "/tmp/log"],
+                          ["-filter_script:v", "/tmp/script"], ["-vf", "metadata=mode=print:file=out"],
+                          ["-f", "segment"], ["-i", "input"], ["-vf", "movie=source.mp4"]] {
+            XCTAssertThrowsError(try FFmpegOptions.validateCustomOutput(arguments))
+        }
+        XCTAssertNoThrow(try FFmpegOptions.validateCustomOutput(["-map", "0:v:0", "-vf", "scale=32:48,setsar=1", "-c:v", "libx264", "-an"]))
+    }
+
     func testBothBackendPoliciesAcceptExpectedStreams() throws {
         for engine in ["Apple", "FFmpeg"] {
             let (job, folder) = try fixture(engine: engine)

@@ -37,7 +37,7 @@ enum StudioError: LocalizedError {
     }
 }
 
-struct MediaSelection: Equatable {
+struct MediaSelection: Equatable, Sendable, Codable {
     let mediaID: UUID
     let generation: UUID
 }

@@ -1,0 +1,204 @@
+import CryptoKit
+import Darwin
+import Foundation
+
+struct ArtifactValidationReport: Codable, Sendable {
+    enum Outcome: String, Codable, Sendable { case passed, failed, indeterminate, notApplicable }
+    struct Criterion: Codable, Sendable {
+        let name: String
+        let outcome: Outcome
+        let required: Bool
+        let detail: String
+    }
+    var criteria: [Criterion] = []
+    var accepted: Bool { criteria.allSatisfy { $0.outcome != .failed && (!$0.required || $0.outcome == .passed) } }
+    mutating func record(_ name: String, _ outcome: Outcome, required: Bool = false, _ detail: String) {
+        criteria.append(Criterion(name: name, outcome: outcome, required: required, detail: detail))
+    }
+}
+
+struct ArtifactValidationError: LocalizedError {
+    let report: ArtifactValidationReport
+    var errorDescription: String? {
+        "Output validation failed: " + report.criteria.filter {
+            $0.outcome == .failed || ($0.required && $0.outcome != .passed)
+        }.map { "\($0.name): \($0.detail)" }.joined(separator: "; ")
+    }
+}
+
+struct RenderArtifact: Codable, Sendable {
+    let job: RenderJob
+    let source: SourceDescriptor
+    let output: SourceDescriptor
+    let report: ArtifactValidationReport
+    let bytes: Int
+    let sha256: String
+    let applicationVersion: String
+    let processingEngineVersion: String
+}
+
+/// Filesystem work runs on a utility executor except the final bounded rename and
+/// revision check, which form a non-suspending commit with coordinator ownership.
+enum ArtifactStorage {
+    static func prepare(_ job: RenderJob) throws {
+        try FileManager.default.createDirectory(at: job.stagingDirectory, withIntermediateDirectories: true)
+        try Data(job.id.uuidString.utf8).write(to: job.stagingDirectory.appendingPathComponent("owner"), options: .withoutOverwriting)
+    }
+
+    static func cleanup(_ job: RenderJob) {
+        guard owns(job.stagingDirectory, id: job.id) else { return }
+        try? FileManager.default.removeItem(at: job.stagingDirectory)
+    }
+
+    private static func owns(_ directory: URL, id: UUID) -> Bool {
+        let values = try? directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard values?.isDirectory == true, values?.isSymbolicLink == false else { return false }
+        return (try? String(contentsOf: directory.appendingPathComponent("owner"), encoding: .utf8)) == id.uuidString
+    }
+
+    /// Called once before this process starts any exports. Only marked direct children
+    /// of Exports with the exact application staging namespace are eligible.
+    static func recover(in folder: URL) {
+        for url in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+            let prefix = ".lcut-staging-"
+            guard url.lastPathComponent.hasPrefix(prefix),
+                  let id = UUID(uuidString: String(url.lastPathComponent.dropFirst(prefix.count))),
+                  owns(url, id: id) else { continue }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    static func digest(_ url: URL) throws -> (Int, String) {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard values.isRegularFile == true, values.isSymbolicLink == false, let size = values.fileSize, size > 0 else {
+            throw StudioError.message("Output must be a nonempty regular file.")
+        }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        var count = 0
+        while let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty {
+            try Task.checkCancellation()
+            count += chunk.count
+            hash.update(data: chunk)
+        }
+        guard count == size else { throw StudioError.message("Output changed while hashing.") }
+        return (size, hash.finalize().map { String(format: "%02x", $0) }.joined())
+    }
+
+    static func seal(_ artifact: RenderArtifact) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        try encoder.encode(artifact).write(to: artifact.job.stagingDirectory.appendingPathComponent("provenance.json"), options: .atomic)
+    }
+
+    static func publish(_ artifact: RenderArtifact) throws {
+        let job = artifact.job
+        guard artifact.report.accepted, owns(job.stagingDirectory, id: job.id),
+              try RenderJob.Revision(source: job.stagedURL) == artifact.output.revision else {
+            throw StudioError.message("Staged artifact ownership or revision changed.")
+        }
+        // RENAME_EXCL is atomic and never replaces a pre-existing destination.
+        let result = job.stagingDirectory.path.withCString { source in
+            job.destination.deletingLastPathComponent().path.withCString { destination in
+                renamex_np(source, destination, UInt32(RENAME_EXCL))
+            }
+        }
+        guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    }
+}
+
+@MainActor
+protocol ArtifactValidating {
+    func validate(_ job: RenderJob) async throws -> RenderArtifact
+}
+
+@MainActor
+struct ArtifactValidator: ArtifactValidating {
+    func validate(_ job: RenderJob) async throws -> RenderArtifact {
+        try Task.checkCancellation()
+        // Inspect the original even if its background descriptor was not ready at capture.
+        let source = try await SourceInspection.read(job.source, selection: job.selection)
+        guard source.revision == job.revision else { throw StudioError.message("Source revision changed.") }
+        let output = try await SourceInspection.read(job.stagedURL, selection: job.selection)
+        var report = Self.evaluate(job: job, source: source, output: output)
+        guard report.accepted else { throw ArtifactValidationError(report: report) }
+        // Decode every mapped A/V stream to a null sink. Metadata alone cannot detect
+        // truncated packet payloads or decoder errors. This does not prove visual fidelity.
+        try await FFmpegService().execute(["-v", "error", "-xerror", "-err_detect", "explode",
+            "-protocol_whitelist", "file", "-i", job.stagedURL.path,
+            "-map", "0:v?", "-map", "0:a?", "-f", "null", "-"])
+        report.record("decode integrity", .passed, required: true, "Complete A/V decode without reported errors; not a fidelity comparison")
+        let (bytes, hash) = try await Task.detached(priority: .utility) { try ArtifactStorage.digest(job.stagedURL) }.value
+        try Task.checkCancellation()
+        report.record("file and SHA-256", .passed, required: true, "Nonempty regular file; streaming SHA-256")
+        let artifact = RenderArtifact(job: job, source: source, output: output, report: report, bytes: bytes, sha256: hash,
+            applicationVersion: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "unknown") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") ?? "unknown"))",
+            processingEngineVersion: "\(job.backend.rawValue); OS \(ProcessInfo.processInfo.operatingSystemVersionString); FFmpeg \(FFmpegService.version)")
+        try await Task.detached(priority: .utility) { try ArtifactStorage.seal(artifact) }.value
+        try Task.checkCancellation()
+        return artifact
+    }
+
+    /// Pure policy evaluation is independently testable without an encoder or filesystem.
+    static func evaluate(job: RenderJob, source: SourceDescriptor, output: SourceDescriptor) -> ArtifactValidationReport {
+        var report = ArtifactValidationReport()
+        let custom = job.backend == .ffmpeg && job.recipe.options.useCustom
+        let video = output.streams.first { $0.kind.value == "video" }
+        let audio = output.streams.first { $0.kind.value == "audio" }
+        let sourceVideo = source.streams.first { $0.kind.value == "video" }
+        let sourceAudio = source.streams.first { $0.kind.value == "audio" }
+        report.record("container", output.format.value == nil ? .indeterminate : .passed, required: true, output.format.label)
+        report.record("video", video == nil ? .failed : .passed, required: true, "Editor output requires video, including custom output")
+        let removeAudio = job.backend == .ffmpeg && job.recipe.options.audio == "Remove"
+        let audioOK = removeAudio ? audio == nil : (sourceAudio == nil || audio != nil)
+        report.record("audio", custom ? .notApplicable : (audioOK ? .passed : .failed), required: !custom, "Standard recipe stream policy; custom stream selection is not inferred")
+        let duration = output.duration.value
+        report.record("duration", duration.map { $0.isFinite && $0 > 0 } == true ? .passed : .failed, required: true, output.duration.label)
+        // Two frame periods or 150 ms, capped at 500 ms. Allows encoder/audio padding
+        // without silently accepting substantial trim errors. Custom timing is not inferred.
+        let rate = video?.averageRate.value
+        let frame = rate.map { Double($0.denominator) / Double($0.numerator) } ?? 0
+        let tolerance = min(0.5, max(0.15, 2 * frame))
+        let trimOK = duration.map { abs($0 - job.recipe.renderDuration(test: job.test)) <= tolerance } == true
+        report.record("trim", custom ? .notApplicable : (trimOK ? .passed : .failed), required: !custom, "Tolerance \(tolerance) seconds")
+        let expectedCodec = job.recipe.codec == "HEVC" ? "hevc" : "h264"
+        report.record("codec", custom ? .notApplicable : (video?.codec.value == expectedCodec ? .passed : .failed), required: !custom, video?.codec.label ?? "Missing video")
+        report.record("profile", .notApplicable, "Recipe does not request a profile; reported: \(video?.profile.label ?? "Unknown")")
+        if !custom, let input = sourceVideo, let w = input.width.value, let h = input.height.value,
+           let rotation = input.rotation.value, rotation.truncatingRemainder(dividingBy: 90) == 0 {
+            var width = Double(w), height = Double(h)
+            if abs(rotation.truncatingRemainder(dividingBy: 180)) == 90 { swap(&width, &height) }
+            let orientedWidth = width
+            if let ratio = job.recipe.crop.aspect {
+                width = floor(min(width, height * Double(ratio)) / 2) * 2
+                height = floor(min(height, orientedWidth / Double(ratio)) / 2) * 2
+            }
+            if ["90°", "270°"].contains(job.recipe.options.rotation) { swap(&width, &height) }
+            if job.backend == .ffmpeg && job.recipe.options.width > 0 {
+                height = (height * Double(job.recipe.options.width) / width / 2).rounded() * 2
+                width = Double(job.recipe.options.width)
+            }
+            let matches = video?.width.value == Int(width) && video?.height.value == Int(height)
+            report.record("dimensions", matches ? .passed : .failed, required: true, "Expected \(Int(width)) × \(Int(height))")
+        } else {
+            report.record("dimensions", custom ? .notApplicable : .indeterminate, "Custom layout or source display transform requires separate geometry evidence")
+        }
+        report.record("orientation", custom ? .notApplicable : (video?.rotation.value == 0 ? .passed : .failed), required: !custom, "Standard pipeline bakes display rotation into pixels; container rotation must be zero. Pixel content is not compared")
+        report.record("bit depth", .indeterminate, "Reported/inferred: \(video?.bitDepth.label ?? "Unknown"); no preservation policy")
+        report.record("color", .indeterminate, "Primaries \(video?.primaries.label ?? "Unknown"), transfer \(video?.transfer.label ?? "Unknown"); HDR preservation not verified")
+        if let video, let audio {
+            func bounds(_ stream: SourceDescriptor.Stream) -> (Double, Double)? {
+                guard let base = stream.timeBase.value, let start = stream.startPTS.value, let ticks = stream.durationTicks.value else { return nil }
+                let unit = Double(base.numerator) / Double(base.denominator)
+                return (Double(start) * unit, (Double(start) + Double(ticks)) * unit)
+            }
+            if let v = bounds(video), let a = bounds(audio) {
+                let consistent = abs(v.0 - a.0) <= tolerance && abs(v.1 - a.1) <= tolerance
+                report.record("A/V bounds", consistent ? .passed : .failed, "Container start/end agreement only; not perceptual synchronization")
+            } else { report.record("A/V bounds", .indeterminate, "Missing stream timing") }
+        } else { report.record("A/V bounds", .notApplicable, "No A/V pair") }
+        report.record("identity", source.selection == job.selection && source.revision == job.revision ? .passed : .failed, required: true, "Original selection and revision; checked again at commit")
+        return report
+    }
+}

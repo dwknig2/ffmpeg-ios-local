@@ -22,6 +22,15 @@ final class RenderCoordinator {
         }
     }
 
+    private(set) var completedArtifact: RenderArtifact?
+    enum TerminalOutcome: Equatable { case published, failed, cancelled }
+    private(set) var lastOutcome: TerminalOutcome?
+    @ObservationIgnored private let validator: any ArtifactValidating
+    @ObservationIgnored private var validationTask: Task<RenderArtifact, Error>?
+    @ObservationIgnored private static let recovery = Task.detached(priority: .utility) {
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Exports")
+        ArtifactStorage.recover(in: folder)
+    }
     @ObservationIgnored private let library: MediaLibraryStore
     @ObservationIgnored private let project: EditingProject
     @ObservationIgnored private let playback: PlaybackController
@@ -30,7 +39,9 @@ final class RenderCoordinator {
     @ObservationIgnored private var appleCancellationRequested = false
     @ObservationIgnored private var progressTask: Task<Void, Never>?
 
-    init(library: MediaLibraryStore, project: EditingProject, playback: PlaybackController) {
+    init(library: MediaLibraryStore, project: EditingProject, playback: PlaybackController, validator: any ArtifactValidating = ArtifactValidator()) {
+        self.validator = validator
+        _ = Self.recovery
         self.library = library
         self.project = project
         self.playback = playback
@@ -47,7 +58,19 @@ final class RenderCoordinator {
                                     descriptor: library.sourceDescriptor)
             try Task.checkCancellation()
             activeJob = job
-            defer { activeJob = nil }
+            appleCancellationRequested = false
+            isExporting = true
+            lastOutcome = nil
+            defer {
+                lastOutcome = completedArtifact?.job.id == job.id ? .published : (appleCancellationRequested || Task.isCancelled ? .cancelled : .failed)
+                activeJob = nil
+                isExporting = false
+                validationTask = nil
+                Task.detached(priority: .utility) { ArtifactStorage.cleanup(job) }
+            }
+            await Self.recovery.value
+            try await Task.detached(priority: .utility) { try ArtifactStorage.prepare(job) }.value
+            try checkOwnership(job)
             switch job.backend {
             case .ffmpeg:
                 return await exportWithFFmpeg(job)
@@ -63,11 +86,26 @@ final class RenderCoordinator {
         }
     }
 
-    private func publish(_ job: RenderJob) throws {
+    private func checkOwnership(_ job: RenderJob) throws {
         try Task.checkCancellation()
         guard activeJob?.id == job.id, library.currentSelection == job.selection,
               !appleCancellationRequested else { throw CancellationError() }
         try job.verifySource()
+    }
+
+    private func publish(_ job: RenderJob) async throws {
+        try checkOwnership(job)
+        status = "Validating output…"
+        let task = Task { try await validator.validate(job) }
+        validationTask = task
+        let artifact = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: { task.cancel() }
+        // No suspension from final ownership check through rename and UI commit.
+        try checkOwnership(job)
+        guard artifact.job.id == job.id else { throw StudioError.message("Validation belongs to another job.") }
+        try ArtifactStorage.publish(artifact)
+        completedArtifact = artifact
         completedJob = job
         result = job.destination
         progress = 1
@@ -80,8 +118,9 @@ final class RenderCoordinator {
 
     func cancel(jobID: UUID) {
         guard activeJob?.id == jobID else { return }
+        appleCancellationRequested = true
+        validationTask?.cancel()
         if let exporter {
-            appleCancellationRequested = true
             exporter.cancelExport()
         }
         ffmpeg.cancel()
@@ -115,7 +154,7 @@ final class RenderCoordinator {
     private func exportWithApple(asset: AVAsset, job: RenderJob) async -> URL? {
         let recipe = job.recipe
         let test = job.test
-        let url = job.destination
+        let url = job.stagedURL
         isExporting = true
         progress = 0
         result = nil
@@ -125,7 +164,6 @@ final class RenderCoordinator {
             progressTask?.cancel()
             progressTask = nil
             exporter = nil
-            appleCancellationRequested = false
             isExporting = false
             UIApplication.shared.isIdleTimerDisabled = false
         }
@@ -175,13 +213,13 @@ final class RenderCoordinator {
             }
             switch session.status {
             case .completed:
-                try publish(job)
+                try await publish(job)
                 let effects = nativeSettings.hasNativeEffects || recipe.options.volume < 0
                     ? "Apple native effects applied"
                     : "Apple export"
                 let omitted = nativeSettings.hasUnpreviewedEffects ? " · FFmpeg-only options omitted" : ""
                 status = "\(test ? "Test" : "Export") ready · \(Int(renderSize.width)) × \(Int(renderSize.height)) · \(effects)\(omitted). Saved in Files → Local Cut → Exports."
-                return url
+                return job.destination
             case .cancelled:
                 throw CancellationError()
             default:
@@ -199,7 +237,7 @@ final class RenderCoordinator {
     private func exportWithFFmpeg(_ job: RenderJob) async -> URL? {
         let recipe = job.recipe
         let test = job.test
-        let url = job.destination
+        let url = job.stagedURL
         isExporting = true
         progress = 0
         result = nil
@@ -228,12 +266,12 @@ final class RenderCoordinator {
             guard FileManager.default.fileExists(atPath: url.path), fileSize > 0 else {
                 throw StudioError.message("FFmpeg produced no output.")
             }
-            try publish(job)
+            try await publish(job)
             status = "FFmpeg \(test ? "test" : "export") ready. Saved in Files → Local Cut → Exports."
-            return url
+            return job.destination
         } catch {
             try? FileManager.default.removeItem(at: url)
-            status = error is CancellationError ? "Export cancelled." : "FFmpeg failed: \(error.localizedDescription)"
+            status = appleCancellationRequested || error is CancellationError ? "Export cancelled." : "FFmpeg failed: \(error.localizedDescription)"
             return nil
         }
     }

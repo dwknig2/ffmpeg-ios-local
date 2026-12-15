@@ -1,6 +1,6 @@
 import Foundation
 
-enum Evidence<Value: Sendable>: Sendable {
+enum Evidence<Value: Sendable & Codable>: Sendable, Codable {
     case unknown
     case observed(Value)
     case inferred(Value)
@@ -21,7 +21,7 @@ enum Evidence<Value: Sendable>: Sendable {
     }
 }
 
-struct MediaRatio: Sendable, Equatable, CustomStringConvertible {
+struct MediaRatio: Sendable, Equatable, Codable, CustomStringConvertible {
     let numerator: Int64
     let denominator: Int64
     var description: String { "\(numerator)/\(denominator)" }
@@ -35,7 +35,7 @@ struct MediaRatio: Sendable, Equatable, CustomStringConvertible {
     }
 }
 
-struct SourceDescriptor: Sendable {
+struct SourceDescriptor: Sendable, Codable {
     let selection: MediaSelection
     let revision: RenderJob.Revision
     let format: Evidence<String>
@@ -43,7 +43,7 @@ struct SourceDescriptor: Sendable {
     let start: Evidence<Double>
     let streams: [Stream]
 
-    struct Stream: Sendable {
+    struct Stream: Sendable, Codable {
         let index: Int
         let kind, codec, profile, pixelFormat: Evidence<String>
         let width, height, bitDepth: Evidence<Int>
@@ -52,6 +52,7 @@ struct SourceDescriptor: Sendable {
         let cadence: Evidence<String>
         let primaries, transfer, matrix, range, hdr: Evidence<String>
         let sideData: Evidence<[String]>
+        let rotation: Evidence<Double>
         let channels, sampleRate: Evidence<Int>
         let layout: Evidence<String>
 
@@ -97,6 +98,8 @@ struct SourceDescriptor: Sendable {
             default: hdr = .unknown
             }
             let entries = fields["side_data_list"] as? [[String: Any]] ?? []
+            let rotations = entries.compactMap { SourceDescriptor.text($0["rotation"]).flatMap(Double.init) }
+            rotation = rotations.first.map { $0.isFinite ? .observed($0) : .unknown } ?? .observed(0)
             let metadata = entries.compactMap { entry -> String? in
                 guard let name = SourceDescriptor.text(entry["side_data_type"]) else { return nil }
                 let keys = entry.keys.filter { $0 != "side_data_type" }.sorted()

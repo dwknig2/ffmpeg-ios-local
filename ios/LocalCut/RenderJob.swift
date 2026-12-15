@@ -2,9 +2,9 @@ import Foundation
 
 /// Immutable v1 request. Export reads the original even when the player uses a proxy.
 /// A file stamp is a change detector for a local import, not a content digest.
-struct RenderJob: Identifiable, Sendable {
-    enum Backend: Sendable { case apple, ffmpeg }
-    struct Revision: Equatable, Sendable {
+struct RenderJob: Identifiable, Sendable, Codable {
+    enum Backend: String, Sendable, Codable { case apple, ffmpeg }
+    struct Revision: Equatable, Sendable, Codable {
         let bytes: Int
         let modified: Date
 
@@ -56,8 +56,14 @@ struct RenderJob: Identifiable, Sendable {
         self.backend = backend
         self.test = test
         let prefix = backend == .ffmpeg ? "LocalCut-FFmpeg" : "LocalCut"
-        destination = folder.appendingPathComponent("\(prefix)-\(test ? "test" : "export")-\(id.uuidString).mp4")
+        destination = folder.appendingPathComponent("LocalCut-\(id.uuidString)", isDirectory: true).appendingPathComponent("\(prefix)-\(test ? "test" : "export")-\(id.uuidString).mp4")
     }
+
+    var stagingDirectory: URL {
+        destination.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent(".lcut-staging-\(id.uuidString)", isDirectory: true)
+    }
+    var stagedURL: URL { stagingDirectory.appendingPathComponent(destination.lastPathComponent) }
 
     func verifySource() throws {
         guard try Revision(source: source) == revision else {
@@ -65,7 +71,7 @@ struct RenderJob: Identifiable, Sendable {
         }
     }
 
-    struct Recipe: Sendable {
+    struct Recipe: Sendable, Codable {
         let engine: String
         let codec: String
         let start: Double

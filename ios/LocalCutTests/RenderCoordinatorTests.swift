@@ -145,7 +145,7 @@ final class RenderCoordinatorTests: XCTestCase {
         XCTAssertEqual(renderer.completedJob?.backend, .ffmpeg)
         XCTAssertEqual(renderer.completedJob?.source, source)
         XCTAssertEqual(renderer.completedJob?.destination, output)
-        let expectedCommand = FFmpegOptions.display(Array(previewArguments.dropLast()) + [output.path])
+        let expectedCommand = FFmpegOptions.display(Array(previewArguments.dropLast()) + [try XCTUnwrap(renderer.completedJob).stagedURL.path])
         XCTAssertEqual(renderer.engineLog.split(separator: "\n").first.map { String($0) }, expectedCommand)
         XCTAssertTrue(renderer.engineLog.contains("libx264"))
         XCTAssertTrue(renderer.engineLog.contains("scaler=bicubic"))
@@ -192,7 +192,7 @@ final class RenderCoordinatorTests: XCTestCase {
         let output = try XCTUnwrap(exported, renderer.status)
         defer { try? FileManager.default.removeItem(at: output) }
         XCTAssertEqual(renderer.commandPreview, "Close all quotes and remove trailing backslashes.")
-        let expectedCommand = preview.replacingOccurrences(of: "/output.mp4", with: output.path)
+        let expectedCommand = preview.replacingOccurrences(of: "/output.mp4", with: try XCTUnwrap(renderer.completedJob).stagedURL.path)
         XCTAssertEqual(renderer.engineLog.split(separator: "\n").first.map { String($0) }, expectedCommand)
         let tracks = try await AVURLAsset(url: output).loadTracks(withMediaType: .video)
         let track = try XCTUnwrap(tracks.first)

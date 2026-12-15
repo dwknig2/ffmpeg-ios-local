@@ -228,3 +228,9 @@ Parent 277f243 passed 68 unit tests and one UI test in run 49033802670. The earl
 SourceInspection queues a local FFprobe read after playback selection commits. The info button shows original stream fields and separate compatibility preview measurements. Inferred HDR signalling, pixel depth and possible timing variation are labelled. A maximum of 512 packets across streams provides cadence evidence only. Tags and packet timestamps cannot establish full-file CFR, frame-level HDR metadata or an exact proxy map. A RenderJob freezes matching available evidence and can start with no descriptor if inspection is pending or unavailable. No encoding policy changes.
 
 Next is LCUT-013 output validation and atomic publication. Keep exact source/proxy timestamp mapping, color qualification, device tests and licensing gates open.
+
+## LCUT-013 implementation — build 7 (qualification pending)
+
+Both render backends now target a job-owned hidden staging directory under Exports. A shared validator reuses SourceInspection, applies explicit criterion outcomes, decodes A/V to a null sink, streams SHA-256, and writes the immutable job/descriptors/report/version provenance. An exclusive atomic directory rename publishes media and provenance together after a non-suspending ownership, cancellation, generation and source-revision check. Startup recovery only removes UUID-named staging directories with matching owner markers. Existing completed files are never removed by failed jobs.
+
+Local command-generation and six dependency-promotion checks pass. macOS CI qualification is pending; this is not device acceptance. Continue with validation concurrency regressions, actual CI results and independent IPA inspection before marking the acceptance gate complete. v0.2.1 build 4 remains the accepted rollback with its historical 49/49 device result.

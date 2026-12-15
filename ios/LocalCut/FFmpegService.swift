@@ -304,13 +304,25 @@ struct FFmpegOptions: Codable {
                 // Disallow graph labels/branches and file-backed expressions. The
                 // supported linear filter subset has no filesystem side effects.
                 guard !value.contains(";"), !value.contains("["), !value.contains("]"),
-                      !value.contains("/"), !value.contains("\\"),
-                      value.split(separator: ",").allSatisfy({ filters.contains(String($0.split(separator: "=", maxSplits: 1)[0]).trimmingCharacters(in: .whitespaces)) }) else {
+                      filterNames(value).allSatisfy({ filters.contains($0) }) else {
                     throw StudioError.message("Custom filters must use supported linear filters without file references.")
                 }
             }
             index += 2
         }
+    }
+
+    private static func filterNames(_ graph: String) -> [String] {
+        var parts: [String] = [], current = "", escaped = false, quoted = false
+        for character in graph {
+            if escaped { current.append(character); escaped = false; continue }
+            if character == "\\" { escaped = true; continue }
+            if character == "'" { quoted.toggle(); continue }
+            if character == "," && !quoted { parts.append(current); current = "" }
+            else { current.append(character) }
+        }
+        parts.append(current)
+        return parts.map { String($0.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)[0]).trimmingCharacters(in: .whitespaces) }
     }
 
     static func tokenize(_ text: String) throws -> [String] {

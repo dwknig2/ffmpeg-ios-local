@@ -50,18 +50,7 @@ jobs:
           cd build/package
           zip -r ../LocalCut-unsigned.ipa Payload
       - name: Verify packaged app
-        run: |
-          python3 - <<'PYTHON'
-          import plistlib, zipfile
-          with zipfile.ZipFile('build/LocalCut-unsigned.ipa') as ipa:
-              info = plistlib.loads(ipa.read('Payload/LocalCut.app/Info.plist'))
-              assert len(ipa.read('Payload/LocalCut.app/' + info['CFBundleExecutable'])) > 0
-              for name in ['ffmpegkit','libavcodec','libavfilter','libavformat','libavutil','libswscale','libswresample','libavdevice']:
-                  assert any('/Frameworks/' + name + '.framework/' in path for path in ipa.namelist()), name + ' is missing from IPA'
-              scenes = info['UIApplicationSceneManifest']['UISceneConfigurations']
-              assert scenes['UIWindowSceneSessionRoleApplication'][0]['UISceneDelegateClassName'].endswith('.StudioSceneDelegate')
-              print('Verified executable and primary scene in IPA', info['CFBundleShortVersionString'])
-          PYTHON
+        run: python3 tests/verify_ipa.py build/LocalCut-unsigned.ipa
       - name: Publish direct IPA download
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:

@@ -183,10 +183,12 @@ struct ArtifactValidator: ArtifactValidating {
                 height = (height * Double(job.recipe.options.width) / width / 2).rounded() * 2
                 width = Double(job.recipe.options.width)
             }
+            width = floor(width / 2) * 2
+            height = floor(height / 2) * 2
             let matches = video?.width.value == Int(width) && video?.height.value == Int(height)
             report.record("dimensions", matches ? .passed : .failed, required: true, "Expected \(Int(width)) × \(Int(height))")
         } else {
-            report.record("dimensions", custom ? .notApplicable : .indeterminate, "Custom layout or source display transform requires separate geometry evidence")
+            report.record("dimensions", custom ? .notApplicable : .indeterminate, required: !custom, "Custom layout or source display transform requires separate geometry evidence")
         }
         report.record("orientation", custom ? .notApplicable : (video?.rotation.value == 0 ? .passed : .failed), required: !custom, "Standard pipeline bakes display rotation into pixels; container rotation must be zero. Pixel content is not compared")
         report.record("bit depth", .indeterminate, "Reported/inferred: \(video?.bitDepth.label ?? "Unknown"); no preservation policy")

@@ -166,9 +166,31 @@ struct ArtifactValidator: ArtifactValidating {
         let tolerance = min(0.5, max(0.15, 2 * frame))
         let trimOK = duration.map { abs($0 - job.recipe.renderDuration(test: job.test)) <= tolerance } == true
         report.record("trim", custom ? .notApplicable : (trimOK ? .passed : .failed), required: !custom, "Tolerance \(tolerance) seconds")
-        let expectedCodec = job.recipe.codec == "HEVC" ? "hevc" : "h264"
-        report.record("codec", custom ? .notApplicable : (video?.codec.value == expectedCodec ? .passed : .failed), required: !custom, video?.codec.label ?? "Missing video")
-        report.record("profile", .notApplicable, "Recipe does not request a profile; reported: \(video?.profile.label ?? "Unknown")")
+        var requested: [String: String] = [:]
+        if custom, let arguments = try? FFmpegOptions.tokenize(job.recipe.options.custom) {
+            let flags: Set<String> = ["-an", "-vn", "-sn", "-dn", "-shortest"]
+            var index = 0
+            while index < arguments.count {
+                if flags.contains(arguments[index]) { index += 1; continue }
+                guard index + 1 < arguments.count else { break }
+                requested[arguments[index]] = arguments[index + 1]
+                index += 2
+            }
+        }
+        let encoder = requested["-c:v"] ?? requested["-codec:v"]
+        let knownCodecs = ["libx264": "h264", "h264_videotoolbox": "h264", "libx265": "hevc", "hevc_videotoolbox": "hevc"]
+        let customCodec = encoder == "copy" ? sourceVideo?.codec.value : encoder.flatMap { knownCodecs[$0] }
+        let expectedCodec = custom ? customCodec : (job.recipe.codec == "HEVC" ? "hevc" : "h264")
+        if let expectedCodec {
+            report.record("codec", video?.codec.value == expectedCodec ? .passed : .failed, required: true, "Expected \(expectedCodec); reported \(video?.codec.label ?? "Unknown")")
+        } else { report.record("codec", .notApplicable, "No reliably mapped custom encoder requirement; reported \(video?.codec.label ?? "Unknown")") }
+        if let profile = requested["-profile:v"] {
+            func normalized(_ value: String) -> String { value.lowercased().replacingOccurrences(of: " ", with: "") }
+            let actual = video?.profile.value.map(normalized)
+            let expected = normalized(profile)
+            let matches = actual == expected || (expected == "baseline" && actual == "constrainedbaseline")
+            report.record("profile", actual == nil ? .indeterminate : (matches ? .passed : .failed), required: true, "Requested \(profile); reported \(video?.profile.label ?? "Unknown")")
+        } else { report.record("profile", .notApplicable, "No requested profile; reported \(video?.profile.label ?? "Unknown")") }
         if !custom, let input = sourceVideo, let w = input.width.value, let h = input.height.value,
            let rotation = input.rotation.value, rotation.truncatingRemainder(dividingBy: 90) == 0 {
             var width = Double(w), height = Double(h)

@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class RenderArtifactTests: XCTestCase {
-    private func fixture(engine: String = "FFmpeg", custom: Bool = false) throws -> (RenderJob, URL) {
+    private func fixture(engine: String = "FFmpeg", custom: Bool = false, arguments: String = "") throws -> (RenderJob, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let source = folder.appendingPathComponent("original.mp4")
@@ -13,6 +13,7 @@ final class RenderArtifactTests: XCTestCase {
         project.exportEngine = engine
         project.codec = "H.264"
         project.ffmpeg.useCustom = custom
+        project.ffmpeg.custom = arguments
         return (try RenderJob(selection: MediaSelection(mediaID: UUID(), generation: UUID()), source: source,
             proxyDuration: nil, recipe: RenderJob.Recipe(project: project), test: false, folder: folder), folder)
     }
@@ -74,6 +75,31 @@ final class RenderArtifactTests: XCTestCase {
         XCTAssertTrue(report.accepted)
         XCTAssertEqual(report.criteria.first { $0.name == "trim" }?.outcome, .notApplicable)
         XCTAssertFalse(ArtifactValidator.evaluate(job: job, source: try descriptor(job), output: try descriptor(job, video: false)).accepted)
+    }
+
+    func testExplicitCustomCodecAndUnknownRequestedProfileFailClosed() throws {
+        let (job, folder) = try fixture(custom: true, arguments: "-c:v libx265 -profile:v main")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = try descriptor(job)
+        let report = ArtifactValidator.evaluate(job: job, source: source, output: source)
+        XCTAssertFalse(report.accepted)
+        XCTAssertEqual(report.criteria.first { $0.name == "codec" }?.outcome, .failed)
+        XCTAssertEqual(report.criteria.first { $0.name == "profile" }?.outcome, .indeterminate)
+    }
+
+    func testMissingRequiredAudioAndMismatchedTimingFail() throws {
+        let (job, folder) = try fixture()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let json = """
+        {"format":{"format_name":"mp4","duration":"1"},"streams":[
+        {"index":0,"codec_type":"video","codec_name":"h264","width":64,"height":96,"time_base":"1/1000","start_pts":0,"duration_ts":1000},
+        {"index":1,"codec_type":"audio","time_base":"1/1000","start_pts":500,"duration_ts":1000}]}
+        """
+        let av = try SourceDescriptor(data: Data(json.utf8), selection: job.selection, revision: job.revision)
+        let missing = ArtifactValidator.evaluate(job: job, source: av, output: try descriptor(job))
+        XCTAssertEqual(missing.criteria.first { $0.name == "audio" }?.outcome, .failed)
+        let mismatch = ArtifactValidator.evaluate(job: job, source: av, output: av)
+        XCTAssertEqual(mismatch.criteria.first { $0.name == "A/V bounds" }?.outcome, .failed)
     }
 
     func testStreamingHashRejectsMissingEmptyDirectoryAndSymlink() throws {

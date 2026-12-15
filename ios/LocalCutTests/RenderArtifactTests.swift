@@ -102,6 +102,21 @@ final class RenderArtifactTests: XCTestCase {
         XCTAssertEqual(mismatch.criteria.first { $0.name == "A/V bounds" }?.outcome, .failed)
     }
 
+    func testRequestedAudioCodecMustMatch() throws {
+        let (job, folder) = try fixture()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let json = """
+        {"format":{"format_name":"mp4","duration":"1"},"streams":[
+        {"index":0,"codec_type":"video","codec_name":"h264","width":64,"height":96},
+        {"index":1,"codec_type":"audio","codec_name":"aac"}]}
+        """
+        let source = try SourceDescriptor(data: Data(json.utf8), selection: job.selection, revision: job.revision)
+        let output = try SourceDescriptor(data: Data(json.replacingOccurrences(of: "aac", with: "mp3").utf8), selection: job.selection, revision: job.revision)
+        let report = ArtifactValidator.evaluate(job: job, source: source, output: output)
+        XCTAssertFalse(report.accepted)
+        XCTAssertEqual(report.criteria.first { $0.name == "audio codec" }?.outcome, .failed)
+    }
+
     func testStreamingHashRejectsMissingEmptyDirectoryAndSymlink() throws {
         let (job, folder) = try fixture()
         defer { try? FileManager.default.removeItem(at: folder) }

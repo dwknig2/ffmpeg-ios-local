@@ -173,7 +173,8 @@ struct ArtifactValidator: ArtifactValidating {
             while index < arguments.count {
                 if flags.contains(arguments[index]) { index += 1; continue }
                 guard index + 1 < arguments.count else { break }
-                requested[arguments[index] == "-codec:v" ? "-c:v" : arguments[index]] = arguments[index + 1]
+                let option = arguments[index].replacingOccurrences(of: "-codec:", with: "-c:")
+                requested[option] = arguments[index + 1]
                 index += 2
             }
         }
@@ -191,6 +192,15 @@ struct ArtifactValidator: ArtifactValidating {
             let matches = actual == expected || (expected == "baseline" && actual == "constrainedbaseline")
             report.record("profile", actual == nil ? .indeterminate : (matches ? .passed : .failed), required: true, "Requested \(profile); reported \(video?.profile.label ?? "Unknown")")
         } else { report.record("profile", .notApplicable, "No requested profile; reported \(video?.profile.label ?? "Unknown")") }
+        let requestedAudio = requested["-c:a"] ?? requested["-codec:a"]
+        let audioCodecs = ["aac": "aac", "libmp3lame": "mp3", "libopus": "opus", "ac3": "ac3", "alac": "alac", "flac": "flac"]
+        let customAudioCodec = requestedAudio == "copy" ? sourceAudio?.codec.value : requestedAudio.flatMap { audioCodecs[$0] }
+        let standardAudioCodec = job.recipe.options.audio == "Copy" ? sourceAudio?.codec.value : "aac"
+        let expectedAudioCodec = custom ? customAudioCodec : (job.backend == .ffmpeg && !removeAudio && sourceAudio != nil ? standardAudioCodec : nil)
+        if let expectedAudioCodec {
+            report.record("audio codec", audio?.codec.value == nil ? .indeterminate : (audio?.codec.value == expectedAudioCodec ? .passed : .failed), required: true,
+                "Expected \(expectedAudioCodec); reported \(audio?.codec.label ?? "Unknown")")
+        } else { report.record("audio codec", .notApplicable, "No reliably established audio codec request") }
         if !custom, let input = sourceVideo, let w = input.width.value, let h = input.height.value,
            let rotation = input.rotation.value, rotation.truncatingRemainder(dividingBy: 90) == 0 {
             var width = Double(w), height = Double(h)

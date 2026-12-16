@@ -57,7 +57,7 @@ struct SourceDescriptor: Sendable, Codable {
         let channels, sampleRate: Evidence<Int>
         let layout: Evidence<String>
 
-        init(index: Int, fields: [String: Any], timestamps: [Int64]) {
+        init(index: Int, fields: [String: Any], timestamps: [Int64], packetTiming: CadenceEvidence? = nil) {
             self.index = index
             func field<T: Sendable>(_ key: String, _ parse: (String) -> T?) -> Evidence<T> {
                 guard let raw = SourceDescriptor.text(fields[key]), let v = parse(raw) else { return .unknown }
@@ -80,7 +80,7 @@ struct SourceDescriptor: Sendable, Codable {
             durationTicks = field("duration_ts") { Int64($0).flatMap { $0 > 0 ? $0 : nil } }
             var analysis = CadenceEvidence(scope: .packetSample)
             for pts in timestamps { analysis.consume(pts: pts, dts: nil) }
-            timing = analysis
+            timing = packetTiming ?? analysis
             cadence = kind.value == "video" ? Self.sampleCadence(timestamps) : .unknown
             primaries = string("color_primaries")
             transfer = string("color_transfer")
@@ -156,7 +156,13 @@ struct SourceDescriptor: Sendable, Codable {
         duration = seconds("duration")
         start = seconds("start_time")
         var pts: [Int: [Int64]] = [:]
+        var analyses: [Int: CadenceEvidence] = [:]
         for packet in root["packets"] as? [[String: Any]] ?? [] {
+            if let id = packet["stream_index"] as? Int {
+                var analysis = analyses[id] ?? CadenceEvidence(scope: .packetSample)
+                analysis.consume(pts: Self.text(packet["pts"]).flatMap(Int64.init), dts: Self.text(packet["dts"]).flatMap(Int64.init), duration: Self.text(packet["duration"]).flatMap(Int64.init))
+                analyses[id] = analysis
+            }
             if let id = packet["stream_index"] as? Int, let stamp = packet["pts"] as? Int64 {
                 pts[id, default: []].append(stamp)
             }
@@ -166,7 +172,7 @@ struct SourceDescriptor: Sendable, Codable {
             guard let id = record["index"] as? Int, id >= 0, seen.insert(id).inserted else {
                 throw StudioError.message("Invalid stream identity.")
             }
-            return Stream(index: id, fields: record, timestamps: pts[id] ?? [])
+            return Stream(index: id, fields: record, timestamps: pts[id] ?? [], packetTiming: analyses[id])
         }
     }
 }

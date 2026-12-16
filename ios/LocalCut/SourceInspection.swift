@@ -24,7 +24,7 @@ enum SourceInspection {
         "format=format_name,start_time,duration",
         "stream=index,codec_type,codec_name,profile,width,height,pix_fmt,bits_per_raw_sample,avg_frame_rate,r_frame_rate,time_base,start_pts,duration_ts,color_primaries,color_transfer,color_space,color_range,channels,channel_layout,sample_rate",
         "stream_side_data=side_data_type,rotation,red_x,red_y,green_x,green_y,blue_x,blue_y,white_point_x,white_point_y,min_luminance,max_luminance,max_content,max_average,dv_profile,dv_level",
-        "packet=stream_index,pts"
+        "packet=stream_index,pts,dts,duration"
     ].joined(separator: ":")
 
     @MainActor
@@ -83,7 +83,7 @@ extension SourceInspection {
             let fields = Dictionary(pairs, uniquingKeysWith: { _, last in last })
             guard let raw = fields["stream_index"], let stream = Int(raw), stream >= 0, stream < 1024 else { return }
             var summary = summaries[stream] ?? CadenceEvidence(scope: .decodedWholeStream)
-            summary.consume(pts: fields["pts"].flatMap(Int64.init), dts: fields["pkt_dts"].flatMap(Int64.init))
+            summary.consume(pts: fields["pts"].flatMap(Int64.init), dts: fields["pkt_dts"].flatMap(Int64.init), duration: fields["duration"].flatMap(Int64.init))
             summaries[stream] = summary
         }
         while let data = try handle.read(upToCount: 65536), !data.isEmpty {

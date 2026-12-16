@@ -93,10 +93,16 @@ struct CadenceEvidence: Codable, Sendable {
     private(set) var reordered: Int64 = 0
     private(set) var minimumDelta: Int64?
     private(set) var maximumDelta: Int64?
+    private(set) var minimumFrameDuration: Int64?
+    private(set) var maximumFrameDuration: Int64?
     private(set) var firstPTS: Int64?
     private(set) var lastPTS: Int64?
     private var previousDTS: Int64?
-    mutating func consume(pts: Int64?, dts: Int64?) {
+    mutating func consume(pts: Int64?, dts: Int64?, duration: Int64? = nil) {
+        if let duration, duration > 0 {
+            minimumFrameDuration = min(minimumFrameDuration ?? duration, duration)
+            maximumFrameDuration = max(maximumFrameDuration ?? duration, duration)
+        }
         count += 1
         if dts == nil { missingDTS += 1 }
         if let dts, let previousDTS, dts < previousDTS { discontinuities += 1 }

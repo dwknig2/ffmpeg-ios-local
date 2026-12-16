@@ -75,6 +75,8 @@ struct RenderJob: Identifiable, Sendable, Codable {
     struct Recipe: Sendable, Codable {
         let engine: String
         let codec: String
+        let trimStart: MediaRatio.Timestamp?
+        let trimEnd: MediaRatio.Timestamp?
         let start: Double
         let end: Double
         let duration: Double
@@ -87,6 +89,10 @@ struct RenderJob: Identifiable, Sendable, Codable {
         init(project: EditingProject) {
             engine = project.exportEngine
             codec = project.codec
+            let clock = MediaRatio(1, 1_000_000)!
+            // UI seconds are quantized once at capture to FFmpeg's microsecond clock.
+            trimStart = Int64(exactly: (project.start * 1_000_000).rounded()).map { MediaRatio.Timestamp(ticks: $0, timeBase: clock) }
+            trimEnd = Int64(exactly: (project.end * 1_000_000).rounded()).map { MediaRatio.Timestamp(ticks: $0, timeBase: clock) }
             start = project.start
             end = project.end
             duration = project.duration
@@ -98,11 +104,12 @@ struct RenderJob: Identifiable, Sendable, Codable {
         }
 
         var hasValidRange: Bool {
-            FrameGeometry.validRange(start: start, end: end, duration: duration)
+            trimStart != nil && trimEnd != nil && FrameGeometry.validRange(start: start, end: end, duration: duration)
         }
 
         func renderDuration(test: Bool) -> Double {
-            let selected = end - start
+            guard let trimStart, let trimEnd, let delta = try? trimEnd.delta(from: trimStart) else { return 0 }
+            let selected = Double(delta.ticks) / 1_000_000
             return test ? min(10, selected) : selected
         }
 

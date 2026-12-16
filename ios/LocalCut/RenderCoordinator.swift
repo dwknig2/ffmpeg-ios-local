@@ -206,7 +206,7 @@ final class RenderCoordinator {
             }
             if cancellationRequested { throw CancellationError() }
             session.timeRange = CMTimeRange(
-                start: CMTime(seconds: recipe.start, preferredTimescale: 60000),
+                start: CMTime(value: recipe.trimStart!.ticks, timescale: 1_000_000),
                 duration: CMTime(seconds: recipe.renderDuration(test: test), preferredTimescale: 60000)
             )
             status = "Exporting \(recipe.codec)… Keep Local Cut open."

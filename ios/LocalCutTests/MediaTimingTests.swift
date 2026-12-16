@@ -65,6 +65,22 @@ final class TimingFixtureTests: XCTestCase {
             XCTAssertGreaterThan(video.count, 10)
         }
     }
+    func testNativeVFRNonzeroStartAndAudioOffset() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("vfr-\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await FFmpegService().execute(["-y", "-f", "lavfi", "-i", "testsrc2=size=64x64:rate=30",
+            "-itsoffset", "0.125", "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000",
+            "-t", "1", "-vf", "select='not(eq(mod(n,3),1))'", "-fps_mode", "vfr", "-c:v", "libx264", "-threads", "1",
+            "-c:a", "aac", "-output_ts_offset", "2", "-video_track_timescale", "120000", url.path])
+        let started = Date()
+        let summaries = try await SourceInspection.analyzeFrames(url)
+        print("LCUT-007A full frame scan seconds: \(Date().timeIntervalSince(started)); streams: \(summaries.count)")
+        XCTAssertEqual(summaries[0]?.classification, .irregular)
+        XCTAssertGreaterThan(summaries[0]?.firstPTS ?? 0, 0)
+        XCTAssertGreaterThan(summaries[1]?.firstPTS ?? 0, 0)
+        XCTAssertNotNil(summaries[0]?.minimumFrameDuration)
+    }
+
     func testStreamingAnalysisGapsDuplicatesMissingAndOffsets() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }

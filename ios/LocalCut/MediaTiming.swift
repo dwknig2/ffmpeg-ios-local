@@ -85,6 +85,7 @@ struct CadenceEvidence: Codable, Sendable {
     enum Scope: String, Codable, Sendable { case packetSample, decodedWholeStream }
     enum Classification: String, Codable, Sendable { case insufficient, uniformWithinOneTick, irregular, malformed }
     let scope: Scope
+    init(scope: Scope) { self.scope = scope }
     private(set) var count: Int64 = 0
     private(set) var missingPTS: Int64 = 0
     private(set) var missingDTS: Int64 = 0

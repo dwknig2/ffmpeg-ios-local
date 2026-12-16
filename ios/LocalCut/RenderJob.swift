@@ -104,7 +104,8 @@ struct RenderJob: Identifiable, Sendable, Codable {
         }
 
         var hasValidRange: Bool {
-            trimStart != nil && trimEnd != nil && FrameGeometry.validRange(start: start, end: end, duration: duration)
+            guard let trimStart, let trimEnd, trimEnd.ticks > trimStart.ticks else { return false }
+            return FrameGeometry.validRange(start: start, end: end, duration: duration)
         }
 
         func renderTicks(test: Bool) -> Int64 {

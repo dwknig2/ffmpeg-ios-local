@@ -28,7 +28,7 @@ Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven
 | LCUT-003 | Execution ownership | App-wide single-flight FFmpeg queue and job-scoped cancellation/callback filtering implemented; controlled cancellation and retry tests added. Native stress tests and callback coalescing remain open |
 | LCUT-004 | RenderJob v1 | Both engines use a frozen source, selection, file revision, recipe, backend and destination. Typed color and timing policies follow descriptor work |
 | LCUT-005 | Media descriptors | Original FFprobe stream descriptors, bounded PTS sampling and per-field evidence implemented. Full timeline mapping and frame-level metadata remain open |
-| LCUT-013 | Artifact validation | Pending; validated stream/layout/timing/color and atomic publication |
+| LCUT-013 | Artifact validation | Implemented; automated gate passed at 7d32591 in run 49518023592 (86 unit + 1 UI); [evidence and limits](LCUT-013-VERIFICATION.md). HDR/color preservation remains LCUT-007 |
 | LCUT-007 | HDR/rational timing | Pending; fixture-based validation before claiming preservation |
 | LCUT-006 | Typed operations/planner | Pending; lossless recipe migration and backend mapping |
 | LCUT-008 | Preview/persistence optimization | Pending; profile then coalesce and reuse |
@@ -40,10 +40,12 @@ Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven
 
 No new tests, CI or physical-device results are claimed by this document. Existing 49/49 device acceptance applies only to v0.2.1 build 4. Verify new source against simulator suite, unsigned build and package checks before device testing; preserve exact commit and IPA digest. Test A→B→A, stale proxy success/failure and original metadata, caption generation invalidation, FFmpeg queued/running cancellation, callback ownership, retry and no leaks. A proxy duration remains a playback approximation until source timing mapping is implemented. Reconcile release documentation without changing the release tag. No release until the applicable gates pass and licensing obligations are resolved.
 
-## LCUT-013 build 7 implementation (qualification pending)
+## LCUT-013 build 7 implementation (automated gate passed)
 
 `RenderArtifact`, `ArtifactValidating`/`ArtifactValidator`, `ArtifactValidationReport` and `ArtifactValidationError` define shared output validation. Exports are directories containing the original intended MP4 filename and a JSON provenance record; staging and publication use the same parent filesystem. `renamex_np(RENAME_EXCL)` is the publication commit point. The final filesystem revision checks and rename remain synchronous on the main actor to prevent selection/cancellation interleaving; inspection, decode, hashing and provenance serialization run asynchronously or on a utility executor.
 
 Required metadata must pass; unavailable optional fields remain indeterminate. Standard trim tolerance is two reported frame periods or 150 ms, capped at 500 ms, allowing frame rounding/AAC padding. Custom output does not inherit standard codec, trim, layout or audio assumptions; nonempty readable video and positive duration remain universal editor requirements. Complete decode establishes absence of reported decode errors, not visual fidelity. Container A/V bounds do not establish perceptual synchronization. Profile is recorded but not requested by current recipes; depth/color remain descriptive, not HDR preservation guarantees. Rational timing/color policy stays in LCUT-007.
 
 Artifact staging also rejects extra custom output operands and file-writing options/scripts. Custom arguments now support an explicit single-output option list and linear filter subset; unsupported options fail before FFmpeg execution. This is destination confinement for LCUT-013, not complete LCUT-011 dependency/security qualification.
+
+Qualified implementation/verification commit: `7d32591b995be2b71b452861c8f998ef2552d26f`. Run `49518023592` and independent IPA inspection passed; see [verification record](LCUT-013-VERIFICATION.md) for artifact IDs, hashes and the LCUT-007 checkpoint. Historical device acceptance remains attributed only to v0.2.1 build 4.

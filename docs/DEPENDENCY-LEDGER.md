@@ -24,3 +24,11 @@ The [qualification run](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs
 - Recover and archive the exact source trees, patches, toolchain identifiers, build options and installation instructions. Verify a clean rebuild and review distribution terms and corresponding source availability before another release. The inventory is incomplete.
 - Separate the publishing job from PR validation. The build workflow currently declares contents write at workflow scope. Review permissions and action pins separately before changing the publication path.
 - Restrict expert arguments through a tested option and operand policy before treating custom FFmpeg output as confined to a single destination.
+
+## LCUT-013 build 7
+
+Artifact hashing uses Apple's system CryptoKit SHA-256 with 1 MiB reads; no third-party production dependency was added. Atomic publication uses Darwin's exclusive rename on the existing export filesystem. Native FFmpeg pins, framework inventory and signing behavior are unchanged. The package verifier now compares all eight embedded device executable SHA-256 values to this inventory and verifies ARM64, version/build and both scene registrations.
+
+The custom argument path now rejects additional output operands, file-writing options/scripts, secondary inputs and filters outside an explicit linear subset. This establishes the staged destination boundary for this increment; broader LCUT-011 source/license/security qualification remains open. Final run/artifact/digest evidence is recorded in [LCUT-013 verification](LCUT-013-VERIFICATION.md).
+
+Qualified build 7: implementation/verification commit `7d32591b995be2b71b452861c8f998ef2552d26f`, run `49518023592`, unsigned IPA artifact `16868057872`, test results `16868457914`. Independent ZIP SHA-256 `aaa696e0223ac4654020226edca398636c1b4fadc51e5586b6a53b683262b0a2`; IPA SHA-256 `0e4f3743363236bee54bd8f674642fd0a82d8a4d163b6d2799c9b7902ffa24d1`. All eight embedded executable hashes match the inventory. The package identifies as 0.3.0 (7) and registers both scenes. No v0.3.0 physical-device acceptance is claimed.

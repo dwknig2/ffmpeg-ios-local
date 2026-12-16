@@ -151,6 +151,8 @@ struct FFmpegOptions: Codable {
     var width = 0
     var scaleFilter = "Lanczos"
     var fps = 0
+    var fractionalRate: MediaRatio? = nil
+    var timingPolicy: TimingPolicy { fractionalRate.map { .constantRate($0) } ?? (fps > 0 ? .constantRate(MediaRatio(Int64(fps), 1)!) : .preserve) }
     var rotation = "None"
     var flip = "None"
     var audio = "Encode"
@@ -171,7 +173,7 @@ struct FFmpegOptions: Codable {
         case denoise, strength, temporalWindow, deinterlace, deblock, deband, deflicker, stabilize
         case brightness, contrast, gamma, saturation, sharpen, width, scaleFilter, fps, rotation, flip
         case audio, audioBitrate, audioDenoise, audioNoiseReduction, volume, normalize, channels
-        case stripMetadata, custom, useCustom
+        case stripMetadata, custom, useCustom, fractionalRate
     }
 
     /// Recipes written by older releases do not contain the newer filter settings.
@@ -201,6 +203,7 @@ struct FFmpegOptions: Codable {
         width = try values.decodeIfPresent(Int.self, forKey: .width) ?? width
         scaleFilter = try values.decodeIfPresent(String.self, forKey: .scaleFilter) ?? scaleFilter
         fps = try values.decodeIfPresent(Int.self, forKey: .fps) ?? fps
+        fractionalRate = try values.decodeIfPresent(MediaRatio.self, forKey: .fractionalRate)
         rotation = try values.decodeIfPresent(String.self, forKey: .rotation) ?? rotation
         flip = try values.decodeIfPresent(String.self, forKey: .flip) ?? flip
         audio = try values.decodeIfPresent(String.self, forKey: .audio) ?? audio
@@ -255,7 +258,8 @@ struct FFmpegOptions: Codable {
         filters.append("scale=\(dimensions):scaler=\(scaler)")
         if sharpen > 0 { filters.append("unsharp=5:5:\(sharpen):5:5:0") }
         args += ["-vf", filters.joined(separator: ",")]
-        if fps > 0 { args += ["-r", String(fps)] }
+        if let fractionalRate { args += ["-r", fractionalRate.description, "-fps_mode", "cfr"] }
+        else if fps > 0 { args += ["-r", String(fps)] }
         let hevc = codec == "HEVC", hardware = encoder == "VideoToolbox"
         args += ["-c:v", hardware ? (hevc ? "hevc_videotoolbox" : "h264_videotoolbox") : (hevc ? "libx265" : "libx264"), "-pix_fmt", "yuv420p"]
         if hardware || rateControl == "Bitrate" { args += ["-b:v", "\(Int(bitrate))k"] }

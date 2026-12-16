@@ -24,5 +24,12 @@
         } withLogCallback:^(Log *entry) {} onDispatchQueue:dispatch_get_global_queue(QOS_CLASS_UTILITY, 0) withTimeout:5000];
     return [session getSessionId];
 }
++ (int64_t)scanArguments:(NSArray<NSString *> *)arguments completion:(void (^)(int))completion {
+    FFprobeSession *session = [FFprobeKit executeWithArgumentsAsync:arguments withCompleteCallback:^(FFprobeSession *finished) {
+        ReturnCode *code = [finished getReturnCode];
+        completion(code ? [code getValue] : -1);
+    }];
+    return [session getSessionId];
+}
 + (void)cancelSession:(int64_t)sessionID { [FFmpegKit cancel:(long)sessionID]; }
 @end

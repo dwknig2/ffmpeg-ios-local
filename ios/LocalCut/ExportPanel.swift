@@ -100,6 +100,13 @@ private struct ExportSettings: View {
                 Text("Keep original").tag(0)
                 ForEach([15, 24, 25, 30, 50, 60], id: \.self) { Text("\($0) fps").tag($0) }
             }
+            Picker("Fractional frame rate", selection: Binding(
+                get: { project.ffmpeg.fractionalRate?.description ?? "" },
+                set: { project.ffmpeg.fractionalRate = MediaRatio($0) }
+            )) {
+                Text("Use selection above").tag("")
+                ForEach(["24000/1001", "30000/1001", "60000/1001"], id: \.self) { Text($0).tag($0) }
+            }
             Toggle("Strip metadata", isOn: $project.ffmpeg.stripMetadata)
         }
     }

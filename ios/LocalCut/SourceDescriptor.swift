@@ -30,8 +30,8 @@ struct MediaRatio: Sendable, Equatable, Codable, CustomStringConvertible {
         let parts = string.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 2, let n = Int64(parts[0]), let d = Int64(parts[1]),
               n > 0, d > 0 else { return nil }
-        numerator = n
-        denominator = d
+        guard let canonical = MediaRatio(n, d) else { return nil }
+        self = canonical
     }
 }
 
@@ -50,6 +50,7 @@ struct SourceDescriptor: Sendable, Codable {
         let averageRate, nominalRate, timeBase: Evidence<MediaRatio>
         let startPTS, durationTicks: Evidence<Int64>
         let cadence: Evidence<String>
+        let timing: CadenceEvidence
         let primaries, transfer, matrix, range, hdr: Evidence<String>
         let sideData: Evidence<[String]>
         let rotation: Evidence<Double>
@@ -77,6 +78,9 @@ struct SourceDescriptor: Sendable, Codable {
             timeBase = field("time_base", MediaRatio.init)
             startPTS = field("start_pts", Int64.init)
             durationTicks = field("duration_ts") { Int64($0).flatMap { $0 > 0 ? $0 : nil } }
+            var analysis = CadenceEvidence(scope: .packetSample)
+            for pts in timestamps { analysis.consume(pts: pts, dts: nil) }
+            timing = analysis
             cadence = kind.value == "video" ? Self.sampleCadence(timestamps) : .unknown
             primaries = string("color_primaries")
             transfer = string("color_transfer")

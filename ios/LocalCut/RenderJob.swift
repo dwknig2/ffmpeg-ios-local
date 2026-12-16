@@ -24,6 +24,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
     let revision: Revision
     let proxyDuration: Double?
     let descriptor: SourceDescriptor?
+    var proxyTiming: ProxyTimingEvidence { proxyDuration == nil ? .originalTimeline : .approximateUnmapped }
     let recipe: Recipe
     let backend: Backend
     let test: Bool
@@ -80,6 +81,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
         let crop: CropMode
         let cropPosition: Double
         let options: FFmpegOptions
+        var timingPolicy: TimingPolicy { options.timingPolicy }
 
         @MainActor
         init(project: EditingProject) {

@@ -107,14 +107,15 @@ struct RenderJob: Identifiable, Sendable, Codable {
             trimStart != nil && trimEnd != nil && FrameGeometry.validRange(start: start, end: end, duration: duration)
         }
 
-        func renderDuration(test: Bool) -> Double {
+        func renderTicks(test: Bool) -> Int64 {
             guard let trimStart, let trimEnd, let delta = try? trimEnd.delta(from: trimStart) else { return 0 }
-            let selected = Double(delta.ticks) / 1_000_000
-            return test ? min(10, selected) : selected
+            return test ? min(10_000_000, delta.ticks) : delta.ticks
         }
 
+        func renderDuration(test: Bool) -> Double { Double(renderTicks(test: test)) / 1_000_000 }
+
         func arguments(input: URL, output: URL, test: Bool) throws -> [String] {
-            try options.arguments(input: input, output: output, start: start,
+            try options.arguments(input: input, output: output, start: Double(trimStart?.ticks ?? 0) / 1_000_000,
                                   duration: renderDuration(test: test), crop: crop, position: cropPosition)
         }
     }

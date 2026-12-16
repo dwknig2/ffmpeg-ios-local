@@ -65,6 +65,16 @@ final class TimingFixtureTests: XCTestCase {
             XCTAssertGreaterThan(video.count, 10)
         }
     }
+    func testRationalTrimCaptureRejectsUnrepresentableUISeconds() throws {
+        let project = EditingProject()
+        project.reset(for: 10)
+        project.setTrim(start: 0.123456, end: 1.234567)
+        let recipe = RenderJob.Recipe(project: project)
+        XCTAssertEqual(recipe.trimStart?.ticks, 123456)
+        XCTAssertEqual(recipe.renderTicks(test: false), 1111111)
+        project.start = .nan
+        XCTAssertFalse(RenderJob.Recipe(project: project).hasValidRange)
+    }
     func testNativeVFRNonzeroStartAndAudioOffset() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("vfr-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: url) }

@@ -120,6 +120,8 @@ jobs:
           printf 'FFmpeg source: arthenica/FFmpeg n9.1\n' >> build/provenance.txt
           printf 'Compatibility patches: omit removed --disable-opengl option and two unused headers removed in FFmpeg n9.1\n' >> build/provenance.txt
           printf 'Build: GPL, x264, x265, iOS VideoToolbox, arm64 device and simulator\n' >> build/provenance.txt
+      - name: Enable candidate x265 8 and 10 bit implementations
+        run: python3 ios/enable_x265_multilib.py build/ffmpeg-kit-next
       - name: Install Nix
         uses: cachix/install-nix-action@v31
         with:
@@ -200,6 +202,8 @@ jobs:
                   assert any('/Frameworks/' + name + '.framework/' in path for path in ipa.namelist()), name + ' is missing from IPA'
               print('Verified candidate FFmpeg frameworks in unsigned IPA', info['CFBundleShortVersionString'])
           PYTHON
+      - name: Record candidate color capability build
+        run: echo "x265 configuration: static multilib 8-bit plus namespaced 10-bit; LCUT-007" >> build/provenance.txt
       - name: Package candidate frameworks and provenance
         run: |
           set -euo pipefail

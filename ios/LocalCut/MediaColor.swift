@@ -16,12 +16,21 @@ struct MediaColor: Codable, Sendable {
     let mastering: Evidence<[String: String]>
     let contentLight: Evidence<[String: String]>
     let dynamicMetadataDetected: Bool
+    let unrecognizedTags: [String: String]
 
     init(stream: SourceDescriptor.Stream) {
         primaries = stream.primaries.value.flatMap(Primaries.init(rawValue:)).map(Evidence.observed) ?? .unknown
         transfer = stream.transfer.value.flatMap(Transfer.init(rawValue:)).map(Evidence.observed) ?? .unknown
         matrix = stream.matrix.value.flatMap(Matrix.init(rawValue:)).map(Evidence.observed) ?? .unknown
         range = stream.range.value.flatMap(Range.init(rawValue:)).map(Evidence.observed) ?? .unknown
+        var unsupported: [String: String] = [:]
+        for (key, raw, recognized) in [("primaries", stream.primaries.value, primaries.value != nil),
+                                      ("transfer", stream.transfer.value, transfer.value != nil),
+                                      ("matrix", stream.matrix.value, matrix.value != nil),
+                                      ("range", stream.range.value, range.value != nil)] {
+            if let raw, !recognized, !["unknown", "unspecified", "reserved"].contains(raw) { unsupported[key] = raw }
+        }
+        unrecognizedTags = unsupported
         pixelFormat = stream.pixelFormat
         bitDepth = stream.bitDepth
         switch stream.pixelFormat.value ?? "" {
@@ -83,6 +92,7 @@ struct ColorExecution: Codable, Sendable {
                         options: FFmpegOptions) throws -> Self {
         func reject(_ reason: String) -> StudioError { .message("Color policy: " + reason) }
         guard source.classification != .contradictory else { throw reject("Contradictory source metadata requires correction before export.") }
+        guard source.unrecognizedTags.isEmpty else { throw reject("Known source color tags are unsupported; they cannot be interpreted as missing metadata.") }
         let hdr = source.classification == .pq || source.classification == .hlg
         if source.dynamicMetadataDetected { throw reject("Dolby Vision/HDR10+ preservation is not qualified.") }
         if backend == .apple && (hdr || (source.bitDepth.value ?? 8) > 8) {
@@ -95,7 +105,7 @@ struct ColorExecution: Codable, Sendable {
             throw reject("Apple full-range preservation is not qualified; explicitly select Rec.709 SDR conversion.")
         }
         if policy == .interpret709 {
-            guard !hdr, source.bitDepth.value == 8 else { throw reject("SDR interpretation cannot discard known HDR or high bit depth.") }
+            guard !hdr, source.bitDepth.value == 8, source.primaries.value == nil || source.primaries.value == .bt709, source.transfer.value == nil || source.transfer.value == .bt709, source.matrix.value == nil || source.matrix.value == .bt709 else { throw reject("SDR interpretation cannot discard known HDR or high bit depth.") }
             return Self(policy: policy, inputRange: source.range.value?.rawValue ?? "tv", pixelFormat: "yuv420p", primaries: "bt709", transfer: "bt709", matrix: "bt709", range: "tv", profile: nil,
                 conversion: "scale=in_range=\(source.range.value?.rawValue ?? "tv"):out_range=tv:in_color_matrix=bt709:out_color_matrix=bt709",
                 mastering: nil, contentLight: nil, limitations: ["User explicitly interpreted unknown fields as Rec.709; this is not verified source preservation."])
@@ -206,6 +216,6 @@ enum PQToneMap {
     }
     static func filter(lut: URL, inputRange: String) throws -> String {
         guard !lut.path.contains("'"), !lut.path.contains(":"), !lut.path.contains("\\") else { throw StudioError.message("Unsupported LUT path.") }
-        return "scale=in_color_matrix=bt2020:in_range=\(inputRange):out_range=pc,format=gbrp16le,lut3d=file='\(lut.path)':interp=tetrahedral,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+        return "scale=in_color_matrix=bt2020:in_range=\(inputRange):out_range=pc,format=gbrp16le,lut3d=file='\(lut.path)':interp=tetrahedral,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL"
     }
 }

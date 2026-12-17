@@ -31,6 +31,12 @@ final class MediaColorTests: XCTestCase {
         options.codec = "HEVC"; options.brightness = 0.1
         XCTAssertThrowsError(try ColorExecution.resolve(source: pq, policy: .preserve, backend: .ffmpeg, options: options))
     }
+    func testUnsupportedAndDynamicTagsCannotBeReinterpreted() throws {
+        let options = FFmpegOptions()
+        XCTAssertThrowsError(try ColorExecution.resolve(source: Self.source(transfer: "smpte170m"), policy: .interpret709, backend: .ffmpeg, options: options))
+        XCTAssertThrowsError(try ColorExecution.resolve(source: Self.source(primaries: "bt2020"), policy: .interpret709, backend: .ffmpeg, options: options))
+        XCTAssertThrowsError(try ColorExecution.resolve(source: Self.source(sideData: [["side_data_type": "DOVI configuration record"]]), policy: .preserve, backend: .ffmpeg, options: options))
+    }
     func testRangeConversionIsNotJustTagging() throws {
         let plan = try ColorExecution.resolve(source: Self.source(range: "pc"), policy: .sdr709, backend: .ffmpeg, options: FFmpegOptions())
         XCTAssertEqual(plan.range, "tv")
@@ -84,6 +90,19 @@ final class ColorFixtureTests: XCTestCase {
             }
             try await FFmpegService().execute(["-y", "-i", output.path, "-frames:v", "1", "-pix_fmt", "yuv420p10le", "-f", "rawvideo", decoded.path])
             XCTAssertEqual(try Data(contentsOf: decoded), bytes, "Lossless neutral patch must retain samples, not only tags")
+            if transfer == "smpte2084" {
+                let lut = folder.appendingPathComponent("tone.cube"), sdr = folder.appendingPathComponent("sdr.mp4")
+                try await Task.detached { try PQToneMap.write(to: lut) }.value
+                let mapped = try ColorExecution.resolve(source: video.color, policy: .toneMapPQ1000, backend: .ffmpeg, options: options)
+                try await FFmpegService().execute(["-y", "-i", output.path, "-vf", try PQToneMap.filter(lut: lut, inputRange: "tv"),
+                    "-frames:v", "1", "-c:v", "libx264", "-threads", "1", "-qp", "0", "-pix_fmt", "yuv420p"] + mapped.metadataArguments + [sdr.path])
+                let inspected = try await SourceInspection.read(sdr, selection: MediaSelection(mediaID: UUID(), generation: UUID()))
+                let color = try XCTUnwrap(inspected.streams.first?.color)
+                XCTAssertEqual(color.classification, .sdr)
+                XCTAssertEqual(color.transfer.value, .bt709)
+                XCTAssertNil(color.mastering.value)
+                XCTAssertNil(color.contentLight.value)
+            }
         }
     }
     func testAppleSDRAndFullRangeConversionDecodedSamples() async throws {

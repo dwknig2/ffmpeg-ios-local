@@ -67,6 +67,7 @@ enum OutputColorPolicy: String, Codable, Sendable, CaseIterable {
 
 struct ColorExecution: Codable, Sendable {
     let policy: OutputColorPolicy
+    let inputRange: String
     let pixelFormat: String
     let primaries: String
     let transfer: String
@@ -87,9 +88,15 @@ struct ColorExecution: Codable, Sendable {
         if backend == .apple && (hdr || (source.bitDepth.value ?? 8) > 8) {
             throw reject("The Apple composition path is qualified only for 8-bit Rec.709 SDR. Select software FFmpeg for qualified HDR preservation.")
         }
+        if policy == .preserve && source.chroma.value != "4:2:0" {
+            throw reject("Source chroma format is not qualified for preservation.")
+        }
+        if backend == .apple && policy == .preserve && source.range.value == .pc {
+            throw reject("Apple full-range preservation is not qualified; explicitly select Rec.709 SDR conversion.")
+        }
         if policy == .interpret709 {
-            guard !hdr, (source.bitDepth.value ?? 8) <= 8 else { throw reject("SDR interpretation cannot discard known HDR or high bit depth.") }
-            return Self(policy: policy, pixelFormat: "yuv420p", primaries: "bt709", transfer: "bt709", matrix: "bt709", range: "tv", profile: nil,
+            guard !hdr, source.bitDepth.value == 8 else { throw reject("SDR interpretation cannot discard known HDR or high bit depth.") }
+            return Self(policy: policy, inputRange: source.range.value?.rawValue ?? "tv", pixelFormat: "yuv420p", primaries: "bt709", transfer: "bt709", matrix: "bt709", range: "tv", profile: nil,
                 conversion: "scale=in_range=\(source.range.value?.rawValue ?? "tv"):out_range=tv:in_color_matrix=bt709:out_color_matrix=bt709",
                 mastering: nil, contentLight: nil, limitations: ["User explicitly interpreted unknown fields as Rec.709; this is not verified source preservation."])
         }
@@ -98,17 +105,17 @@ struct ColorExecution: Codable, Sendable {
         if hdr {
             guard backend == .ffmpeg, options.encoder == "Software" else { throw reject("HDR is not qualified through VideoToolbox or Apple composition.") }
             guard depth == 10, source.primaries.value == .bt2020, source.matrix.value == .bt2020nc else { throw reject("HDR requires qualified 10-bit BT.2020 nonconstant-luminance input.") }
-            guard !options.hasColorSensitiveEffects else { throw reject("HDR cleanup/color filters are not qualified; disable them before preserving or tone mapping.") }
             if policy == .toneMapPQ1000 {
                 guard source.classification == .pq else { throw reject("This tone mapper accepts PQ only; HLG conversion is not qualified.") }
-                return Self(policy: policy, pixelFormat: "yuv420p", primaries: "bt709", transfer: "bt709", matrix: "bt709", range: "tv", profile: nil,
+                return Self(policy: policy, inputRange: source.range.value?.rawValue ?? "tv", pixelFormat: "yuv420p", primaries: "bt709", transfer: "bt709", matrix: "bt709", range: "tv", profile: nil,
                     conversion: "pq-reinhard-lut", mastering: nil, contentLight: nil,
                     limitations: ["Explicit 1000-nit white-point Reinhard mapping; BT.2020 to Rec.709 matrix and output gamut clipping; dynamic HDR unsupported."])
             }
+            guard !options.hasColorSensitiveEffects else { throw reject("HDR cleanup/color filters are not qualified; choose explicit tone mapping or disable them.") }
             guard options.codec == "HEVC", policy == .preserve || (policy == .hdrPQ && source.classification == .pq) || (policy == .hdrHLG && source.classification == .hlg) else {
                 throw reject("HDR output requires HEVC Main10 and a matching source transfer; SDR requires explicit tone mapping.")
             }
-            return Self(policy: policy, pixelFormat: "yuv420p10le", primaries: "bt2020", transfer: source.transfer.value!.rawValue,
+            return Self(policy: policy, inputRange: source.range.value?.rawValue ?? "tv", pixelFormat: "yuv420p10le", primaries: "bt2020", transfer: source.transfer.value!.rawValue,
                 matrix: "bt2020nc", range: source.range.value!.rawValue, profile: "main10", conversion: nil,
                 mastering: source.mastering.value, contentLight: source.contentLight.value,
                 limitations: ["Static color/metadata only; no Dolby Vision/HDR10+ or physical HDR-display qualification."])
@@ -119,10 +126,34 @@ struct ColorExecution: Codable, Sendable {
             throw reject("This SDR combination is not qualified. No implicit primary/transfer or bit-depth conversion is allowed.")
         }
         let outputRange = policy == .preserve ? source.range.value!.rawValue : "tv"
-        return Self(policy: policy, pixelFormat: depth == 10 ? "yuv420p10le" : "yuv420p", primaries: "bt709", transfer: "bt709", matrix: "bt709", range: outputRange,
+        return Self(policy: policy, inputRange: source.range.value?.rawValue ?? "tv", pixelFormat: depth == 10 ? "yuv420p10le" : "yuv420p", primaries: "bt709", transfer: "bt709", matrix: "bt709", range: outputRange,
             profile: depth == 10 ? "main10" : nil,
             conversion: source.range.value!.rawValue == outputRange ? nil : "scale=in_range=pc:out_range=tv:in_color_matrix=bt709:out_color_matrix=bt709",
             mastering: nil, contentLight: nil, limitations: ["Decoded-sample fixture qualification; physical-device routing/display qualification remains separate."])
+    }
+
+    func x265Metadata() throws -> String? {
+        var values: [String] = []
+        func number(_ raw: String?, scale: Double) throws -> Int {
+            guard let raw else { throw StudioError.message("Incomplete mastering-display metadata.") }
+            let parts = raw.split(separator: "/")
+            guard !parts.isEmpty else { throw StudioError.message("Empty mastering-display metadata.") }
+            guard let numerator = Double(parts[0]), parts.count <= 2 else { throw StudioError.message("Invalid mastering-display metadata.") }
+            let denominator = parts.count == 2 ? (Double(parts[1]) ?? 0) : 1
+            let scaled = numerator / denominator * scale
+            guard scaled.isFinite, scaled >= 0, scaled <= Double(UInt32.max) else { throw StudioError.message("Unsupported mastering-display metadata.") }
+            return Int(scaled.rounded())
+        }
+        if let mastering {
+            let g = try "G(\(number(mastering["green_x"], scale: 50000)),\(number(mastering["green_y"], scale: 50000)))"
+            let b = try "B(\(number(mastering["blue_x"], scale: 50000)),\(number(mastering["blue_y"], scale: 50000)))"
+            let r = try "R(\(number(mastering["red_x"], scale: 50000)),\(number(mastering["red_y"], scale: 50000)))"
+            let white = try "WP(\(number(mastering["white_point_x"], scale: 50000)),\(number(mastering["white_point_y"], scale: 50000)))"
+            let light = try "L(\(number(mastering["max_luminance"], scale: 10000)),\(number(mastering["min_luminance"], scale: 10000)))"
+            values.append("master-display=" + g + b + r + white + light)
+        }
+        if let contentLight { values.append(try "max-cll=\(number(contentLight["max_content"], scale: 1)),\(number(contentLight["max_average"], scale: 1))") }
+        return values.isEmpty ? nil : values.joined(separator: ":")
     }
 
     var metadataArguments: [String] {

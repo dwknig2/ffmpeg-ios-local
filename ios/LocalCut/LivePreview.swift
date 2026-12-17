@@ -151,7 +151,7 @@ final class LivePreviewCoordinator {
         }
     }
 
-    static func makeComposition(asset: AVAsset, settings: LivePreviewSettings) async throws -> AVMutableVideoComposition {
+    static func makeComposition(asset: AVAsset, settings: LivePreviewSettings, color: ColorExecution? = nil) async throws -> AVMutableVideoComposition {
         let tracks = try await asset.loadTracks(withMediaType: .video)
         guard let track = tracks.first else { throw StudioError.message("No video track for live preview.") }
         let naturalSize = try await track.load(.naturalSize)
@@ -162,7 +162,11 @@ final class LivePreviewCoordinator {
             crop: settings.crop,
             verticalPosition: settings.cropPosition
         )
-        let context = CIContext()
+        let context: CIContext
+        if color != nil {
+            context = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+                .outputColorSpace: CGColorSpace(name: CGColorSpace.itur_709)!, .workingFormat: CIFormat.RGBAh.rawValue])
+        } else { context = CIContext() }
 
         return try await withCheckedThrowingContinuation { continuation in
             AVMutableVideoComposition.videoComposition(
@@ -180,6 +184,11 @@ final class LivePreviewCoordinator {
                         continuation.resume(throwing: error)
                     } else if let composition {
                         composition.renderSize = Self.outputSize(geometry.size, rotation: settings.rotation)
+                        if color != nil {
+                            composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+                            composition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+                            composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+                        }
                         continuation.resume(returning: composition)
                     } else {
                         continuation.resume(throwing: StudioError.message("AVFoundation could not prepare a live preview."))

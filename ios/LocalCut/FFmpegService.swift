@@ -234,7 +234,7 @@ struct FFmpegOptions: Codable {
         if let color, let conversion = color.conversion {
             if conversion == "pq-reinhard-lut" {
                 guard let toneMapLUT else { throw StudioError.message("Tone mapping requires an owned LUT.") }
-                filters.append(try PQToneMap.filter(lut: toneMapLUT, inputRange: "tv"))
+                filters.append(try PQToneMap.filter(lut: toneMapLUT, inputRange: color.inputRange))
             } else { filters.append(conversion) }
         }
         if deinterlace == "BWDIF" {
@@ -277,6 +277,10 @@ struct FFmpegOptions: Codable {
             args += ["-preset", preset]
             if threads > 0 { args += ["-threads", String(threads)] }
             if hevc && threads > 0 { args += ["-x265-params", "pools=\(threads):frame-threads=\(min(threads,4))"] }
+        }
+        if hevc && !hardware, let metadata = try color?.x265Metadata() {
+            if let index = args.firstIndex(of: "-x265-params") { args[index + 1] += ":" + metadata }
+            else { args += ["-x265-params", metadata] }
         }
         if hevc { args += ["-tag:v", "hvc1"] }
         if audio == "Remove" { args += ["-an"] }

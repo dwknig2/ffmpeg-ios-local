@@ -1,11 +1,12 @@
+import AVFoundation
 import XCTest
 @testable import LocalCut
 
 final class MediaColorTests: XCTestCase {
-    static func source(transfer: String = "bt709", primaries: String = "bt709", depth: Int = 8, range: String = "tv") -> MediaColor {
+    static func source(transfer: String = "bt709", primaries: String = "bt709", depth: Int = 8, range: String = "tv", sideData: [[String: Any]] = []) -> MediaColor {
         let stream = SourceDescriptor.Stream(index: 0, fields: ["color_primaries": primaries, "color_transfer": transfer,
             "color_space": primaries == "bt2020" ? "bt2020nc" : "bt709", "color_range": range,
-            "pix_fmt": depth == 10 ? "yuv420p10le" : "yuv420p", "bits_per_raw_sample": depth], timestamps: [])
+            "pix_fmt": depth == 10 ? "yuv420p10le" : "yuv420p", "bits_per_raw_sample": depth, "side_data_list": sideData], timestamps: [])
         return stream.color
     }
     func testUnknownAndContradictoryColorAreNotSDR() throws {
@@ -65,17 +66,64 @@ final class ColorFixtureTests: XCTestCase {
             }
             try bytes.write(to: source)
             var options = FFmpegOptions(); options.crf = 0; options.threads = 1; options.preset = "ultrafast"
-            let plan = try ColorExecution.resolve(source: MediaColorTests.source(transfer: transfer, primaries: "bt2020", depth: 10), policy: .preserve, backend: .ffmpeg, options: options)
+            let metadata: [[String: Any]] = transfer == "smpte2084" ? [
+                ["side_data_type": "Mastering display metadata", "green_x": "8500/50000", "green_y": "39850/50000", "blue_x": "6550/50000", "blue_y": "2300/50000", "red_x": "35400/50000", "red_y": "14600/50000", "white_point_x": "15635/50000", "white_point_y": "16450/50000", "max_luminance": "1000/1", "min_luminance": "5/1000"],
+                ["side_data_type": "Content light level metadata", "max_content": 1000, "max_average": 400]
+            ] : []
+            let plan = try ColorExecution.resolve(source: MediaColorTests.source(transfer: transfer, primaries: "bt2020", depth: 10, sideData: metadata), policy: .preserve, backend: .ffmpeg, options: options)
+            let encoderMetadata = try plan.x265Metadata().map { ":" + $0 } ?? ""
             try await FFmpegService().execute(["-y", "-f", "rawvideo", "-pixel_format", "yuv420p10le", "-video_size", "64x64", "-framerate", "24", "-i", source.path,
-                "-frames:v", "1", "-c:v", "libx265", "-x265-params", "lossless=1:pools=1:frame-threads=1", "-pix_fmt", plan.pixelFormat] + plan.metadataArguments + [output.path])
+                "-frames:v", "1", "-c:v", "libx265", "-x265-params", "lossless=1:pools=1:frame-threads=1" + encoderMetadata, "-pix_fmt", plan.pixelFormat] + plan.metadataArguments + [output.path])
             let descriptor = try await SourceInspection.read(output, selection: MediaSelection(mediaID: UUID(), generation: UUID()))
             let video = try XCTUnwrap(descriptor.streams.first)
             XCTAssertEqual(video.bitDepth.value, 10)
             XCTAssertEqual(video.transfer.value, transfer)
+            if transfer == "smpte2084" {
+                XCTAssertNotNil(video.color.mastering.value)
+                XCTAssertEqual(video.color.contentLight.value?["max_content"], "1000")
+            }
             try await FFmpegService().execute(["-y", "-i", output.path, "-frames:v", "1", "-pix_fmt", "yuv420p10le", "-f", "rawvideo", decoded.path])
             XCTAssertEqual(try Data(contentsOf: decoded), bytes, "Lossless neutral patch must retain samples, not only tags")
         }
     }
+    func testAppleSDRAndFullRangeConversionDecodedSamples() async throws {
+        for range in ["tv", "pc"] {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let raw = folder.appendingPathComponent("source.yuv"), source = folder.appendingPathComponent("source.mp4")
+            let output = folder.appendingPathComponent("apple.mp4"), decoded = folder.appendingPathComponent("decoded.yuv")
+            try Data(repeating: 128, count: 64 * 64 * 3 / 2).write(to: raw)
+            try await FFmpegService().execute(["-y", "-stream_loop", "-1", "-f", "rawvideo", "-pixel_format", "yuv420p", "-video_size", "64x64", "-framerate", "24", "-i", raw.path,
+                "-t", "0.5", "-c:v", "libx264", "-threads", "1", "-qp", "0", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", range, source.path])
+            let asset = AVURLAsset(url: source)
+            var options = FFmpegOptions(); options.codec = "H.264"
+            let plan = try ColorExecution.resolve(source: MediaColorTests.source(range: range), policy: .sdr709, backend: .apple, options: options)
+            let composition = try await LivePreviewCoordinator.makeComposition(asset: asset, settings: LivePreviewSettings(crop: .original, cropPosition: 0.5, exportEngine: "Apple", options: options), color: plan)
+            let session = try XCTUnwrap(AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality))
+            session.outputURL = output; session.outputFileType = .mp4; session.videoComposition = composition
+            await withCheckedContinuation { continuation in session.exportAsynchronously { continuation.resume() } }
+            XCTAssertEqual(session.status, .completed, session.error?.localizedDescription ?? "")
+            let descriptor = try await SourceInspection.read(output, selection: MediaSelection(mediaID: UUID(), generation: UUID()))
+            XCTAssertEqual(descriptor.streams.first?.primaries.value, "bt709")
+            try await FFmpegService().execute(["-y", "-i", output.path, "-frames:v", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", decoded.path])
+            let value = try Data(contentsOf: decoded)[0]
+            XCTAssertEqual(Double(value), range == "tv" ? 128 : 16 + 219 * 128 / 255, accuracy: 3)
+        }
+    }
+
+    func testSoftwareFullRangeConversionDecodedSamples() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let raw = folder.appendingPathComponent("source.yuv"), output = folder.appendingPathComponent("converted.yuv")
+        try Data(repeating: 128, count: 64 * 64 * 3 / 2).write(to: raw)
+        let plan = try ColorExecution.resolve(source: MediaColorTests.source(range: "pc"), policy: .sdr709, backend: .ffmpeg, options: FFmpegOptions())
+        try await FFmpegService().execute(["-y", "-f", "rawvideo", "-pixel_format", "yuv420p", "-video_size", "64x64", "-i", raw.path,
+            "-vf", try XCTUnwrap(plan.conversion), "-frames:v", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", output.path])
+        XCTAssertEqual(Double(try Data(contentsOf: output)[0]), 16 + 219 * 128 / 255, accuracy: 1)
+    }
+
     func testNativePQToSDRChangesDecodedSamples() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

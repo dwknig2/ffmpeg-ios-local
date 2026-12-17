@@ -37,8 +37,26 @@ enum SourceInspection {
                                    "-read_intervals", "%+#512", "-show_entries", entries,
                                    "-of", "json", "-i", url.path])
         guard let data = runner.data else { throw StudioError.message("Source inspection unavailable.") }
+        let colorRunner = ProbeRunner()
+        let colorService = FFmpegService(runner: colorRunner)
+        try await colorService.execute(["-v", "error", "-protocol_whitelist", "file", "-read_intervals", "%+#32",
+            "-show_entries", "stream=index:frame=stream_index:frame_side_data=side_data_type,red_x,red_y,green_x,green_y,blue_x,blue_y,white_point_x,white_point_y,min_luminance,max_luminance,max_content,max_average,dv_profile,dv_level",
+            "-of", "json", "-i", url.path])
+        let frameData = colorRunner.data
         let descriptor = try await Task.detached(priority: .utility) {
-            try SourceDescriptor(data: data, selection: selection, revision: revision)
+            var root = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            if let frameData, let frames = (try JSONSerialization.jsonObject(with: frameData) as? [String: Any])?["frames"] as? [[String: Any]],
+               var streams = root["streams"] as? [[String: Any]] {
+                for index in streams.indices {
+                    let id = streams[index]["index"] as? Int
+                    if let frame = frames.first(where: { ($0["stream_index"] as? Int) == id && $0["side_data_list"] != nil }) {
+                        let existing = streams[index]["side_data_list"] as? [[String: Any]] ?? []
+                        streams[index]["side_data_list"] = existing + (frame["side_data_list"] as? [[String: Any]] ?? [])
+                    }
+                }
+                root["streams"] = streams
+            }
+            return try SourceDescriptor(data: JSONSerialization.data(withJSONObject: root), selection: selection, revision: revision)
         }.value
         try Task.checkCancellation()
         guard try RenderJob.Revision(source: url) == revision else {

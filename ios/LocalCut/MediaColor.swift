@@ -1,0 +1,180 @@
+import Foundation
+
+struct MediaColor: Codable, Sendable {
+    enum Primaries: String, Codable, Sendable { case bt709, bt2020, smpte432 }
+    enum Transfer: String, Codable, Sendable { case bt709, linear, iec61966_2_1 = "iec61966-2-1", smpte2084, arib_std_b67 = "arib-std-b67" }
+    enum Matrix: String, Codable, Sendable { case bt709, bt2020nc, bt2020c, gbr }
+    enum Range: String, Codable, Sendable { case tv, pc }
+    enum Classification: String, Codable, Sendable { case sdr, pq, hlg, unknown, contradictory }
+    let primaries: Evidence<Primaries>
+    let transfer: Evidence<Transfer>
+    let matrix: Evidence<Matrix>
+    let range: Evidence<Range>
+    let pixelFormat: Evidence<String>
+    let bitDepth: Evidence<Int>
+    let chroma: Evidence<String>
+    let mastering: Evidence<[String: String]>
+    let contentLight: Evidence<[String: String]>
+    let dynamicMetadataDetected: Bool
+
+    init(stream: SourceDescriptor.Stream) {
+        primaries = stream.primaries.value.flatMap(Primaries.init(rawValue:)).map(Evidence.observed) ?? .unknown
+        transfer = stream.transfer.value.flatMap(Transfer.init(rawValue:)).map(Evidence.observed) ?? .unknown
+        matrix = stream.matrix.value.flatMap(Matrix.init(rawValue:)).map(Evidence.observed) ?? .unknown
+        range = stream.range.value.flatMap(Range.init(rawValue:)).map(Evidence.observed) ?? .unknown
+        pixelFormat = stream.pixelFormat
+        bitDepth = stream.bitDepth
+        switch stream.pixelFormat.value ?? "" {
+        case let format where format.contains("420") || ["nv12", "p010le"].contains(format): chroma = .inferred("4:2:0")
+        case let format where format.contains("422"): chroma = .inferred("4:2:2")
+        case let format where format.contains("444") || format.hasPrefix("gbr"): chroma = .inferred("4:4:4")
+        default: chroma = .unknown
+        }
+        func metadata(_ name: String) -> Evidence<[String: String]> {
+            guard let entry = stream.sideData.value?.first(where: { $0.hasPrefix(name) }) else { return .unknown }
+            let pairs = entry.split(separator: " ").compactMap { part -> (String, String)? in
+                let parts = part.split(separator: "=", maxSplits: 1)
+                return parts.count == 2 ? (String(parts[0]), String(parts[1])) : nil
+            }
+            return .observed(Dictionary(pairs, uniquingKeysWith: { _, last in last }))
+        }
+        mastering = metadata("Mastering display metadata")
+        contentLight = metadata("Content light level metadata")
+        dynamicMetadataDetected = stream.sideData.value?.contains { value in
+            let text = value.lowercased()
+            return text.contains("dovi") || text.contains("dolby") || text.contains("2094") || text.contains("dynamic hdr")
+        } ?? false
+    }
+    var classification: Classification {
+        if transfer.value == .smpte2084 || transfer.value == .arib_std_b67 {
+            if let depth = bitDepth.value, depth < 10 { return .contradictory }
+            if let p = primaries.value, p != .bt2020 { return .contradictory }
+            return transfer.value == .smpte2084 ? .pq : .hlg
+        }
+        guard primaries.value != nil, transfer.value != nil, matrix.value != nil else { return .unknown }
+        return .sdr
+    }
+}
+
+enum OutputColorPolicy: String, Codable, Sendable, CaseIterable {
+    case preserve = "Preserve source color"
+    case sdr709 = "Rec.709 SDR"
+    case interpret709 = "Interpret unknown as Rec.709 SDR"
+    case toneMapPQ1000 = "PQ to SDR · 1000 nit Reinhard"
+    case hdrPQ = "BT.2020 PQ · HEVC Main10"
+    case hdrHLG = "BT.2020 HLG · HEVC Main10"
+}
+
+struct ColorExecution: Codable, Sendable {
+    let policy: OutputColorPolicy
+    let pixelFormat: String
+    let primaries: String
+    let transfer: String
+    let matrix: String
+    let range: String
+    let profile: String?
+    let conversion: String?
+    let mastering: [String: String]?
+    let contentLight: [String: String]?
+    let limitations: [String]
+
+    static func resolve(source: MediaColor, policy: OutputColorPolicy, backend: RenderJob.Backend,
+                        options: FFmpegOptions) throws -> Self {
+        func reject(_ reason: String) -> StudioError { .message("Color policy: " + reason) }
+        guard source.classification != .contradictory else { throw reject("Contradictory source metadata requires correction before export.") }
+        let hdr = source.classification == .pq || source.classification == .hlg
+        if source.dynamicMetadataDetected { throw reject("Dolby Vision/HDR10+ preservation is not qualified.") }
+        if backend == .apple && (hdr || (source.bitDepth.value ?? 8) > 8) {
+            throw reject("The Apple composition path is qualified only for 8-bit Rec.709 SDR. Select software FFmpeg for qualified HDR preservation.")
+        }
+        if policy == .interpret709 {
+            guard !hdr, (source.bitDepth.value ?? 8) <= 8 else { throw reject("SDR interpretation cannot discard known HDR or high bit depth.") }
+            return Self(policy: policy, pixelFormat: "yuv420p", primaries: "bt709", transfer: "bt709", matrix: "bt709", range: "tv", profile: nil,
+                conversion: "scale=in_range=\(source.range.value?.rawValue ?? "tv"):out_range=tv:in_color_matrix=bt709:out_color_matrix=bt709",
+                mastering: nil, contentLight: nil, limitations: ["User explicitly interpreted unknown fields as Rec.709; this is not verified source preservation."])
+        }
+        guard source.primaries.value != nil, source.transfer.value != nil, source.matrix.value != nil,
+              source.range.value != nil, let depth = source.bitDepth.value else { throw reject("Source color is unknown. Choose an explicit interpretation or inspect/correct metadata.") }
+        if hdr {
+            guard backend == .ffmpeg, options.encoder == "Software" else { throw reject("HDR is not qualified through VideoToolbox or Apple composition.") }
+            guard depth == 10, source.primaries.value == .bt2020, source.matrix.value == .bt2020nc else { throw reject("HDR requires qualified 10-bit BT.2020 nonconstant-luminance input.") }
+            guard !options.hasColorSensitiveEffects else { throw reject("HDR cleanup/color filters are not qualified; disable them before preserving or tone mapping.") }
+            if policy == .toneMapPQ1000 {
+                guard source.classification == .pq else { throw reject("This tone mapper accepts PQ only; HLG conversion is not qualified.") }
+                return Self(policy: policy, pixelFormat: "yuv420p", primaries: "bt709", transfer: "bt709", matrix: "bt709", range: "tv", profile: nil,
+                    conversion: "pq-reinhard-lut", mastering: nil, contentLight: nil,
+                    limitations: ["Explicit 1000-nit white-point Reinhard mapping; BT.2020 to Rec.709 matrix and output gamut clipping; dynamic HDR unsupported."])
+            }
+            guard options.codec == "HEVC", policy == .preserve || (policy == .hdrPQ && source.classification == .pq) || (policy == .hdrHLG && source.classification == .hlg) else {
+                throw reject("HDR output requires HEVC Main10 and a matching source transfer; SDR requires explicit tone mapping.")
+            }
+            return Self(policy: policy, pixelFormat: "yuv420p10le", primaries: "bt2020", transfer: source.transfer.value!.rawValue,
+                matrix: "bt2020nc", range: source.range.value!.rawValue, profile: "main10", conversion: nil,
+                mastering: source.mastering.value, contentLight: source.contentLight.value,
+                limitations: ["Static color/metadata only; no Dolby Vision/HDR10+ or physical HDR-display qualification."])
+        }
+        guard policy == .preserve || policy == .sdr709 else { throw reject("Requested HDR policy cannot be inferred from SDR.") }
+        guard source.primaries.value == .bt709, source.transfer.value == .bt709, source.matrix.value == .bt709,
+              depth == 8 || (depth == 10 && backend == .ffmpeg && options.encoder == "Software" && options.codec == "HEVC") else {
+            throw reject("This SDR combination is not qualified. No implicit primary/transfer or bit-depth conversion is allowed.")
+        }
+        let outputRange = policy == .preserve ? source.range.value!.rawValue : "tv"
+        return Self(policy: policy, pixelFormat: depth == 10 ? "yuv420p10le" : "yuv420p", primaries: "bt709", transfer: "bt709", matrix: "bt709", range: outputRange,
+            profile: depth == 10 ? "main10" : nil,
+            conversion: source.range.value!.rawValue == outputRange ? nil : "scale=in_range=pc:out_range=tv:in_color_matrix=bt709:out_color_matrix=bt709",
+            mastering: nil, contentLight: nil, limitations: ["Decoded-sample fixture qualification; physical-device routing/display qualification remains separate."])
+    }
+
+    var metadataArguments: [String] {
+        var args = ["-color_primaries", primaries, "-color_trc", transfer, "-colorspace", matrix, "-color_range", range]
+        if let profile { args += ["-profile:v", profile] }
+        return args
+    }
+}
+
+extension FFmpegOptions {
+    var hasColorSensitiveEffects: Bool {
+        denoise != "Off" || deblock || deband || deflicker || stabilize || deinterlace != "Off" || sharpen != 0 ||
+        brightness != 0 || contrast != 1 || gamma != 1 || saturation != 1 || width != 0
+    }
+}
+
+/// Deterministic 33³ LUT, streamed to an owned file. PQ EOTF uses ST 2084 constants;
+/// linear BT.2020 is transformed to BT.709 before luminance-preserving Reinhard.
+enum PQToneMap {
+    static func map(_ rgb: [Double]) -> [Double] {
+        let linear = rgb.map { value -> Double in
+            let p = pow(max(0, min(1, value)), 1 / (2523.0 / 32))
+            return pow(max(p - 3424.0 / 4096, 0) / max(2413.0 / 128 - (2392.0 / 128) * p, 1e-12), 1 / (2610.0 / 16384)) * 100
+        }
+        let r = 1.660491 * linear[0] - 0.587641 * linear[1] - 0.072850 * linear[2]
+        let g = -0.124550 * linear[0] + 1.132900 * linear[1] - 0.008349 * linear[2]
+        let b = -0.018151 * linear[0] - 0.100579 * linear[1] + 1.118730 * linear[2]
+        let y = max(0, 0.2126 * r + 0.7152 * g + 0.0722 * b)
+        let mapped = y * (1 + y / 100) / (1 + y)
+        let scale = y > 0 ? mapped / y : 0
+        return [r, g, b].map { component in
+            let value = min(1, max(0, component * scale))
+            return value < 0.018 ? 4.5 * value : 1.099 * pow(value, 0.45) - 0.099
+        }
+    }
+    static func write(to url: URL) throws {
+        guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw StudioError.message("Cannot stage tone-map LUT.") }
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        try handle.write(contentsOf: Data("LUT_3D_SIZE 33\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n".utf8))
+        for b in 0...32 {
+            try Task.checkCancellation()
+            var plane = ""
+            for g in 0...32 { for r in 0...32 {
+                let mapped = map([Double(r) / 32, Double(g) / 32, Double(b) / 32])
+                plane += mapped.map { String(format: "%.9f", locale: Locale(identifier: "en_US_POSIX"), $0) }.joined(separator: " ") + "\n"
+            } }
+            try handle.write(contentsOf: Data(plane.utf8))
+        }
+    }
+    static func filter(lut: URL, inputRange: String) throws -> String {
+        guard !lut.path.contains("'"), !lut.path.contains(":"), !lut.path.contains("\\") else { throw StudioError.message("Unsupported LUT path.") }
+        return "scale=in_color_matrix=bt2020:in_range=\(inputRange):out_range=pc,format=gbrp16le,lut3d=file='\(lut.path)':interp=tetrahedral,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+    }
+}

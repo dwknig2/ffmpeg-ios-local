@@ -151,6 +151,7 @@ struct FFmpegOptions: Codable {
     var width = 0
     var scaleFilter = "Lanczos"
     var fps = 0
+    var colorPolicy: OutputColorPolicy = .preserve
     var fractionalRate: MediaRatio? = nil
     var timingPolicy: TimingPolicy { fractionalRate.map { .constantRate($0) } ?? (fps > 0 ? .constantRate(MediaRatio(Int64(fps), 1)!) : .preserve) }
     var rotation = "None"
@@ -173,7 +174,7 @@ struct FFmpegOptions: Codable {
         case denoise, strength, temporalWindow, deinterlace, deblock, deband, deflicker, stabilize
         case brightness, contrast, gamma, saturation, sharpen, width, scaleFilter, fps, rotation, flip
         case audio, audioBitrate, audioDenoise, audioNoiseReduction, volume, normalize, channels
-        case stripMetadata, custom, useCustom, fractionalRate
+        case stripMetadata, custom, useCustom, fractionalRate, colorPolicy
     }
 
     /// Recipes written by older releases do not contain the newer filter settings.
@@ -204,6 +205,7 @@ struct FFmpegOptions: Codable {
         scaleFilter = try values.decodeIfPresent(String.self, forKey: .scaleFilter) ?? scaleFilter
         fps = try values.decodeIfPresent(Int.self, forKey: .fps) ?? fps
         fractionalRate = try values.decodeIfPresent(MediaRatio.self, forKey: .fractionalRate)
+        colorPolicy = try values.decodeIfPresent(OutputColorPolicy.self, forKey: .colorPolicy) ?? .preserve
         rotation = try values.decodeIfPresent(String.self, forKey: .rotation) ?? rotation
         flip = try values.decodeIfPresent(String.self, forKey: .flip) ?? flip
         audio = try values.decodeIfPresent(String.self, forKey: .audio) ?? audio
@@ -218,7 +220,7 @@ struct FFmpegOptions: Codable {
         useCustom = try values.decodeIfPresent(Bool.self, forKey: .useCustom) ?? useCustom
     }
 
-    func arguments(input: URL, output: URL, start: Double, duration: Double, crop: CropMode, position: Double) throws -> [String] {
+    func arguments(input: URL, output: URL, start: Double, duration: Double, crop: CropMode, position: Double, color: ColorExecution? = nil, toneMapLUT: URL? = nil) throws -> [String] {
         guard start.isFinite, duration.isFinite, start >= 0, duration > 0 else { throw StudioError.message("Invalid trim range.") }
         var args = ["-y", "-ss", String(start), "-i", input.path, "-t", String(duration)]
         if useCustom {
@@ -229,6 +231,12 @@ struct FFmpegOptions: Codable {
         }
         args += ["-map", "0:v:0", "-map", "0:a:0?"]
         var filters: [String] = []
+        if let color, let conversion = color.conversion {
+            if conversion == "pq-reinhard-lut" {
+                guard let toneMapLUT else { throw StudioError.message("Tone mapping requires an owned LUT.") }
+                filters.append(try PQToneMap.filter(lut: toneMapLUT, inputRange: "tv"))
+            } else { filters.append(conversion) }
+        }
         if deinterlace == "BWDIF" {
             filters.append("bwdif=mode=send_frame:parity=auto:deint=interlaced")
         } else if deinterlace == "BWDIF 2x" {
@@ -261,7 +269,8 @@ struct FFmpegOptions: Codable {
         if let fractionalRate { args += ["-r", fractionalRate.description, "-fps_mode", "cfr"] }
         else if fps > 0 { args += ["-r", String(fps)] }
         let hevc = codec == "HEVC", hardware = encoder == "VideoToolbox"
-        args += ["-c:v", hardware ? (hevc ? "hevc_videotoolbox" : "h264_videotoolbox") : (hevc ? "libx265" : "libx264"), "-pix_fmt", "yuv420p"]
+        args += ["-c:v", hardware ? (hevc ? "hevc_videotoolbox" : "h264_videotoolbox") : (hevc ? "libx265" : "libx264"), "-pix_fmt", color?.pixelFormat ?? "yuv420p"]
+        if let color { args += color.metadataArguments }
         if hardware || rateControl == "Bitrate" { args += ["-b:v", "\(Int(bitrate))k"] }
         else { args += ["-crf", String(Int(crf))] }
         if !hardware {

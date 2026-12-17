@@ -176,3 +176,7 @@ struct SourceDescriptor: Sendable, Codable {
         }
     }
 }
+
+extension SourceDescriptor.Stream {
+    var color: MediaColor { MediaColor(stream: self) }
+}

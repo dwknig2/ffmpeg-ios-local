@@ -114,7 +114,7 @@ final class ColorFixtureTests: XCTestCase {
             let output = folder.appendingPathComponent("apple.mp4"), decoded = folder.appendingPathComponent("decoded.yuv")
             try Data(repeating: 128, count: 64 * 64 * 3 / 2).write(to: raw)
             try await FFmpegService().execute(["-y", "-stream_loop", "-1", "-f", "rawvideo", "-pixel_format", "yuv420p", "-video_size", "64x64", "-framerate", "24", "-i", raw.path,
-                "-t", "0.5", "-c:v", "libx264", "-threads", "1", "-qp", "0", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", range, source.path])
+                "-t", "0.5", "-c:v", "libx264", "-threads", "1", "-profile:v", "high", "-qp", "1", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", range, source.path])
             let asset = AVURLAsset(url: source)
             var options = FFmpegOptions(); options.codec = "H.264"
             let plan = try ColorExecution.resolve(source: MediaColorTests.source(range: range), policy: .sdr709, backend: .apple, options: options)
@@ -141,6 +141,29 @@ final class ColorFixtureTests: XCTestCase {
         try await FFmpegService().execute(["-y", "-f", "rawvideo", "-pixel_format", "yuv420p", "-video_size", "64x64", "-i", raw.path,
             "-vf", try XCTUnwrap(plan.conversion), "-frames:v", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", output.path])
         XCTAssertEqual(Double(try Data(contentsOf: output)[0]), 16 + 219 * 128 / 255, accuracy: 1)
+    }
+
+    func testPQColoredPatchUsesPrimaryConversionAndToneMapping() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("pq.yuv"), lut = folder.appendingPathComponent("tone.cube"), output = folder.appendingPathComponent("rgb.raw")
+        // PQ RGB [0.58, 0.45, 0.32], BT.2020 nonconstant-luminance matrix,
+        // rounded to limited-range 10-bit Y/Cb/Cr = [481, 437, 575].
+        var bytes = Data()
+        for (code, count) in [(UInt16(481), 4096), (UInt16(437), 1024), (UInt16(575), 1024)] {
+            for _ in 0..<count { bytes.append(UInt8(code & 255)); bytes.append(UInt8(code >> 8)) }
+        }
+        try bytes.write(to: source)
+        try await Task.detached { try PQToneMap.write(to: lut) }.value
+        let filter = try PQToneMap.filter(lut: lut, inputRange: "tv") + ",scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24"
+        try await FFmpegService().execute(["-y", "-f", "rawvideo", "-pixel_format", "yuv420p10le", "-video_size", "64x64", "-i", source.path,
+            "-vf", filter, "-frames:v", "1", "-f", "rawvideo", output.path])
+        let result = try Data(contentsOf: output)
+        // Independent ST2084/BT.2020->709/Reinhard calculation, with output gamut clipping.
+        for (index, expected) in [255.0, 110.0, 30.0].enumerated() {
+            XCTAssertEqual(Double(result[index]), expected, accuracy: 5, "Includes 33³ interpolation and two integer YCbCr conversions")
+        }
     }
 
     func testNativePQToSDRChangesDecodedSamples() async throws {

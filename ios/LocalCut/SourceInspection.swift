@@ -44,7 +44,7 @@ enum SourceInspection {
             "-of", "json", "-i", url.path])
         let frameData = colorRunner.data
         let descriptor = try await Task.detached(priority: .utility) {
-            var root = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw StudioError.message("Invalid source inspection document.") }
             if let frameData, let frames = (try JSONSerialization.jsonObject(with: frameData) as? [String: Any])?["frames"] as? [[String: Any]],
                var streams = root["streams"] as? [[String: Any]] {
                 for index in streams.indices {

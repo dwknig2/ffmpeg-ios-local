@@ -61,7 +61,7 @@ final class MediaColorTests: XCTestCase {
 @MainActor
 final class ColorFixtureTests: XCTestCase {
     func testNativeMain10PQAndHLGPreserveDecodedPatchValues() async throws {
-        for transfer in ["smpte2084", "arib-std-b67"] {
+        for transfer in ["bt709", "smpte2084", "arib-std-b67"] {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: folder) }
@@ -76,10 +76,10 @@ final class ColorFixtureTests: XCTestCase {
                 ["side_data_type": "Mastering display metadata", "green_x": "8500/50000", "green_y": "39850/50000", "blue_x": "6550/50000", "blue_y": "2300/50000", "red_x": "35400/50000", "red_y": "14600/50000", "white_point_x": "15635/50000", "white_point_y": "16450/50000", "max_luminance": "1000/1", "min_luminance": "5/1000"],
                 ["side_data_type": "Content light level metadata", "max_content": 1000, "max_average": 400]
             ] : []
-            let plan = try ColorExecution.resolve(source: MediaColorTests.source(transfer: transfer, primaries: "bt2020", depth: 10, sideData: metadata), policy: .preserve, backend: .ffmpeg, options: options)
+            let plan = try ColorExecution.resolve(source: MediaColorTests.source(transfer: transfer, primaries: transfer == "bt709" ? "bt709" : "bt2020", depth: 10, sideData: metadata), policy: .preserve, backend: .ffmpeg, options: options)
             let encoderMetadata = try plan.x265Metadata().map { ":" + $0 } ?? ""
             try await FFmpegService().execute(["-y", "-f", "rawvideo", "-pixel_format", "yuv420p10le", "-video_size", "64x64", "-framerate", "24", "-i", source.path,
-                "-frames:v", "1", "-c:v", "libx265", "-x265-params", "lossless=1:pools=1:frame-threads=1" + encoderMetadata, "-pix_fmt", plan.pixelFormat] + plan.metadataArguments + [output.path])
+                "-frames:v", "1", "-c:v", "libx265", "-x265-params", "lossless=1:pools=1:frame-threads=1" + encoderMetadata, "-pix_fmt", "+" + plan.pixelFormat] + plan.metadataArguments + [output.path])
             let descriptor = try await SourceInspection.read(output, selection: MediaSelection(mediaID: UUID(), generation: UUID()))
             let video = try XCTUnwrap(descriptor.streams.first)
             XCTAssertEqual(video.bitDepth.value, 10)

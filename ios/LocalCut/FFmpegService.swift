@@ -269,7 +269,7 @@ struct FFmpegOptions: Codable {
         if let fractionalRate { args += ["-r", fractionalRate.description, "-fps_mode", "cfr"] }
         else if fps > 0 { args += ["-r", String(fps)] }
         let hevc = codec == "HEVC", hardware = encoder == "VideoToolbox"
-        args += ["-c:v", hardware ? (hevc ? "hevc_videotoolbox" : "h264_videotoolbox") : (hevc ? "libx265" : "libx264"), "-pix_fmt", color?.pixelFormat ?? "yuv420p"]
+        args += ["-c:v", hardware ? (hevc ? "hevc_videotoolbox" : "h264_videotoolbox") : (hevc ? "libx265" : "libx264"), "-pix_fmt", color.map { $0.pixelFormat == "yuv420p10le" ? "+yuv420p10le" : $0.pixelFormat } ?? "yuv420p"]
         if let color { args += color.metadataArguments }
         if hardware || rateControl == "Bitrate" { args += ["-b:v", "\(Int(bitrate))k"] }
         else { args += ["-crf", String(Int(crf))] }

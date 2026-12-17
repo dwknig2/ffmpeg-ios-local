@@ -203,7 +203,8 @@ jobs:
               print('Verified candidate FFmpeg frameworks in unsigned IPA', info['CFBundleShortVersionString'])
           PYTHON
       - name: Record candidate color capability build
-        run: echo "x265 configuration: static multilib 8-bit plus namespaced 10-bit; LCUT-007" >> build/provenance.txt
+        run: |
+          echo "x265 configuration: static multilib 8-bit plus namespaced 10-bit; LCUT-007" >> build/provenance.txt
       - name: Package candidate frameworks and provenance
         run: |
           set -euo pipefail

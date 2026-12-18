@@ -1,0 +1,129 @@
+import Foundation
+
+/// Persisted editor settings remain the lossless source, including inactive controls.
+/// Only the effective operations enter this portable, ordered representation.
+struct OperationGraph: Codable, Sendable, Equatable {
+    enum Rotation: String, Codable, Sendable { case none = "None", right = "90°", half = "180°", left = "270°" }
+    enum Mirror: String, Codable, Sendable { case none = "None", horizontal = "Horizontal", vertical = "Vertical", both = "Both" }
+    enum Denoiser: String, Codable, Sendable { case spatial = "HQDN3D", nonlocal = "NLMeans", temporal = "Temporal", combined = "Combined" }
+    enum Scaler: String, Codable, Sendable {
+        case lanczos = "Lanczos", spline = "Spline", bicubic = "Bicubic", bilinear = "Bilinear", area = "Area", nearest = "Nearest"
+    }
+    enum Codec: String, Codable, Sendable { case avc = "H.264", hevc = "HEVC" }
+    enum Audio: Codable, Sendable, Equatable { case remove, copy, encode(kbps: Int, channels: Int) }
+    enum Step: Codable, Sendable, Equatable {
+        case trim(start: MediaRatio.Timestamp, duration: MediaRatio.Timestamp)
+        case color(OutputColorPolicy)
+        case deinterlace(doubleRate: Bool)
+        case stabilize
+        case crop(CropMode, position: Double)
+        case rotate(Rotation)
+        case mirror(Mirror)
+        case deblock, denoise(Denoiser, strength: Double, window: Int), deband, deflicker
+        case adjust(brightness: Double, contrast: Double, gamma: Double, saturation: Double)
+        case scale(width: Int, filter: Scaler)
+        case sharpen(Double)
+        case timing(TimingPolicy)
+        case video(Codec)
+        case reduceNoise(decibels: Double), normalize, gain(decibels: Double)
+        case audio(Audio)
+        case stripMetadata
+        case expert
+        case container
+    }
+
+    struct Node: Codable, Sendable, Equatable {
+        let step: Step
+        let inputs: [Int]
+    }
+    let version: Int
+    let nodes: [Node]
+
+    /// Rebuild from the frozen recipe at trust boundaries. This also rejects cycles,
+    /// duplicates, missing inputs, stale parameters and reordered decoded graphs.
+    func validate(against recipe: RenderJob.Recipe, test: Bool) throws {
+        guard version == 1, self == (try Self(recipe: recipe, test: test)) else {
+            throw StudioError.message("Unsupported operation version, order, parameter or dependency.")
+        }
+    }
+
+    init(recipe: RenderJob.Recipe, test: Bool) throws {
+        version = 1
+        guard recipe.hasValidRange, let start = recipe.trimStart, let end = recipe.trimEnd,
+              start.timeBase == MediaRatio(1, 1_000_000), end.timeBase == start.timeBase,
+              start.ticks == Int64(exactly: (recipe.start * 1_000_000).rounded()),
+              end.ticks == Int64(exactly: (recipe.end * 1_000_000).rounded()),
+              recipe.renderTicks(test: test) > 0, ["Apple", "FFmpeg"].contains(recipe.engine) else {
+            throw StudioError.message("Invalid trim clock, interval or engine.")
+        }
+        let o = recipe.options
+        let length = MediaRatio.Timestamp(ticks: recipe.renderTicks(test: test), timeBase: start.timeBase)
+        var graph = [Node(step: .trim(start: start, duration: length), inputs: [])]
+        if recipe.engine == "FFmpeg" && o.useCustom {
+            let tokens = try FFmpegOptions.tokenize(o.custom)
+            guard !tokens.isEmpty else { throw StudioError.message("Missing expert output arguments.") }
+            try FFmpegOptions.validateCustomOutput(tokens)
+            nodes = graph + [Node(step: .expert, inputs: [0]), Node(step: .container, inputs: [1])]
+            return
+        }
+        guard let codec = Codec(rawValue: recipe.codec), recipe.codec == o.codec,
+              let rotation = Rotation(rawValue: o.rotation), let mirror = Mirror(rawValue: o.flip),
+              let scaler = Scaler(rawValue: o.scaleFilter), ["Off", "BWDIF", "BWDIF 2x"].contains(o.deinterlace),
+              ["Software", "VideoToolbox"].contains(o.encoder), ["Quality", "Bitrate"].contains(o.rateControl),
+              ["ultrafast", "veryfast", "fast", "medium", "slow"].contains(o.preset),
+              (0...40).contains(o.crf), (250...20000).contains(o.bitrate),
+              (0...1).contains(recipe.cropPosition), (0...1.5).contains(o.sharpen),
+              (-0.2...0.2).contains(o.brightness), (0.5...1.5).contains(o.contrast),
+              (0.7...1.5).contains(o.gamma), (0...2).contains(o.saturation),
+              o.width >= 0, o.width.isMultiple(of: 2), o.threads >= 0, o.fps >= 0 else {
+            throw StudioError.message("Invalid video operation or encoder parameter.")
+        }
+        var video = 0, audio = 0
+        func append(_ step: Step, to branch: inout Int) {
+            graph.append(Node(step: step, inputs: [branch]))
+            branch = graph.count - 1
+        }
+        append(.color(o.colorPolicy), to: &video)
+        if o.deinterlace != "Off" { append(.deinterlace(doubleRate: o.deinterlace == "BWDIF 2x"), to: &video) }
+        if o.stabilize { append(.stabilize, to: &video) }
+        if recipe.crop != .original { append(.crop(recipe.crop, position: recipe.cropPosition), to: &video) }
+        if rotation != .none { append(.rotate(rotation), to: &video) }
+        if mirror != .none { append(.mirror(mirror), to: &video) }
+        if o.deblock { append(.deblock, to: &video) }
+        if o.denoise != "Off" {
+            guard let mode = Denoiser(rawValue: o.denoise), (0.5...6).contains(o.strength),
+                  [5, 9, 17].contains(o.temporalWindow) else { throw StudioError.message("Invalid denoise settings.") }
+            append(.denoise(mode, strength: o.strength, window: o.temporalWindow), to: &video)
+        }
+        if o.deband { append(.deband, to: &video) }
+        if o.deflicker { append(.deflicker, to: &video) }
+        if o.brightness != 0 || o.contrast != 1 || o.gamma != 1 || o.saturation != 1 {
+            append(.adjust(brightness: o.brightness, contrast: o.contrast, gamma: o.gamma, saturation: o.saturation), to: &video)
+        }
+        if o.width > 0 { append(.scale(width: o.width, filter: scaler), to: &video) }
+        if o.sharpen > 0 { append(.sharpen(o.sharpen), to: &video) }
+        append(.timing(o.timingPolicy), to: &video)
+        append(.video(codec), to: &video)
+        switch o.audio {
+        case "Remove": append(.audio(.remove), to: &audio)
+        case "Copy": append(.audio(.copy), to: &audio)
+        case "Encode":
+            guard (0...2).contains(o.channels), (64...320).contains(o.audioBitrate),
+                  (-24...12).contains(o.volume), (6...24).contains(o.audioNoiseReduction) else {
+                throw StudioError.message("Invalid audio settings.")
+            }
+            if o.audioDenoise { append(.reduceNoise(decibels: o.audioNoiseReduction), to: &audio) }
+            if o.normalize { append(.normalize, to: &audio) }
+            else if o.volume != 0 { append(.gain(decibels: o.volume), to: &audio) }
+            append(.audio(.encode(kbps: o.audioBitrate, channels: o.channels)), to: &audio)
+        default: throw StudioError.message("Unsupported audio operation.")
+        }
+        var inputs = [video, audio]
+        if o.stripMetadata {
+            graph.append(Node(step: .stripMetadata, inputs: inputs))
+            inputs = [graph.count - 1]
+        }
+        graph.append(Node(step: .container, inputs: inputs))
+        nodes = graph
+    }
+}

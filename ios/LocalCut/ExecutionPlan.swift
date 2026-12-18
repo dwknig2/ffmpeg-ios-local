@@ -1,0 +1,180 @@
+import Foundation
+
+/// Deterministic for the same request, inspected source and capability evidence.
+/// The serialized record is evidence only. Never execute a deserialized command.
+struct ExecutionPlan: Codable, Sendable {
+    enum Target: String, Codable, Sendable {
+        case apple, software, videoToolbox, expert, metal, mps, coreML
+
+        var executable: Bool {
+            switch self {
+            case .apple, .software, .videoToolbox, .expert: return true
+            case .metal, .mps, .coreML: return false
+            }
+        }
+    }
+    enum Adapter: String, Codable, Sendable {
+        case timeRange, coreImage, nativeAudioMix, nativePreset, compositionClock
+        case videoFilters, audioFilters, softwareEncoder, hardwareEncoder, audioEncoder
+        case audioCopy, removeAudio, noAudio, timestampControl, metadata, mux, confinedArguments
+    }
+    struct Resources: Codable, Sendable, Equatable {
+        let maximumConcurrentNativeSessions: Int
+        let requestedThreads: Int?
+        let temporalWindow: Int?
+        let lutEdge: Int?
+        let timestampBytesPerFrame: Int
+    }
+    struct Mapping: Codable, Sendable, Equatable {
+        let index: Int
+        let adapter: Adapter
+    }
+
+    let graph: OperationGraph
+    let target: Target
+    let mappings: [Mapping]
+    let resources: Resources
+    let timing: TimingPolicy?
+    let appleRate: MediaRatio?
+    let color: ColorExecution?
+    let arguments: [String]?
+    let diagnostics: [String]
+
+    static func select(_ recipe: RenderJob.Recipe) throws -> Target {
+        switch recipe.engine {
+        case "Apple": return .apple
+        case "FFmpeg":
+            if recipe.options.useCustom { return .expert }
+            switch recipe.options.encoder {
+            case "Software": return .software
+            case "VideoToolbox": return .videoToolbox
+            default: break
+            }
+        default: break
+        }
+        throw StudioError.message("The requested processing backend is unavailable.")
+    }
+
+    static func map(_ graph: OperationGraph, target: Target, hasAudio: Bool) throws -> [Mapping] {
+        guard target.executable else { throw StudioError.message("Unqualified backend: " + target.rawValue) }
+        let apple = target == .apple
+        guard (target == .expert) == graph.nodes.contains(where: { $0.step == .expert }) else {
+            throw StudioError.message("Expert and standard execution cannot be combined.")
+        }
+        return try graph.nodes.enumerated().map { index, node in
+            func reject(_ reason: String) -> StudioError {
+                .message("Operation \(index) (\(node.step)) on \(target.rawValue): \(reason)")
+            }
+            let adapter: Adapter
+            switch node.step {
+            case .trim: adapter = .timeRange
+            case .color, .crop, .rotate, .mirror, .adjust, .sharpen:
+                adapter = apple ? .coreImage : .videoFilters
+            case .denoise(let mode, _, _):
+                guard !apple || mode == .spatial else { throw reject("Select native noise reduction or FFmpeg.") }
+                adapter = apple ? .coreImage : .videoFilters
+            case .deinterlace, .stabilize, .deblock, .deband, .deflicker, .scale:
+                guard !apple else { throw reject("Disable this filter or select FFmpeg.") }
+                adapter = .videoFilters
+            case .timing(let policy):
+                switch policy {
+                case .preserve: break
+                case .constantRate(let rate):
+                    guard rate.numerator <= Int32.max, rate.denominator <= Int32.max else { throw reject("Rate exceeds the encoder clock.") }
+                default: throw reject("Timing operation has no qualified implementation.")
+                }
+                adapter = apple ? .compositionClock : .timestampControl
+            case .video: adapter = apple ? .nativePreset : (target == .videoToolbox ? .hardwareEncoder : .softwareEncoder)
+            case .gain(let db):
+                guard hasAudio else { throw reject("Source has no audio.") }
+                guard !apple || db <= 0 else { throw reject("Native gain cannot amplify. Choose FFmpeg.") }
+                adapter = apple ? .nativeAudioMix : .audioFilters
+            case .reduceNoise, .normalize:
+                guard hasAudio && !apple else { throw reject("Requires an audio stream and FFmpeg.") }
+                adapter = .audioFilters
+            case .audio(.encode(let bitrate, let channels)):
+                guard !apple || (bitrate == 128 && channels == 0) else { throw reject("Apple presets control bitrate and channels. Choose FFmpeg.") }
+                guard hasAudio || (bitrate == 128 && channels == 0) else { throw reject("Source has no audio.") }
+                adapter = hasAudio ? (apple ? .nativePreset : .audioEncoder) : .noAudio
+            case .audio(.copy):
+                guard hasAudio && !apple else { throw reject("Audio copy requires an audio stream and FFmpeg.") }
+                adapter = .audioCopy
+            case .audio(.remove):
+                guard !apple else { throw reject("Select FFmpeg for audio removal.") }
+                adapter = .removeAudio
+            case .stripMetadata:
+                guard !apple else { throw reject("Select FFmpeg for metadata removal.") }
+                adapter = .metadata
+            case .expert: adapter = .confinedArguments
+            case .container: adapter = .mux
+            }
+            return Mapping(index: index, adapter: adapter)
+        }
+    }
+
+    static func resolve(_ request: RenderJob, graph: OperationGraph, source: SourceDescriptor,
+                        frames: [Int: CadenceEvidence], hardware: VideoToolboxEvidence?) throws -> Self {
+        let recipe = request.recipe
+        try graph.validate(against: recipe, test: request.test)
+        let target = try select(recipe)
+        guard source.selection == request.selection, source.revision == request.revision,
+              let video = source.video, let evidence = frames[video.index], evidence.scope == .decodedWholeStream,
+              evidence.count > 0 else { throw StudioError.message("Missing current whole-stream evidence.") }
+        let mappings = try map(graph, target: target, hasAudio: source.audio != nil)
+        let options = recipe.options
+        let custom = target == .expert
+        if !custom {
+            guard options.width <= 3840, options.threads <= 16 else {
+                throw StudioError.message("Explicit width above 3840 or thread count above 16 is outside the supported budget.")
+            }
+        }
+        let color: ColorExecution?
+        if custom {
+            guard video.color.classification == .sdr, video.bitDepth.value == 8,
+                  !video.color.dynamicMetadataDetected, video.color.mastering.value == nil,
+                  video.color.contentLight.value == nil else {
+                throw StudioError.message("Custom processing requires identified 8-bit SDR input.")
+            }
+            color = nil
+        } else {
+            color = try ColorExecution.resolve(source: video.color, policy: options.colorPolicy,
+                                               backend: request.backend, options: options, hardware: hardware)
+        }
+        let timing: TimingPolicy? = custom ? nil : options.timingPolicy
+        if timing == .preserve && options.deinterlace == "BWDIF 2x" {
+            throw StudioError.message("Select an explicit output rate for double-rate deinterlacing.")
+        }
+        guard custom || evidence.classification != .malformed else {
+            throw StudioError.message("Malformed source timestamps require separate repair.")
+        }
+        var rate: MediaRatio?
+        var arguments: [String]?
+        var diagnostics = color?.limitations ?? ["Expert arguments govern output. No standard timing or color assumptions."]
+        if target == .apple {
+            switch timing {
+            case .constantRate(let requested): rate = requested
+            case .preserve:
+                guard evidence.classification == .uniformWithinOneTick, let delta = evidence.minimumDelta,
+                      delta == evidence.maximumDelta, let base = video.timeBase.value, let interval = MediaRatio(delta, 1) else {
+                    throw StudioError.message("Use FFmpeg to preserve variable or uncertain source timing.")
+                }
+                rate = try base.multiplied(by: interval).frameDuration
+            default: throw StudioError.message("Unsupported Apple timing policy.")
+            }
+            guard let rate, Int32(exactly: rate.numerator) != nil else { throw StudioError.message("Unsupported Apple clock.") }
+            diagnostics.append("Native preset controls encoder quality and audio encoding. FFmpeg encoder preferences are inactive.")
+        } else {
+            arguments = try options.arguments(input: request.source, output: request.stagedURL,
+                start: Double(recipe.trimStart!.ticks) / 1_000_000, duration: recipe.renderDuration(test: request.test),
+                crop: recipe.crop, position: recipe.cropPosition, color: color,
+                toneMapLUT: request.stagingDirectory.appendingPathComponent("tone.cube"))
+        }
+        let temporal = !custom && ["Temporal", "Combined"].contains(options.denoise)
+        let budget = Resources(maximumConcurrentNativeSessions: 1,
+            requestedThreads: target == .software && options.threads > 0 ? options.threads : nil,
+            temporalWindow: temporal ? options.temporalWindow : nil, lutEdge: color?.policy == .toneMapPQ1000 ? 33 : nil,
+            timestampBytesPerFrame: 8)
+        return Self(graph: graph, target: target, mappings: mappings, resources: budget, timing: timing,
+                    appleRate: rate, color: color, arguments: arguments, diagnostics: diagnostics)
+    }
+}

@@ -5,9 +5,10 @@ import Foundation
 struct RenderPolicy: Codable, Sendable {
     let sourceColor: MediaColor
     let sourceFrames: [Int: CadenceEvidence]
-    let timing: TimingPolicy?
-    let appleRate: MediaRatio?
-    let color: ColorExecution?
+    let plan: ExecutionPlan
+    var timing: TimingPolicy? { plan.timing }
+    var appleRate: MediaRatio? { plan.appleRate }
+    var color: ColorExecution? { plan.color }
     let hardware: VideoToolboxEvidence?
     let requirements: [String]
     let limitations: [String]
@@ -16,53 +17,21 @@ struct RenderPolicy: Codable, Sendable {
     @MainActor
     static func prepare(_ request: RenderJob) async throws -> RenderJob {
         let start = ProcessInfo.processInfo.systemUptime
+        let graph = try OperationGraph(recipe: request.recipe, test: request.test)
+        let target = try ExecutionPlan.select(request.recipe)
         let source = try await SourceInspection.read(request.source, selection: request.selection)
         guard source.revision == request.revision, let video = source.video else {
             throw StudioError.message("Original video is missing or changed.")
         }
-        let options = request.recipe.options
-        let custom = request.backend == .ffmpeg && options.useCustom
-        let hardware = !custom && request.backend == .ffmpeg && options.encoder == "VideoToolbox"
-            ? try await VideoToolboxEvidence.probe(codec: options.codec) : nil
-        let color: ColorExecution?
-        if custom {
-            guard video.color.classification == .sdr, video.bitDepth.value == 8,
-                  !video.color.dynamicMetadataDetected, video.color.mastering.value == nil,
-                  video.color.contentLight.value == nil else {
-                throw StudioError.message("Custom processing requires identified 8-bit SDR input.")
-            }
-            color = nil
-        } else {
-            color = try ColorExecution.resolve(source: video.color, policy: options.colorPolicy,
-                                               backend: request.backend, options: options, hardware: hardware)
-        }
-        let timing: TimingPolicy? = custom ? nil : options.timingPolicy
-        if timing == .preserve && request.backend == .ffmpeg && options.deinterlace == "BWDIF 2x" {
-            throw StudioError.message("Select an explicit output rate for double-rate deinterlacing.")
-        }
+        // Reject unsupported operations before committing to a full scan or an encoder probe.
+        _ = try ExecutionPlan.map(graph, target: target, hasAudio: source.audio != nil)
+        let hardware = target == .videoToolbox ? try await VideoToolboxEvidence.probe(codec: request.recipe.codec) : nil
         let frames = try await SourceInspection.analyzeFrames(request.source, timeline: TimelinePass(job: request, descriptor: source, output: false))
-        guard let evidence = frames[video.index], custom || evidence.classification != .malformed else {
-            throw StudioError.message("Malformed source timestamps require separate repair.")
-        }
-        var rate: MediaRatio?
-        if request.backend == .apple {
-            switch timing {
-            case .constantRate(let requested): rate = requested
-            case .preserve:
-                guard evidence.classification == .uniformWithinOneTick, let delta = evidence.minimumDelta,
-                      delta == evidence.maximumDelta, let base = video.timeBase.value, let interval = MediaRatio(delta, 1) else {
-                    throw StudioError.message("Use FFmpeg to preserve variable or uncertain source timing.")
-                }
-                rate = try base.multiplied(by: interval).frameDuration
-            default: throw StudioError.message("Unsupported Apple timing policy.")
-            }
-            guard let rate, Int32(exactly: rate.numerator) != nil else { throw StudioError.message("Unsupported Apple clock.") }
-        }
-        let policy = Self(sourceColor: video.color, sourceFrames: frames, timing: timing, appleRate: rate,
-            color: color, hardware: hardware, requirements: ["full decode", "SHA-256", "stream and file integrity"] +
-                (custom ? [] : ["decoded video timeline", "applicable audio offset", "color and depth", "applicable profile and static metadata"]),
-            limitations: (color?.limitations ?? ["Custom arguments control output timing and color. No preservation claim."]) +
-                (request.proxyDuration == nil ? [] : ["Proxy trim mapping is approximate."]),
+        let plan = try ExecutionPlan.resolve(request, graph: graph, source: source, frames: frames, hardware: hardware)
+        let policy = Self(sourceColor: video.color, sourceFrames: frames, plan: plan, hardware: hardware,
+            requirements: ["full decode", "SHA-256", "stream and file integrity"] +
+                (target == .expert ? [] : ["decoded video timeline", "applicable audio offset", "color and depth", "applicable profile and static metadata"]),
+            limitations: plan.diagnostics + (request.proxyDuration == nil ? [] : ["Proxy trim mapping is approximate."]),
             inspectionSeconds: ProcessInfo.processInfo.systemUptime - start)
         try Task.checkCancellation()
         return try RenderJob(selection: request.selection, source: request.source, proxyDuration: request.proxyDuration,

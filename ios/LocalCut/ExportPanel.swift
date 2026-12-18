@@ -63,7 +63,7 @@ private struct ExportSettings: View {
                 }
             }
             if project.exportEngine == "Apple" {
-                Text("Apple manages encoder quality. Crop, rotate, mirror, trim, color, denoising, sharpen, and volume reduction apply; advanced FFmpeg filters are omitted.")
+                Text("Apple manages encoder quality. Crop, rotate, mirror, trim, color, denoising, sharpen, and volume reduction apply. Disable incompatible operations or select FFmpeg.")
                     .font(.caption)
             }
         }

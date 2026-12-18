@@ -402,6 +402,86 @@ final class RenderCoordinatorTests: XCTestCase {
         }
     }
 
+    func testFrozenBuild10FilterFixtureAndPublishedPlan() async throws {
+        let (renderer, project, _, source) = try await makeEditor()
+        defer { try? FileManager.default.removeItem(at: source) }
+        project.setTrim(start: 0.25, end: 1.25)
+        project.codec = "H.264"
+        project.ffmpeg.rotation = "90°"
+        project.ffmpeg.flip = "Horizontal"
+        project.ffmpeg.denoise = "HQDN3D"
+        project.ffmpeg.brightness = 0.05
+        project.ffmpeg.sharpen = 0.3
+        project.ffmpeg.threads = 1
+        project.ffmpeg.audio = "Remove"
+        let result = await renderer.export(test: false)
+        let output = try XCTUnwrap(result, renderer.status)
+        let directory = output.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let saved = try JSONDecoder().decode(RenderArtifact.self, from: Data(contentsOf: directory.appendingPathComponent("provenance.json")))
+        let plan = try XCTUnwrap(saved.job.executionPlan)
+        try plan.graph.validate(against: saved.job.recipe, test: false)
+        XCTAssertEqual(plan.target, .software)
+        XCTAssertEqual(plan.arguments?.last, saved.job.stagedURL.path)
+        XCTAssertEqual(saved.sha256, try ArtifactStorage.digest(output).1)
+        XCTAssertTrue(saved.report.accepted)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saved.job.stagingDirectory.path))
+
+        // Frozen Build 10 command, independent of the new planner and argument builder.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let reference = folder.appendingPathComponent("baseline.mp4")
+        let filters = "transpose=1,hflip,hqdn3d=2.0:1.5:3.0:2.25,eq=brightness=0.05:contrast=1.0:gamma=1.0:saturation=1.0,scale=trunc(iw/2)*2:trunc(ih/2)*2:scaler=lanczos,unsharp=5:5:0.3:5:5:0,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+        try await FFmpegService().execute(["-y", "-ss", "0.25", "-i", source.path, "-t", "1.0",
+            "-map", "0:v:0", "-map", "0:a:0?", "-vf", filters, "-fps_mode", "passthrough", "-enc_time_base:v", "demux",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709",
+            "-colorspace", "bt709", "-color_range", "tv", "-crf", "23", "-preset", "veryfast", "-threads", "1",
+            "-an", "-movflags", "+faststart", reference.path])
+        var digests: [String] = []
+        for movie in [reference, output] {
+            let raw = folder.appendingPathComponent("frames.raw")
+            try await FFmpegService().execute(["-y", "-i", movie.path, "-fps_mode", "passthrough", "-pix_fmt", "yuv420p", "-f", "rawvideo", raw.path])
+            let (bytes, hash) = try ArtifactStorage.digest(raw)
+            XCTAssertEqual(bytes, 96 * 64 * 3 / 2 * 12)
+            digests.append(hash)
+        }
+        XCTAssertEqual(digests.first, digests.last)
+    }
+
+    func testAppleIncompatibleOperationFailsBeforeEncodingAndRetryPreservesPriorFile() async throws {
+        let (renderer, project, _, source) = try await makeEditor()
+        defer { try? FileManager.default.removeItem(at: source) }
+        project.exportEngine = "Apple"
+        project.codec = "H.264"
+        project.ffmpeg.rotation = "90°"
+        project.ffmpeg.flip = "Horizontal"
+        project.ffmpeg.saturation = 0.75
+        project.ffmpeg.sharpen = 0.2
+        let first = await renderer.export(test: true)
+        let previous = try XCTUnwrap(first, renderer.status)
+        defer { try? FileManager.default.removeItem(at: previous.deletingLastPathComponent()) }
+        let job = try XCTUnwrap(renderer.completedJob)
+        let plan = try XCTUnwrap(job.executionPlan)
+        XCTAssertEqual(plan.target, .apple)
+        XCTAssertEqual(plan.graph.previewSettings(job.recipe), LivePreviewSettings(crop: project.crop,
+            cropPosition: project.cropPosition, exportEngine: "Apple", options: project.ffmpeg))
+        let original = try ArtifactStorage.digest(previous).1
+        project.ffmpeg.deband = true
+        let blocked = await renderer.export(test: true)
+        XCTAssertNil(blocked)
+        XCTAssertEqual(renderer.lastOutcome, .failed)
+        XCTAssertTrue(renderer.status.contains("deband"), renderer.status)
+        XCTAssertNil(renderer.activeJob)
+        XCTAssertEqual(try ArtifactStorage.digest(previous).1, original)
+        project.ffmpeg.deband = false
+        let retry = await renderer.export(test: true)
+        let next = try XCTUnwrap(retry, renderer.status)
+        defer { try? FileManager.default.removeItem(at: next.deletingLastPathComponent()) }
+        XCTAssertNotEqual(next, previous)
+        XCTAssertEqual(renderer.lastOutcome, .published)
+    }
+
     private func makeEditor(variable: Bool = false, pq: Bool = false, markers: Bool = false, validator: any ArtifactValidating = ArtifactValidator(), capture: ((MediaLibraryStore) -> Void)? = nil) async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
         let playback = PlaybackController()
         let library = MediaLibraryStore(playback: playback)

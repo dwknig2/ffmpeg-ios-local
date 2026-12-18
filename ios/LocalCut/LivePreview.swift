@@ -19,12 +19,16 @@ struct LivePreviewSettings: Equatable {
     let denoise: String
     let denoiseStrength: Double
     let sharpen: Double
+    let colorPolicy: OutputColorPolicy
+    let timingPolicy: TimingPolicy
     let hasOtherFFmpegEffects: Bool
     let hasUnappliedAppleEffects: Bool
 
     init(crop: CropMode, cropPosition: Double, exportEngine: String, options: FFmpegOptions) {
         self.crop = crop
         self.cropPosition = cropPosition
+        colorPolicy = options.colorPolicy
+        timingPolicy = options.timingPolicy
         rotation = options.rotation
         flip = options.flip
         self.exportEngine = exportEngine
@@ -59,7 +63,7 @@ struct LivePreviewSettings: Equatable {
     }
 
     var hasUnpreviewedEffects: Bool {
-        (usesFFmpegSettings && (hasOtherFFmpegEffects || denoise != "Off"))
+        timingPolicy != .preserve || colorPolicy != .preserve || (usesFFmpegSettings && (hasOtherFFmpegEffects || denoise != "Off"))
             || (exportEngine == "Apple" && hasUnappliedAppleEffects)
     }
 }
@@ -106,7 +110,20 @@ final class LivePreviewCoordinator {
             return
         }
 
-        let settings = currentSettings
+        let recipe = RenderJob.Recipe(project: project)
+        let settings: LivePreviewSettings
+        do {
+            let graph = try OperationGraph(recipe: recipe, test: false)
+            let target = try ExecutionPlan.select(recipe)
+            _ = try ExecutionPlan.map(graph, target: target, hasAudio: library.sourceDescriptor?.audio != nil || library.sourceDescriptor == nil)
+            settings = graph.previewSettings(recipe)
+        } catch {
+            playback.setSourceVideoComposition(nil)
+            isActive = false
+            isUpdating = false
+            label = error.localizedDescription
+            return
+        }
 
         if settings.exportEngine == "FFmpeg" && settings.useCustomArguments {
             playback.setSourceVideoComposition(nil)
@@ -175,7 +192,8 @@ final class LivePreviewCoordinator {
                     var image = Self.cropAndNormalize(request.sourceImage, mode: settings.crop, position: settings.cropPosition)
                     image = Self.orient(image, rotation: settings.rotation, flip: settings.flip)
                     if settings.appliesNativeImageAdjustments {
-                        image = Self.applyCoreImageAdjustments(image, settings: settings)
+                        do { image = try Self.applyCoreImageAdjustments(image, settings: settings) }
+                        catch { request.finish(with: error); return }
                     }
                     request.finish(with: image, context: context)
                 },
@@ -252,39 +270,81 @@ final class LivePreviewCoordinator {
         return output.transformed(by: CGAffineTransform(translationX: -finalExtent.minX, y: -finalExtent.minY))
     }
 
-    private static func applyCoreImageAdjustments(_ image: CIImage, settings: LivePreviewSettings) -> CIImage {
+    private static func applyCoreImageAdjustments(_ image: CIImage, settings: LivePreviewSettings) throws -> CIImage {
+        func required(_ name: String) throws -> CIFilter {
+            guard let filter = CIFilter(name: name) else { throw StudioError.message("Unavailable Core Image filter: " + name) }
+            return filter
+        }
+        func result(_ filter: CIFilter) throws -> CIImage {
+            guard let image = filter.outputImage else { throw StudioError.message("Core Image filter failed: " + filter.name) }
+            return image
+        }
         var output = image
 
-        if settings.denoise != "Off", let filter = CIFilter(name: "CINoiseReduction") {
+        if settings.denoise != "Off" {
+            let filter = try required("CINoiseReduction")
             filter.setValue(output, forKey: kCIInputImageKey)
             let strength = min(6, max(0.5, settings.denoiseStrength))
             let base = settings.denoise == "NLMeans" || settings.denoise == "Combined" ? 0.025 : 0.012
             filter.setValue(min(0.09, base * strength), forKey: "inputNoiseLevel")
             filter.setValue(0.2, forKey: "inputSharpness")
-            output = filter.outputImage ?? output
+            output = try result(filter)
         }
 
-        if settings.brightness != 0 || settings.contrast != 1 || settings.saturation != 1,
-           let filter = CIFilter(name: "CIColorControls") {
+        if settings.brightness != 0 || settings.contrast != 1 || settings.saturation != 1 {
+            let filter = try required("CIColorControls")
             filter.setValue(output, forKey: kCIInputImageKey)
             filter.setValue(min(0.2, max(-0.2, settings.brightness)), forKey: kCIInputBrightnessKey)
             filter.setValue(min(1.5, max(0.5, settings.contrast)), forKey: kCIInputContrastKey)
             filter.setValue(min(2, max(0, settings.saturation)), forKey: kCIInputSaturationKey)
-            output = filter.outputImage ?? output
+            output = try result(filter)
         }
 
-        if settings.gamma != 1, let filter = CIFilter(name: "CIGammaAdjust") {
+        if settings.gamma != 1 {
+            let filter = try required("CIGammaAdjust")
             filter.setValue(output, forKey: kCIInputImageKey)
             filter.setValue(min(1.5, max(0.7, settings.gamma)), forKey: "inputPower")
-            output = filter.outputImage ?? output
+            output = try result(filter)
         }
 
-        if settings.sharpen > 0, let filter = CIFilter(name: "CISharpenLuminance") {
+        if settings.sharpen > 0 {
+            let filter = try required("CISharpenLuminance")
             filter.setValue(output, forKey: kCIInputImageKey)
             filter.setValue(min(1.5, max(0, settings.sharpen)), forKey: "inputSharpness")
-            output = filter.outputImage ?? output
+            output = try result(filter)
         }
 
         return output
+    }
+}
+
+extension OperationGraph {
+    /// Project only graph-approved image controls. Native preview approximates FFmpeg
+    /// denoising and never executes the expert command or encoder-only operations.
+    func previewSettings(_ recipe: RenderJob.Recipe) -> LivePreviewSettings {
+        var options = recipe.options
+        options.rotation = "None"
+        options.flip = "None"
+        options.denoise = "Off"
+        options.sharpen = 0
+        options.brightness = 0
+        options.contrast = 1
+        options.gamma = 1
+        options.saturation = 1
+        var crop = CropMode.original
+        var position = 0.5
+        for node in nodes {
+            switch node.step {
+            case .crop(let mode, let value): crop = mode; position = value
+            case .rotate(let value): options.rotation = value.rawValue
+            case .mirror(let value): options.flip = value.rawValue
+            case .denoise(let mode, let strength, _): options.denoise = mode.rawValue; options.strength = strength
+            case .adjust(let b, let c, let g, let s):
+                options.brightness = b; options.contrast = c; options.gamma = g; options.saturation = s
+            case .sharpen(let value): options.sharpen = value
+            default: break
+            }
+        }
+        return LivePreviewSettings(crop: crop, cropPosition: position, exportEngine: recipe.engine, options: options)
     }
 }

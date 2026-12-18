@@ -80,18 +80,26 @@ final class RenderCoordinator {
                 let resolved = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
                 try checkOwnership(job)
                 activeJob = resolved
-                switch resolved.backend {
-                case .ffmpeg:
+                guard let plan = resolved.executionPlan else { throw StudioError.message("Missing execution plan.") }
+                switch plan.target {
+                case .software, .videoToolbox, .expert:
                     output = await exportWithFFmpeg(resolved)
                 case .apple:
                     guard library.appleExportAvailable, let asset = library.asset, asset.url == job.source else {
                         throw StudioError.message("Apple export requires the original recording.")
                     }
                     output = await exportWithApple(asset: asset, job: resolved)
+                case .metal, .mps, .coreML:
+                    throw StudioError.message("The selected backend has no qualified executor.")
                 }
             } catch {
                 if error is CancellationError { cancellationRequested = true }
-                status = error is CancellationError ? "Export cancelled." : error.localizedDescription
+                if job.backend == .ffmpeg && job.recipe.options.useCustom && !cancellationRequested {
+                    result = nil
+                    status = "FFmpeg failed: " + error.localizedDescription
+                } else {
+                    status = cancellationRequested ? "Export cancelled." : error.localizedDescription
+                }
                 output = nil
             }
             // Do not release ownership or permit a retry until cleanup completes.
@@ -153,6 +161,11 @@ final class RenderCoordinator {
             if recipe.options.useCustom {
                 return FFmpegOptions.display(try recipe.arguments(input: input, output: output, test: false))
             }
+            if recipe.engine == "FFmpeg" {
+                let graph = try OperationGraph(recipe: recipe, test: false)
+                let target = try ExecutionPlan.select(recipe)
+                _ = try ExecutionPlan.map(graph, target: target, hasAudio: library.sourceDescriptor?.audio != nil)
+            }
             guard let video = library.sourceDescriptor?.video else { return "Waiting for original color metadata." }
             let plan = try ColorExecution.resolve(source: video.color, policy: recipe.options.colorPolicy,
                 backend: .ffmpeg, options: recipe.options, hardware: activeJob?.policy?.hardware)
@@ -203,12 +216,8 @@ final class RenderCoordinator {
                 throw StudioError.message("Could not create export session.")
             }
             exporter = session
-            let nativeSettings = LivePreviewSettings(
-                crop: recipe.crop,
-                cropPosition: recipe.cropPosition,
-                exportEngine: "Apple",
-                options: recipe.options
-            )
+            guard let plan = job.executionPlan, plan.target == .apple else { throw StudioError.message("Missing Apple execution plan.") }
+            let nativeSettings = plan.graph.previewSettings(recipe)
             let composition = try await LivePreviewCoordinator.makeComposition(asset: asset, settings: nativeSettings, color: job.policy?.color)
             guard let rate = job.policy?.appleRate, let scale = Int32(exactly: rate.numerator) else { throw StudioError.message("Unresolved composition rate.") }
             composition.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
@@ -245,8 +254,7 @@ final class RenderCoordinator {
                 let effects = nativeSettings.hasNativeEffects || recipe.options.volume < 0
                     ? "Apple native effects applied"
                     : "Apple export"
-                let omitted = nativeSettings.hasUnpreviewedEffects ? " · FFmpeg-only options omitted" : ""
-                status = "\(test ? "Test" : "Export") ready · \(Int(renderSize.width)) × \(Int(renderSize.height)) · \(effects)\(omitted). Saved in Files → Local Cut → Exports."
+                status = "\(test ? "Test" : "Export") ready · \(Int(renderSize.width)) × \(Int(renderSize.height)) · \(effects). Saved in Files → Local Cut → Exports."
                 return job.destination
             case .cancelled:
                 throw CancellationError()
@@ -285,11 +293,11 @@ final class RenderCoordinator {
                 try await withTaskCancellationHandler { try await writing.value } onCancel: { writing.cancel() }
                 try checkOwnership(job)
             }
-            let arguments = try recipe.options.arguments(input: job.source, output: url,
-                start: Double(recipe.trimStart!.ticks) / 1_000_000, duration: seconds, crop: recipe.crop,
-                position: recipe.cropPosition, color: plan.color, toneMapLUT: lut)
+            guard let arguments = job.executionPlan?.arguments, arguments.last == url.path else {
+                throw StudioError.message("Missing or mismatched staged command.")
+            }
             appendLog(FFmpegOptions.display(arguments))
-            status = "FFmpeg \(recipe.options.encoder) \(recipe.codec)… Keep Local Cut open."
+            status = recipe.options.useCustom ? "FFmpeg expert export…" : "FFmpeg \(recipe.options.encoder) \(recipe.codec)… Keep Local Cut open."
             try await ffmpeg.execute(
                 arguments,
                 log: { [weak self] in self?.appendLog($0) },

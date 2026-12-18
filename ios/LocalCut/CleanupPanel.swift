@@ -19,6 +19,9 @@ struct CleanupPanel: View {
                 if exportEngine == "Apple" {
                     Text("Off").tag("Off")
                     Text("Core Image noise reduction").tag("HQDN3D")
+                    if !["Off", "HQDN3D"].contains(project.ffmpeg.denoise) {
+                        Text("\(project.ffmpeg.denoise) requires FFmpeg").tag(project.ffmpeg.denoise)
+                    }
                 } else {
                     ForEach(["Off", "HQDN3D", "NLMeans", "Temporal", "Combined"], id: \.self) { Text($0) }
                 }
@@ -48,7 +51,7 @@ struct CleanupPanel: View {
 
     private var denoiseSelection: Binding<String> {
         Binding(
-            get: { exportEngine == "Apple" && project.ffmpeg.denoise != "Off" ? "HQDN3D" : project.ffmpeg.denoise },
+            get: { project.ffmpeg.denoise },
             set: { project.ffmpeg.denoise = $0 }
         )
     }

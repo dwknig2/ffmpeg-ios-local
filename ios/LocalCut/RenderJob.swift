@@ -24,6 +24,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
     let revision: Revision
     let proxyDuration: Double?
     let policy: RenderPolicy?
+    var executionPlan: ExecutionPlan? { policy?.plan }
     let descriptor: SourceDescriptor?
     var proxyTiming: ProxyTimingEvidence { proxyDuration == nil ? .originalTimeline : .approximateUnmapped }
     let recipe: Recipe

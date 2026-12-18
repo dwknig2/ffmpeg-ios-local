@@ -47,18 +47,17 @@ private struct ExportSettings: View {
                 Text("H.264").tag("H.264")
             }
             if project.exportEngine == "Apple" || !project.ffmpeg.useCustom {
-            Picker("Frame rate", selection: $project.ffmpeg.fps) {
-                Text("Keep original").tag(0)
-                ForEach([15, 24, 25, 30, 50, 60], id: \.self) { Text("\($0) fps").tag($0) }
-            }
-            Picker("Fractional frame rate", selection: Binding(
-                get: { project.ffmpeg.fractionalRate?.description ?? "" },
-                set: { project.ffmpeg.fractionalRate = MediaRatio($0) }
-            )) {
-                Text("Use selection above").tag("")
-                ForEach(["24000/1001", "30000/1001", "60000/1001"], id: \.self) { Text($0).tag($0) }
-            }
-            Toggle("Strip metadata", isOn: $project.ffmpeg.stripMetadata)
+                Picker("Frame rate", selection: $project.ffmpeg.fps) {
+                    Text("Keep original").tag(0)
+                    ForEach([15, 24, 25, 30, 50, 60], id: \.self) { Text("\($0) fps").tag($0) }
+                }
+                Picker("Fractional frame rate", selection: Binding(
+                    get: { project.ffmpeg.fractionalRate?.description ?? "" },
+                    set: { project.ffmpeg.fractionalRate = MediaRatio($0) }
+                )) {
+                    Text("Use selection above").tag("")
+                    ForEach(["24000/1001", "30000/1001", "60000/1001"], id: \.self) { Text($0).tag($0) }
+                }
                 Picker("Output color", selection: $project.ffmpeg.colorPolicy) {
                     ForEach(OutputColorPolicy.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
@@ -96,7 +95,8 @@ private struct ExportSettings: View {
     }
 
     private var sizeSettings: some View {
-        Section("Size & frame rate") {
+        Section("Size") {
+            Toggle("Strip metadata", isOn: $project.ffmpeg.stripMetadata)
             Picker("Output width", selection: $project.ffmpeg.width) {
                 Text("Keep cropped size").tag(0)
                 ForEach([480, 640, 720, 854, 1280, 1440, 1920, 2560, 3840], id: \.self) {

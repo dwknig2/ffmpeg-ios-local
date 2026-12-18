@@ -225,9 +225,12 @@ final class RenderCoordinatorTests: XCTestCase {
         let gate = ValidationGate()
         let (renderer, _, _, source) = try await makeEditor(validator: gate)
         defer { try? FileManager.default.removeItem(at: source) }
-        let task = Task { await renderer.export(test: true) }
+        let task = Task {
+            defer { gate.exportEnded() }
+            return await renderer.export(test: true)
+        }
         await gate.waitUntilEntered()
-        let job = try XCTUnwrap(renderer.activeJob)
+        let job = try XCTUnwrap(renderer.activeJob, renderer.status)
         XCTAssertFalse(FileManager.default.fileExists(atPath: job.destination.path))
         renderer.cancel(jobID: UUID())
         renderer.cancel(jobID: job.id)
@@ -251,9 +254,12 @@ final class RenderCoordinatorTests: XCTestCase {
         let gate = ValidationGate()
         let (renderer, _, _, source) = try await makeEditor(validator: gate)
         defer { try? FileManager.default.removeItem(at: source) }
-        let task = Task { await renderer.export(test: true) }
+        let task = Task {
+            defer { gate.exportEnded() }
+            return await renderer.export(test: true)
+        }
         await gate.waitUntilEntered()
-        let job = try XCTUnwrap(renderer.activeJob)
+        let job = try XCTUnwrap(renderer.activeJob, renderer.status)
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: source.path)
         gate.release()
         let output = await task.value
@@ -267,9 +273,12 @@ final class RenderCoordinatorTests: XCTestCase {
         var library: MediaLibraryStore?
         let (renderer, _, _, source) = try await makeEditor(validator: gate, capture: { library = $0 })
         defer { try? FileManager.default.removeItem(at: source) }
-        let task = Task { await renderer.export(test: true) }
+        let task = Task {
+            defer { gate.exportEnded() }
+            return await renderer.export(test: true)
+        }
         await gate.waitUntilEntered()
-        let job = try XCTUnwrap(renderer.activeJob)
+        let job = try XCTUnwrap(renderer.activeJob, renderer.status)
         let item = MediaItem(id: job.selection.mediaID, filename: source.lastPathComponent, title: "Reselected", imported: Date())
         await library?.select(item)
         gate.release()
@@ -333,7 +342,28 @@ final class RenderCoordinatorTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }
 
-    private func makeEditor(variable: Bool = false, validator: any ArtifactValidating = ArtifactValidator(), capture: ((MediaLibraryStore) -> Void)? = nil) async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
+    func testSoftwarePQPublishAndExplicitToneMap() async throws {
+        let (renderer, project, _, source) = try await makeEditor(pq: true)
+        defer { try? FileManager.default.removeItem(at: source) }
+        project.exportEngine = "FFmpeg"
+        project.ffmpeg.threads = 1
+        project.ffmpeg.preset = "ultrafast"
+        for policy in [OutputColorPolicy.hdrPQ, .toneMapPQ1000] {
+            project.codec = policy == .hdrPQ ? "HEVC" : "H.264"
+            project.ffmpeg.colorPolicy = policy
+            let result = await renderer.export(test: true)
+            let url = try XCTUnwrap(result, renderer.status)
+            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            let artifact = try XCTUnwrap(renderer.completedArtifact)
+            XCTAssertEqual(artifact.output.video?.color.classification, policy == .hdrPQ ? .pq : .sdr)
+            XCTAssertEqual(artifact.output.video?.bitDepth.value, policy == .hdrPQ ? 10 : 8)
+            XCTAssertEqual(artifact.output.video?.color.contentLight.value?["max_content"], policy == .hdrPQ ? "1000" : nil)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.deletingLastPathComponent().appendingPathComponent("tone.cube").path))
+            XCTAssertTrue(artifact.report.criteria.contains { $0.name == "decode integrity" && $0.outcome == .passed })
+        }
+    }
+
+    private func makeEditor(variable: Bool = false, pq: Bool = false, validator: any ArtifactValidating = ArtifactValidator(), capture: ((MediaLibraryStore) -> Void)? = nil) async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
         let playback = PlaybackController()
         let library = MediaLibraryStore(playback: playback)
         let project = EditingProject()
@@ -341,16 +371,20 @@ final class RenderCoordinatorTests: XCTestCase {
         let source = try XCTUnwrap(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first)
             .appendingPathComponent("Media", isDirectory: true).appendingPathComponent(filename)
         do {
+            let encoding = pq ? [
+                "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "pools=1:frame-threads=1:max-cll=1000,400",
+                "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-tag:v", "hvc1"
+            ] : ["-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
             try await FFmpegService().execute([
                 "-y", "-f", "lavfi", "-i", "testsrc2=size=64x96:rate=12",
                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
-                "-t", "2", "-vf", variable ? "select='not(eq(mod(n,5),2))'" : "null", "-fps_mode", "passthrough", "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p",
-                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-c:a", "aac", source.path
+                "-t", "2", "-vf", variable ? "select='not(eq(mod(n,5),2))'" : "null", "-fps_mode", "passthrough"] + encoding + [
+                "-color_range", "tv", "-c:a", "aac", source.path
             ])
             let item = MediaItem(id: UUID(), filename: filename, title: filename, imported: Date())
             await library.select(item)
             XCTAssertTrue(library.isLoaded, library.status)
-            XCTAssertTrue(library.appleExportAvailable, library.status)
+            if !pq { XCTAssertTrue(library.appleExportAvailable, library.status) }
             project.reset(for: library.duration)
             capture?(library)
             return (RenderCoordinator(library: library, project: project, playback: playback, validator: validator), project, playback, source)
@@ -381,6 +415,11 @@ private final class ValidationGate: ArtifactValidating {
             }
         }
         return artifact
+    }
+    func exportEnded() {
+        entered = true
+        waiter?.resume()
+        waiter = nil
     }
     func waitUntilEntered() async {
         if entered { return }

@@ -5,7 +5,8 @@ FFmpeg source: https://github.com/arthenica/FFmpeg, upstream tag n9.1.
 Build wrapper: Nix iOS/Xcode 26, source package script ./nix-ios.sh -p xcode26 -x --spm.
 Enabled: GPL, x264, x265, iOS VideoToolbox, AudioToolbox, AVFoundation, and zlib.
 Slices: arm64 iOS device and arm64 iOS simulator.
+x265 configuration: static 8-bit and namespaced 10-bit implementations built with ios/enable_x265_multilib.py.
 Compatibility patches: omit the removed --disable-opengl configure switch and two unused header includes removed from FFmpeg n9.1.
-Qualification: GitHub Actions run 46880455463, source branch commit ca577e80bbcf957fe912c3e83151ca6b6ce92353. Simulator tests, unsigned device build, and IPA framework verification passed. The user confirmed the FFmpeg 9.1 build works on their iPhone on 2026-12-02.
-Checked-in package: ios/Dependencies/FFmpegKitNext-FFmpeg-9.1-iOS.tar.gz; verified package SHA-256 c565835d5291ea660a70fc9cade55cf56bbdc0954df4ee06af93a698eaf12a98.
+Qualification: GitHub Actions run 50314594373 (https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50314594373), successful FFmpeg candidate build, app tests, unsigned device build, and IPA framework verification.
+Checked-in package: ios/Dependencies/FFmpegKitNext-FFmpeg-9.1-iOS.tar.gz; verified package SHA-256 de8860881a6c8477b284e00b1434ba50b02e4e18d3866fef6b45fb1d50547b33.
 The framework bundles retain their embedded license files. App notices include the FFmpegKitNext GPL-3.0 license and the enabled x264/x265 GPL-2.0 license texts; the existing third-party notice collection is retained pending a full transitive dependency reconciliation.

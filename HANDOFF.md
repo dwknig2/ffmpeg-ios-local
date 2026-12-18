@@ -1,12 +1,18 @@
 # Local Cut — rebuild handoff
 
-## Current LCUT-007 checkpoint — 2026-12-18
+## Current LCUT-006 checkpoint — 2026-12-18
+
+All three automated gates passed on development/v0.3.0. Builds 11, 12 and 13 passed 113, 116 and 118 unit tests respectively plus one UI test each. Build 13 source `5ff9a83aa4de234e76aa267896f62a1928b835bc` passed [CI 50370842531](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50370842531). [Download unsigned IPA ZIP 17261001091](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50370842531/artifacts/17261001091). Independent ZIP SHA-256 `77291e8098cedf85fb130a61bce876107c741a75a9a1f1a20cee43a10a6414c2`. Extracted IPA SHA-256 `0c113e4730e7a83d2de046396837789b5b71d7180869ae4adf3f5c4e3324d4b6`.
+
+See [LCUT-006 verification](docs/LCUT-006-VERIFICATION.md) for each gate, capability limits and fixture coverage. Next checkpoint is physical Build 13 qualification and LCUT-011 corresponding-source work. Keep PR #6 draft and nonmergeable pending separate ancestry direction. Accepted device rollback remains v0.2.1 Build 4.
+
+## Historical LCUT-007 checkpoint — 2026-12-18
 
 Work remains on `development/v0.3.0`; PR #6 is draft. LCUT-007A qualified at `7d18afcee2c5d645f9c564981d2f815020c35dad`, run `49754248815` (94 unit + 1 UI test), Build 8. Its unsigned IPA artifact `16976824127` was independently inspected: ZIP SHA-256 `98a632c72162f4f07de5c8a5ab6363bcb77975fbe8dc949d5e4be1c473148c8e`; IPA SHA-256 `230fde58c0ebe3701c51b9210827b58e172f66b3c2435c6240c24942db7cd0a1`. All eight framework hashes and both scenes passed.
 
 LCUT-007B qualified at f471e361ac4a1e97833a2c0e3a4a827aad09b338 in run 50320143611 (105 unit + 1 UI). LCUT-007C qualified at 1fda9b0f30533e69e99fbc9fd5768c6c0aa2808e in run 50331292018 (110 unit + 1 UI). The independently verified 0.3.0 Build 10 [unsigned IPA artifact](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50331292018/artifacts/17242906114) has ZIP SHA-256 7ccffe299b29b03ab8064ea7181a836b867003ba5a6bab95cb1524f93b531ee0 and extracted SHA-256 8a85067a400f83eb77f2b0d4457845a4db056f2fd0d0a8aa94365e30a8a3af74. See [verification](docs/LCUT-007-VERIFICATION.md) for test artifacts, the multilib dependency change, measurements and capability limits.
 
-Next checkpoint is LCUT-006 planning and separate device validation of Build 10. Keep VideoToolbox conditional, HDR display and routing unqualified, and the historical v0.2.1 Build 4 device record separate. No LCUT-006 work has started.
+Build 10 supplied the accepted automated baseline for LCUT-006.
 
 Lineage: remote `work` is absent after PR #7 merged it into `rewrite/from-feature-request`. The squash base `b37a8e3b9f175f780213430c7be7ff6dd5735c07` has the same tree as historical `work` at `08a1463a986676dcdb4804cac47009e152f5f2b5`, but different ancestry. PR #6 now targets that rewrite branch and reports nonmergeable. Available audit events do not establish the retarget actor/mechanism. No base change, merge or history rewrite is authorized or performed.
 

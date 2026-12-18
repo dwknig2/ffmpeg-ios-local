@@ -30,7 +30,7 @@ Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven
 | LCUT-005 | Media descriptors | Original FFprobe stream descriptors, bounded PTS sampling and per-field evidence implemented. Full timeline mapping and frame-level metadata remain open |
 | LCUT-013 | Artifact validation | Implemented; automated gate passed at 7d32591 in run 49518023592 (86 unit + 1 UI); [evidence and limits](LCUT-013-VERIFICATION.md). HDR/color preservation remains LCUT-007 |
 | LCUT-007 | HDR/rational timing | A/B/C automated gates passed, Builds 8–10. Final suite 110 unit + 1 UI. [Evidence](LCUT-007-VERIFICATION.md) |
-| LCUT-006 | Typed operations/planner | Pending; lossless recipe migration and backend mapping |
+| LCUT-006 | Typed operations/planner | Builds 11–13 passed sequential automated gates. [Evidence and limits](LCUT-006-VERIFICATION.md) |
 | LCUT-008 | Preview/persistence optimization | Pending; profile then coalesce and reuse |
 | LCUT-009 | Metal qualification | Gated; compare correctness, resource use and performance with current Core Image |
 | LCUT-010 | MPS/Core ML restoration | Gated; temporal history, resource ceilings and provenance |
@@ -57,3 +57,7 @@ Qualified implementation/verification commit: `7d32591b995be2b71b452861c8f998ef2
 Typed MediaColor, OutputColorPolicy and ColorExecution separate observed, inferred and unknown fields. The qualified multilib encoder supports 8-bit and 10-bit operation. Matching static HDR output requires a compatible software Main10 path. Explicit PQ mapping transforms pixels before applying SDR tags. Native composition is limited to supported SDR. VideoToolbox requires local sample evidence for each codec.
 
 The coordinator freezes the request before suspension and resolves RenderPolicy on the same job identity before encoding. Original and output scans compare decoded positions using bounded memory and job-owned disk evidence. Required timing, offset, color and depth criteria join the existing LCUT-013 validation report before full decode, digest, provenance and atomic publication. See [the verification matrix](LCUT-007-VERIFICATION.md) for limits, exact identities and measured costs.
+
+## LCUT-006 implementation
+
+The per-media recipe remains the editable source of truth. OperationGraph v1 derives immutable effective operations with ordered video and audio dependencies. ExecutionPlan checks graph identity, capability evidence and resource constraints before encoding. The resolved RenderJob records the plan through RenderPolicy. Preview projects image controls from the graph. The existing Apple composition and confined FFmpeg executors retain the LCUT-013 publication boundary and LCUT-007 timing and color criteria. A failed resolution cannot silently choose another engine. Future accelerated targets remain disabled.

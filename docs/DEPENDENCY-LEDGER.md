@@ -38,3 +38,7 @@ Qualified build 7: implementation/verification commit `7d32591b995be2b71b452861c
 Build 8 retains the exact Build 7 package and framework hashes. Run `49965874863` at `3b2636e5d5528680d0366b05df6ebfb3c5385cef` demonstrates that the pinned software x265 does not support `yuv420p10le`: FFmpeg substituted `yuv420p`; the Main10 decoded-sample/depth/transfer tests failed. HEVC availability never establishes 10-bit/HDR capability. The requested 10-bit output now prohibits implicit pixel-format fallback.
 
 The static x265 multilib package passed candidate run 50314594373 and standard run 50320143611. The archive SHA-256 is de8860881a6c8477b284e00b1434ba50b02e4e18d3866fef6b45fb1d50547b33. The updated CycloneDX inventory covers the eight device binaries independently matched against the archive and both Build 9 IPAs. For Build 7 and 8 use the inventory at 7d18afc. See [qualification history](LCUT-007-VERIFICATION.md). Source licensing and physical device qualification remain separate.
+
+## LCUT-006 Builds 11–13
+
+No dependency, framework pin or signing changes. Independent package checks matched all eight device executables against the Build 10 inventory at each [automated gate](LCUT-006-VERIFICATION.md). Metal, MPS and Core ML are reserved planner targets only. LCUT-011 licensing, exact source capture, corresponding-source delivery and rebuild verification remain open.

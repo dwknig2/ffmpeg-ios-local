@@ -23,3 +23,23 @@ Build 12 qualified at 71dbe78a0f476606eb8955219c342d47f0e6d93c in [run 503685949
 The original request owns staging before planning. A resolved copy of the same job holds RenderPolicy.plan, including graph, effective mappings, resource decisions and applicable FFmpeg arguments. The coordinator runs the staged command or native graph projection. Core Image failures propagate. Expert arguments undergo existing confinement checks and bypass the standard graph. Plan and graph remain in the artifact's provenance JSON. Live preview projects supported image controls only and retains the shared player.
 
 The reference test uses the Build 10 command for twelve 96×64 output frames after rotation, horizontal mirroring, spatial denoising, brightness, scaling and sharpening. Compare SHA-256 of all decoded YUV420 planes. The Apple fixture compares image settings with the Build 10 adapter and exercises incompatible operation rejection, retry and previous-file integrity. Existing tests retain fractional and variable timing, color patches, HDR, audio markers, cancellation and tamper checks.
+
+Build 13 qualified at `5ff9a83aa4de234e76aa267896f62a1928b835bc` in [run 50370842531](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50370842531), job 155397024896. All 118 unit tests and one UI test passed. Local command generation, six promotion tests and whitespace checks passed. The twelve-frame reference digest matched. Both downloads were listed as unexpired at verification. The downloaded IPA passed ZIP CRC, unsigned ARM64 device build identity 0.3.0 (13), both scenes, notices and all eight executable hashes against the existing inventory.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| [IPA ZIP 17261001091](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50370842531/artifacts/17261001091) | `77291e8098cedf85fb130a61bce876107c741a75a9a1f1a20cee43a10a6414c2` |
+| Extracted IPA | `0c113e4730e7a83d2de046396837789b5b71d7180869ae4adf3f5c4e3324d4b6` |
+| [Test results 17261380425](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50370842531/artifacts/17261380425), Actions digest | `4be2ccf93e07925a455168149eeaf3e7c612d1a2d170f7ea56eb296f25247484` |
+
+## Capability and acceptance boundaries
+
+| Target | Behavior |
+| --- | --- |
+| Apple | Rec.709 SDR, uniform preservation or explicit CFR, native crop/orientation, spatial noise reduction, adjustments, sharpening, nonpositive gain and preset-managed encoding. Reject unsupported active filters, resize, positive gain, metadata removal, audio copy/removal and nondefault audio settings. Preset availability checked on the original. |
+| FFmpeg software | Existing ordered filters, audio processing, copy/removal and metadata controls. VFR passthrough and explicit CFR. LCUT-007 restrictions on 10-bit processing, static PQ/HLG and explicit PQ mapping remain binding. |
+| VideoToolbox | Requires local codec-specific limited-range 8-bit Rec.709 evidence. No automatic fallback or device qualification. |
+| Expert | Confined single output on identified 8-bit SDR input. Standard recipe effects remain inactive. The command controls output timing and color. |
+| Metal, MPS, Core ML | Reserved targets with no executable adapters. |
+
+Apple and FFmpeg preview can differ from rendered output. Fixture equivalence covers a frozen FFmpeg command, native settings, and the retained Build 10 suite. It does not establish exhaustive equivalence across media or hardware. Existing LCUT-007 restrictions on proxy accuracy, dynamic HDR, repair, speed changes and interpolation still apply. No device acceptance is transferred from v0.2.1 Build 4. LCUT-011 license review, corresponding-source capture and reproducibility obligations remain open. Next checkpoint is Build 13 device testing across original and proxy playback, export/retry, long media, thermal/storage pressure, actual VideoToolbox capability, HDR display, AirPlay, PiP and independent external display. Resolve PR ancestry separately under explicit authorization.

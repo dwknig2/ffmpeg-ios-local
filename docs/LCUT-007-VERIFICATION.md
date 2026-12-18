@@ -25,3 +25,35 @@ Promoted implementation f471e361ac4a1e97833a2c0e3a4a827aad09b338 passed the stan
 Run 49966352735 was cancelled after its 102 unit tests exposed three errors across the Main10 and Apple fixtures. Run 49967213551 was superseded before qualification. Run 49967881646 at `8a790838e7dfd4e700c100125e729cffd84ab1e6` built both multilib slices. One of 104 unit tests failed and the UI regression passed. The Apple H.264 High profile fixture and both tone-map reference patches passed. Strict pixel-format negotiation stopped at the raw Main10 patch because it omitted input matrix metadata. Run 50308321778 declares the synthetic source tags before input and disables B-frames for the one-frame patch. The decoded byte equality and transfer/depth assertions remain required.
 
 For the colored patch, limited 10-bit YCbCr (481,437,575) corresponds to approximate PQ RGB (0.58,0.45,0.32). The reference transform yields 8-bit RGB (255,110,30) with tolerance five codes for LUT interpolation and two integer matrix conversions. Local FFmpeg 7.1.5 produced (254,106,27). The Apple patch uses H.264 High QP 1 to avoid the unsupported lossless input profile. VideoToolbox is separately conditional on a runtime encode and decode for the exact codec with software fallback disabled. The reference is limited Rec.709 Y=96 ±3. A failed probe only qualifies rejection.
+
+## 007C — Build 10 automated gate passed
+
+Implementation and verification source `1fda9b0f30533e69e99fbc9fd5768c6c0aa2808e` passed [run 50331292018](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50331292018), job 155259337614. All 110 unit tests and one UI test passed. Unsigned ARM64 compilation, IPA CRC, 0.3.0 (10), primary and external scene delegates, notices and all eight device executable hashes passed on CI and independent download. Both artifacts were available and unexpired when checked. Local command-generation tests, six dependency-promotion tests and diff checks passed.
+
+| Download | SHA-256 |
+| --- | --- |
+| [IPA ZIP 17242906114](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50331292018/artifacts/17242906114) | `7ccffe299b29b03ab8064ea7181a836b867003ba5a6bab95cb1524f93b531ee0` |
+| Extracted LocalCut-unsigned.ipa | `8a85067a400f83eb77f2b0d4457845a4db056f2fd0d0a8aa94365e30a8a3af74` |
+| [Test results ZIP 17241763343](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50331292018/artifacts/17241763343) | `aaef35d70bec697dfb5436e62b5549c0f3e1e8adc6f93e4337dcd4d02964cf7e` |
+
+Run 50322252820 was cancelled when an untagged synthetic input failed before the validation suspension point. Superseded 50323409609 was cancelled. Run 50325054382 failed one of 108 unit tests because the probe returned numeric HEVC profile 2. The HEVC-specific mapping to Main10 and separate depth check passed run 50328152740 at a89ac34ea197b9fa5677993944c4081c68493207 (109 unit + 1 UI, IPA artifact 17241638553, tests 17241593971, ZIP 2f708ea4cdd66baa75bfad21a5bc3b3b8f5261e1cc4a1aeace1ae90105c705c4, IPA 97b7b03669d5eb1ba1c1de1c91a63712c7cc662a87489a238d1076b387849e4c). Final qualification added command preview alignment, per-frame color consistency and post-encode alteration tests.
+
+### Capability boundaries
+
+| Path | Evidence and enforcement |
+| --- | --- |
+| Apple composition | Simulator H.264 8-bit Rec.709, limited output and explicit full-to-limited conversion, uniform timing and explicit 30000/1001 CFR. Apple HEVC depends on preset availability and output checks. VFR preservation, HDR, 10-bit and full-range preservation rejected. |
+| Software FFmpeg | H.264 SDR, VFR preservation and explicit CFR integration. Multilib HEVC Main10 4:2:0 tested with SDR, PQ and HLG reference patches. PQ publication with static content-light data and PQ-to-SDR output tested through coordinator. HLG and mastering-display checks have fixture-level coverage. No high-depth cleanup or resize during preservation. |
+| VideoToolbox | Codec-specific local limited Rec.709 probe required with software fallback disabled. Neither codec qualified on the candidate simulator. HDR unavailable. |
+| Custom | Identified 8-bit SDR input only. Confined output arguments, universal integrity checks and reliably identifiable requests. No standard cadence or color preservation guarantee. |
+| Unsupported | Dynamic HDR, HLG tone mapping, SDR-to-HDR synthesis, exact proxy mapping, automatic timestamp repair, export speed change and interpolation. These timing operations are distinct contract cases. Only preserve and CFR are selectable. Unknown color needs explicit compatible 8-bit interpretation. |
+
+### Validation and cost
+
+Resolution freezes selection, revision, recipe and job identity before suspension. The encoder receives the resolved immutable copy with original descriptor, whole-stream evidence, policy, capability decisions, limitations and required criteria. Malformed PTS prevent standard rendering. Apple preserves only a measured uniform interval. FFmpeg uses passthrough and the demux time base. The frame scan checks reported color changes and rejects detected dynamic or inconsistent static data. Missing required evidence cannot pass. Frame comparison uses relative PTS from the first selected frame, one output tick plus 1 ns rounding, and exact frame count for preservation. CFR compares each position to the rational grid and checks coverage within one frame plus a microsecond. A/V first timestamp offset tolerance is one frame plus 25 ms capped at 150 ms. LCUT-013 full decode, streaming SHA-256, revision and ownership checks, cleanup and exclusive rename remain required.
+
+The cross-backend fixture uses 64×96 12 fps video, a 0.25 to 1.251 second trim and 30 output frames at 30000/1001. The independent marker fixture flashes at frame six and starts a 1 kHz tone at 625 ms. Decoded output retains the 125 ms difference within 25 ms. This measures a known signal at one position. It cannot prove arbitrary lip sync, exact frame content, display fidelity or complete dynamic metadata preservation. The VFR fixture drops every fifth frame at index two. Altering staged primaries or doubling cadence blocks publication. Cancellation, retry, source changes, stale selection and prior-file preservation remain covered.
+
+Final downloaded xcresult measurements on the fractional fixture gave Apple 23.06 ms source inspection and 9.18 ms output scan, software FFmpeg 18.02 ms and 14.97 ms. These are single simulator observations of additional stages, excluding the existing integrity decode and hashing. Per-stream summaries and bounded line buffers limit RAM. Temporary FFprobe reports scale with frame count, plus eight bytes per selected video timestamp in staging. Long-file latency, storage pressure, energy and thermals remain unmeasured.
+
+All gates here are automated. No v0.3.0 physical-device, HDR-display, AirPlay, PiP or external-display runtime acceptance is claimed. The accepted rollback remains v0.2.1 Build 4. LCUT-006 planning may proceed from these contracts. Keep PR lineage resolution separate and obtain explicit direction before changing the base.

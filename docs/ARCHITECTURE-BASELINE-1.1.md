@@ -29,7 +29,7 @@ Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven
 | LCUT-004 | RenderJob v1 | Both engines use a frozen source, selection, file revision, recipe, backend and destination. Typed color and timing policies follow descriptor work |
 | LCUT-005 | Media descriptors | Original FFprobe stream descriptors, bounded PTS sampling and per-field evidence implemented. Full timeline mapping and frame-level metadata remain open |
 | LCUT-013 | Artifact validation | Implemented; automated gate passed at 7d32591 in run 49518023592 (86 unit + 1 UI); [evidence and limits](LCUT-013-VERIFICATION.md). HDR/color preservation remains LCUT-007 |
-| LCUT-007 | HDR/rational timing | A qualified (Build 8, 94 unit + 1 UI); B gate blocked by pinned x265 Main10 capability; C not started. [Evidence](LCUT-007-VERIFICATION.md) |
+| LCUT-007 | HDR/rational timing | A/B/C automated gates passed, Builds 8–10. Final suite 110 unit + 1 UI. [Evidence](LCUT-007-VERIFICATION.md) |
 | LCUT-006 | Typed operations/planner | Pending; lossless recipe migration and backend mapping |
 | LCUT-008 | Preview/persistence optimization | Pending; profile then coalesce and reuse |
 | LCUT-009 | Metal qualification | Gated; compare correctness, resource use and performance with current Core Image |
@@ -50,8 +50,10 @@ Artifact staging also rejects extra custom output operands and file-writing opti
 
 Qualified implementation/verification commit: `7d32591b995be2b71b452861c8f998ef2552d26f`. Run `49518023592` and independent IPA inspection passed; see [verification record](LCUT-013-VERIFICATION.md) for artifact IDs, hashes and the LCUT-007 checkpoint. Historical device acceptance remains attributed only to v0.2.1 build 4.
 
-## LCUT-007 staged contracts (A qualified; B pending)
+## LCUT-007 staged contracts (automated gates passed)
 
 `MediaRatio` now canonicalizes exact rates and provides overflow-checked arithmetic and signed clock-bearing timestamps. `CadenceEvidence` separates packet samples from complete decoded-frame observations; it retains counters/extrema in bounded memory. Immutable recipes capture trim times once at microsecond precision, while UI presentation remains seconds. Proxy time is explicitly approximate/unmapped. Repair, CFR conversion, speed change and interpolation remain distinct policies; A exposes preserve/CFR and does not claim the other operations are implemented.
 
-The B candidate introduces typed `MediaColor`, `OutputColorPolicy` and `ColorExecution`, keeping unknown/inferred/observed evidence distinct. HDR requires a matching 10-bit path and explicit codec/profile; PQ-to-SDR uses an explicit transfer/matrix/tone-map operation, not tags alone. The pinned x265 failed native Main10 qualification; no HDR output capability is accepted from this candidate. B's new contracts are not yet wired into production job enforcement; that is C and must wait for B qualification. LCUT-013's full decode, streaming digest and exclusive atomic publication remain unchanged. Neither container tags nor sampled metadata prove whole-file HDR processing or decoded-signal A/V synchronization.
+Typed MediaColor, OutputColorPolicy and ColorExecution separate observed, inferred and unknown fields. The qualified multilib encoder supports 8-bit and 10-bit operation. Matching static HDR output requires a compatible software Main10 path. Explicit PQ mapping transforms pixels before applying SDR tags. Native composition is limited to supported SDR. VideoToolbox requires local sample evidence for each codec.
+
+The coordinator freezes the request before suspension and resolves RenderPolicy on the same job identity before encoding. Original and output scans compare decoded positions using bounded memory and job-owned disk evidence. Required timing, offset, color and depth criteria join the existing LCUT-013 validation report before full decode, digest, provenance and atomic publication. See [the verification matrix](LCUT-007-VERIFICATION.md) for limits, exact identities and measured costs.

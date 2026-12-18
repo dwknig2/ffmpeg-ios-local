@@ -1,10 +1,12 @@
 # Local Cut — rebuild handoff
 
-## Current LCUT-007 checkpoint — 2026-12-17
+## Current LCUT-007 checkpoint — 2026-12-18
 
 Work remains on `development/v0.3.0`; PR #6 is draft. LCUT-007A qualified at `7d18afcee2c5d645f9c564981d2f815020c35dad`, run `49754248815` (94 unit + 1 UI test), Build 8. Its unsigned IPA artifact `16976824127` was independently inspected: ZIP SHA-256 `98a632c72162f4f07de5c8a5ab6363bcb77975fbe8dc949d5e4be1c473148c8e`; IPA SHA-256 `230fde58c0ebe3701c51b9210827b58e172f66b3c2435c6240c24942db7cd0a1`. All eight framework hashes and both scenes passed.
 
-Build 9 / LCUT-007B is **not qualified**. Run `49965874863` correctly exposed that the pinned x265 package cannot encode Main10: it substituted 8-bit pixels, losing required depth and HDR transfer evidence. Candidate multilib qualification run `50308321778` is pending; do not promote its package without passing native decoded-pixel fixtures, existing regressions and unsigned-device packaging. Follow [LCUT-007 verification](docs/LCUT-007-VERIFICATION.md) for exact candidate SHAs and current results. LCUT-007C has not started because B's gate has not passed. No v0.3.0 HDR-display or physical-device acceptance is claimed. Build 7 and the accepted v0.2.1 Build 4 artifacts remain unchanged.
+LCUT-007B qualified at f471e361ac4a1e97833a2c0e3a4a827aad09b338 in run 50320143611 (105 unit + 1 UI). LCUT-007C qualified at 1fda9b0f30533e69e99fbc9fd5768c6c0aa2808e in run 50331292018 (110 unit + 1 UI). The independently verified 0.3.0 Build 10 [unsigned IPA artifact](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50331292018/artifacts/17242906114) has ZIP SHA-256 7ccffe299b29b03ab8064ea7181a836b867003ba5a6bab95cb1524f93b531ee0 and extracted SHA-256 8a85067a400f83eb77f2b0d4457845a4db056f2fd0d0a8aa94365e30a8a3af74. See [verification](docs/LCUT-007-VERIFICATION.md) for test artifacts, the multilib dependency change, measurements and capability limits.
+
+Next checkpoint is LCUT-006 planning and separate device validation of Build 10. Keep VideoToolbox conditional, HDR display and routing unqualified, and the historical v0.2.1 Build 4 device record separate. No LCUT-006 work has started.
 
 Lineage: remote `work` is absent after PR #7 merged it into `rewrite/from-feature-request`. The squash base `b37a8e3b9f175f780213430c7be7ff6dd5735c07` has the same tree as historical `work` at `08a1463a986676dcdb4804cac47009e152f5f2b5`, but different ancestry. PR #6 now targets that rewrite branch and reports nonmergeable. Available audit events do not establish the retarget actor/mechanism. No base change, merge or history rewrite is authorized or performed.
 

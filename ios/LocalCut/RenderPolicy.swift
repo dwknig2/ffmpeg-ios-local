@@ -167,7 +167,9 @@ extension RenderPolicy {
         check("chroma", video?.color.chroma.value, "4:2:0")
         check("output depth", video?.bitDepth.value.map { String($0) }, color.pixelFormat == "yuv420p10le" ? "10" : "8")
         if let profile = color.profile {
-            check("encoder profile", video?.profile.value?.lowercased().replacingOccurrences(of: " ", with: ""), profile)
+            // FFprobe can return the HEVC general_profile_idc when built without profile names.
+            let raw = video?.profile.value?.lowercased().replacingOccurrences(of: " ", with: "")
+            check("encoder profile", video?.codec.value == "hevc" && raw == "2" ? "main10" : raw, profile)
         }
         if let video {
             let actual = video.color

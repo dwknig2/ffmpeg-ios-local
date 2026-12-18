@@ -363,7 +363,32 @@ final class RenderCoordinatorTests: XCTestCase {
         }
     }
 
-    private func makeEditor(variable: Bool = false, pq: Bool = false, validator: any ArtifactValidating = ArtifactValidator(), capture: ((MediaLibraryStore) -> Void)? = nil) async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
+    func testDecodedFlashAndToneOffsetAcrossBothBackends() async throws {
+        let (renderer, project, _, source) = try await makeEditor(markers: true)
+        defer { try? FileManager.default.removeItem(at: source) }
+        for engine in ["Apple", "FFmpeg"] {
+            project.exportEngine = engine
+            project.codec = "H.264"
+            let result = await renderer.export(test: true)
+            let url = try XCTUnwrap(result, renderer.status)
+            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            let raw = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: raw) }
+            try await FFmpegService().execute(["-y", "-i", url.path, "-an", "-vf", "scale=2:2,format=gray", "-f", "rawvideo", raw.path])
+            let samples = try Data(contentsOf: raw)
+            let flash = try XCTUnwrap(samples.firstIndex { $0 > 180 }) / 4
+            XCTAssertEqual(flash, 6)
+            try await FFmpegService().execute(["-y", "-i", url.path, "-vn", "-ar", "48000", "-ac", "1", "-f", "s16le", raw.path])
+            let pcm = try Data(contentsOf: raw)
+            let tone = try XCTUnwrap(stride(from: 0, to: pcm.count - 1, by: 2).first { index in
+                let sample = UInt16(pcm[index]) | (UInt16(pcm[index + 1]) << 8)
+                return Int16(bitPattern: sample).magnitude > 1500
+            }) / 2
+            XCTAssertEqual(Double(tone) / 48000 - Double(flash) / 12, 0.125, accuracy: 0.025)
+        }
+    }
+
+    private func makeEditor(variable: Bool = false, pq: Bool = false, markers: Bool = false, validator: any ArtifactValidating = ArtifactValidator(), capture: ((MediaLibraryStore) -> Void)? = nil) async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
         let playback = PlaybackController()
         let library = MediaLibraryStore(playback: playback)
         let project = EditingProject()
@@ -379,8 +404,8 @@ final class RenderCoordinatorTests: XCTestCase {
                 "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-tag:v", "hvc1"
             ] : ["-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
             try await FFmpegService().execute([
-                "-y", "-f", "lavfi", "-i", "testsrc2=size=64x96:rate=12",
-                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                "-y", "-f", "lavfi", "-i", markers ? "color=black:size=64x96:rate=12,drawbox=color=white:t=fill:enable='eq(n,6)'" : "testsrc2=size=64x96:rate=12",
+                "-f", "lavfi", "-i", markers ? "sine=frequency=1000:sample_rate=48000,adelay=625:all=1" : "sine=frequency=440:sample_rate=48000",
                 "-t", "2", "-vf", variable ? reference + ",select='not(eq(mod(n,5),2))'" : reference, "-fps_mode", "passthrough"] + encoding + [
                 "-color_range", "tv", "-c:a", "aac", source.path
             ])

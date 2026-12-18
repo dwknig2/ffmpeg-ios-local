@@ -23,6 +23,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
     let source: URL
     let revision: Revision
     let proxyDuration: Double?
+    let policy: RenderPolicy?
     let descriptor: SourceDescriptor?
     var proxyTiming: ProxyTimingEvidence { proxyDuration == nil ? .originalTimeline : .approximateUnmapped }
     let recipe: Recipe
@@ -31,9 +32,9 @@ struct RenderJob: Identifiable, Sendable, Codable {
     let destination: URL
 
     init(selection: MediaSelection, source: URL, proxyDuration: Double?,
-         recipe: Recipe, test: Bool, folder: URL, descriptor: SourceDescriptor? = nil) throws {
+         recipe: Recipe, test: Bool, folder: URL, descriptor: SourceDescriptor? = nil, id: UUID = UUID(), policy: RenderPolicy? = nil) throws {
         guard recipe.hasValidRange else { throw StudioError.message("Choose a valid start and end.") }
-        let id = UUID()
+        self.policy = policy
         let backend: Backend
         switch recipe.engine {
         case "Apple": backend = .apple
@@ -47,6 +48,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
         self.selection = selection
         self.source = source
         revision = try Revision(source: source)
+        if policy != nil && descriptor?.revision != revision { throw StudioError.message("Original changed during inspection.") }
         if let descriptor, descriptor.selection == selection, descriptor.revision == revision {
             self.descriptor = descriptor
         } else {

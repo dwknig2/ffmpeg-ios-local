@@ -37,7 +37,8 @@ struct SourceDetails: View {
                 if let proxy = store.proxyDescriptor {
                     Section("Compatibility preview") {
                         LabeledContent("Dimensions", value: "\(proxy.metadata.width) × \(proxy.metadata.height)")
-                        LabeledContent("Duration (s)", value: String(proxy.metadata.duration))
+                        Text("Proxy trim positions are approximate. Frame accuracy is unavailable without an original-time mapping.")
+                        LabeledContent("Proxy duration (s)", value: String(proxy.metadata.duration))
                         Text("Trim timing is approximate. Export reads the original recording.")
                     }
                 }

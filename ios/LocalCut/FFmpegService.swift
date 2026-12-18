@@ -267,7 +267,8 @@ struct FFmpegOptions: Codable {
         if sharpen > 0 { filters.append("unsharp=5:5:\(sharpen):5:5:0") }
         args += ["-vf", filters.joined(separator: ",")]
         if let fractionalRate { args += ["-r", fractionalRate.description, "-fps_mode", "cfr"] }
-        else if fps > 0 { args += ["-r", String(fps)] }
+        else if fps > 0 { args += ["-r", String(fps), "-fps_mode", "cfr"] }
+        else if color != nil { args += ["-fps_mode", "passthrough", "-enc_time_base:v", "demux"] }
         let hevc = codec == "HEVC", hardware = encoder == "VideoToolbox"
         args += ["-c:v", hardware ? (hevc ? "hevc_videotoolbox" : "h264_videotoolbox") : (hevc ? "libx265" : "libx264"), "-pix_fmt", color.map { $0.pixelFormat == "yuv420p10le" ? "+yuv420p10le" : $0.pixelFormat } ?? "yuv420p"]
         if let color { args += color.metadataArguments }

@@ -79,27 +79,35 @@ extension SourceInspection {
     /// FFprobe writes decoded-frame records directly to an owned temporary file.
     /// No complete frame/timestamp array or verbose probe output is retained in RAM.
     @MainActor
-    static func analyzeFrames(_ url: URL) async throws -> [Int: CadenceEvidence] {
+    static func analyzeFrames(_ url: URL, timeline: TimelinePass? = nil) async throws -> [Int: CadenceEvidence] {
         let report = FileManager.default.temporaryDirectory.appendingPathComponent("lcut-frames-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: report) }
         let service = FFmpegService(runner: FrameScanRunner())
         try await service.execute(["-v", "error", "-protocol_whitelist", "file", "-i", url.path,
-            "-show_frames", "-show_entries", "frame=stream_index,pts,pkt_dts,duration", "-of", "compact=p=0:nk=0", "-o", report.path])
-        let parsing = Task.detached(priority: .utility) { try parseFrames(report) }
+            "-show_frames", "-show_entries", "frame=stream_index,pts,pkt_dts,duration:frame_side_data=side_data_type", "-of", "compact=p=0:nk=0", "-o", report.path])
+        let parsing = Task.detached(priority: .utility) { try parseFrames(report, timeline: timeline) }
         return try await withTaskCancellationHandler { try await parsing.value } onCancel: { parsing.cancel() }
     }
 
-    static func parseFrames(_ url: URL) throws -> [Int: CadenceEvidence] {
+    static func parseFrames(_ url: URL, timeline: TimelinePass? = nil) throws -> [Int: CadenceEvidence] {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
+        let cursor = try timeline.map { try TimelinePass.Cursor($0) }
         var pending = Data(), summaries: [Int: CadenceEvidence] = [:]
         func consume(_ data: Data) throws {
-            let pairs = String(decoding: data, as: UTF8.self).split(separator: "|").compactMap { part -> (String, String)? in
+            let line = String(decoding: data, as: UTF8.self)
+            if timeline != nil && ["dovi", "dolby", "2094", "dynamic hdr"].contains(where: { line.lowercased().contains($0) }) {
+                throw StudioError.message("Dynamic HDR processing is unsupported.")
+            }
+            let pairs = line.split(separator: "|").compactMap { part -> (String, String)? in
                 let values = part.split(separator: "=", maxSplits: 1)
                 return values.count == 2 ? (String(values[0]), String(values[1])) : nil
             }
             let fields = Dictionary(pairs, uniquingKeysWith: { _, last in last })
             guard let raw = fields["stream_index"], let stream = Int(raw), stream >= 0, stream < 1024 else { return }
+            if let cursor, stream == cursor.pass.descriptor.video?.index, let pts = fields["pts"].flatMap(Int64.init) {
+                try cursor.consume(pts)
+            }
             var summary = summaries[stream] ?? CadenceEvidence(scope: .decodedWholeStream)
             summary.consume(pts: fields["pts"].flatMap(Int64.init), dts: fields["pkt_dts"].flatMap(Int64.init), duration: fields["duration"].flatMap(Int64.init))
             summaries[stream] = summary
@@ -115,6 +123,7 @@ extension SourceInspection {
         }
         if !pending.isEmpty { try consume(pending) }
         guard !summaries.isEmpty else { throw StudioError.message("No decoded frame timing evidence.") }
+        try cursor?.finish()
         return summaries
     }
 }

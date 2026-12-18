@@ -123,6 +123,11 @@ struct ArtifactValidator: ArtifactValidating {
         guard source.revision == job.revision else { throw StudioError.message("Source revision changed.") }
         let output = try await SourceInspection.read(job.stagedURL, selection: job.selection)
         var report = Self.evaluate(job: job, source: source, output: output)
+        if let policy = job.policy {
+            try policy.validateColor(output.video, report: &report)
+            guard report.accepted else { throw ArtifactValidationError(report: report) }
+            try await policy.validateFrames(job, source: source, output: output, report: &report)
+        }
         guard report.accepted else { throw ArtifactValidationError(report: report) }
         // Decode every mapped A/V stream to a null sink. Metadata alone cannot detect
         // truncated packet payloads or decoder errors. This does not prove visual fidelity.
@@ -223,8 +228,10 @@ struct ArtifactValidator: ArtifactValidating {
             report.record("dimensions", custom ? .notApplicable : .indeterminate, required: !custom, "Custom layout or source display transform requires separate geometry evidence")
         }
         report.record("orientation", custom ? .notApplicable : (video?.rotation.value == 0 ? .passed : .failed), required: !custom, "Standard pipeline bakes display rotation into pixels; container rotation must be zero. Pixel content is not compared")
+        if job.policy == nil {
         report.record("bit depth", .indeterminate, "Reported/inferred: \(video?.bitDepth.label ?? "Unknown"); no preservation policy")
         report.record("color", .indeterminate, "Primaries \(video?.primaries.label ?? "Unknown"), transfer \(video?.transfer.label ?? "Unknown"); HDR preservation not verified")
+        }
         if let video, let audio {
             func bounds(_ stream: SourceDescriptor.Stream) -> (Double, Double)? {
                 guard let base = stream.timeBase.value, let start = stream.startPTS.value, let ticks = stream.durationTicks.value else { return nil }
@@ -232,7 +239,7 @@ struct ArtifactValidator: ArtifactValidating {
                 return (Double(start) * unit, (Double(start) + Double(ticks)) * unit)
             }
             if let v = bounds(video), let a = bounds(audio) {
-                let consistent = abs(v.0 - a.0) <= tolerance && abs(v.1 - a.1) <= tolerance
+                let consistent = (job.policy != nil || abs(v.0 - a.0) <= tolerance) && abs(v.1 - a.1) <= tolerance
                 report.record("A/V bounds", consistent ? .passed : .failed, "Container start/end agreement only; not perceptual synchronization")
             } else { report.record("A/V bounds", .indeterminate, "Missing stream timing") }
         } else { report.record("A/V bounds", .notApplicable, "No A/V pair") }

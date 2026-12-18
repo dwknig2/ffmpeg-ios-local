@@ -145,7 +145,9 @@ final class RenderCoordinatorTests: XCTestCase {
         XCTAssertEqual(renderer.completedJob?.backend, .ffmpeg)
         XCTAssertEqual(renderer.completedJob?.source, source)
         XCTAssertEqual(renderer.completedJob?.destination, output)
-        let expectedCommand = FFmpegOptions.display(Array(previewArguments.dropLast()) + [try XCTUnwrap(renderer.completedJob).stagedURL.path])
+        let resolved = try XCTUnwrap(renderer.completedJob)
+        let expectedCommand = FFmpegOptions.display(try options.arguments(input: source, output: resolved.stagedURL,
+            start: 0.25, duration: 1, crop: .landscape, position: 0.5, color: try XCTUnwrap(resolved.policy?.color)))
         XCTAssertEqual(renderer.engineLog.split(separator: "\n").first.map { String($0) }, expectedCommand)
         XCTAssertTrue(renderer.engineLog.contains("libx264"))
         XCTAssertTrue(renderer.engineLog.contains("scaler=bicubic"))
@@ -290,7 +292,48 @@ final class RenderCoordinatorTests: XCTestCase {
         }
     }
 
-    private func makeEditor(validator: any ArtifactValidating = ArtifactValidator(), capture: ((MediaLibraryStore) -> Void)? = nil) async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
+    func testFractionalCFRBothEnginesWithRationalTrim() async throws {
+        let (renderer, project, _, source) = try await makeEditor()
+        defer { try? FileManager.default.removeItem(at: source) }
+        for engine in ["Apple", "FFmpeg"] {
+            project.exportEngine = engine
+            project.codec = "H.264"
+            project.ffmpeg.fractionalRate = MediaRatio(30000, 1001)
+            project.setTrim(start: 0.25, end: 1.251)
+            let result = await renderer.export(test: true)
+            let url = try XCTUnwrap(result, renderer.status)
+            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            let artifact = try XCTUnwrap(renderer.completedArtifact)
+            XCTAssertEqual(artifact.job.policy?.timing, .constantRate(MediaRatio(30000, 1001)!))
+            XCTAssertEqual(artifact.job.recipe.renderTicks(test: true), 1_001_000)
+            XCTAssertTrue(artifact.report.criteria.contains { $0.name == "decoded timeline" && $0.outcome == .passed })
+            XCTAssertTrue(artifact.report.criteria.contains { $0.name == "decoded A/V offset" && $0.outcome == .passed })
+            XCTAssertEqual(artifact.output.video?.color.classification, .sdr)
+            print("LCUT inspection", engine, artifact.report.criteria.first { $0.name == "decoded timeline" }?.detail ?? "")
+        }
+    }
+
+    func testPreserveVariablePresentationAndRejectUnsupportedApplePath() async throws {
+        let (renderer, project, _, source) = try await makeEditor(variable: true)
+        defer { try? FileManager.default.removeItem(at: source) }
+        project.codec = "H.264"
+        project.exportEngine = "Apple"
+        let rejected = await renderer.export(test: true)
+        XCTAssertNil(rejected)
+        XCTAssertTrue(renderer.status.contains("variable"), renderer.status)
+        project.exportEngine = "FFmpeg"
+        let result = await renderer.export(test: true)
+        let url = try XCTUnwrap(result, renderer.status)
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        XCTAssertEqual(renderer.completedJob?.policy?.sourceFrames[0]?.classification, .irregular)
+        project.ffmpeg.colorPolicy = .hdrPQ
+        let invalid = await renderer.export(test: true)
+        XCTAssertNil(invalid)
+        XCTAssertEqual(renderer.lastOutcome, .failed)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    private func makeEditor(variable: Bool = false, validator: any ArtifactValidating = ArtifactValidator(), capture: ((MediaLibraryStore) -> Void)? = nil) async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
         let playback = PlaybackController()
         let library = MediaLibraryStore(playback: playback)
         let project = EditingProject()
@@ -301,8 +344,8 @@ final class RenderCoordinatorTests: XCTestCase {
             try await FFmpegService().execute([
                 "-y", "-f", "lavfi", "-i", "testsrc2=size=64x96:rate=12",
                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
-                "-t", "2", "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", source.path
+                "-t", "2", "-vf", variable ? "select='not(eq(mod(n,5),2))'" : "null", "-fps_mode", "passthrough", "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p",
+                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-c:a", "aac", source.path
             ])
             let item = MediaItem(id: UUID(), filename: filename, title: filename, imported: Date())
             await library.select(item)

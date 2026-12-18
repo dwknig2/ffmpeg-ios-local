@@ -46,6 +46,23 @@ private struct ExportSettings: View {
                 Text("HEVC").tag("HEVC")
                 Text("H.264").tag("H.264")
             }
+            if project.exportEngine == "Apple" || !project.ffmpeg.useCustom {
+            Picker("Frame rate", selection: $project.ffmpeg.fps) {
+                Text("Keep original").tag(0)
+                ForEach([15, 24, 25, 30, 50, 60], id: \.self) { Text("\($0) fps").tag($0) }
+            }
+            Picker("Fractional frame rate", selection: Binding(
+                get: { project.ffmpeg.fractionalRate?.description ?? "" },
+                set: { project.ffmpeg.fractionalRate = MediaRatio($0) }
+            )) {
+                Text("Use selection above").tag("")
+                ForEach(["24000/1001", "30000/1001", "60000/1001"], id: \.self) { Text($0).tag($0) }
+            }
+            Toggle("Strip metadata", isOn: $project.ffmpeg.stripMetadata)
+                Picker("Output color", selection: $project.ffmpeg.colorPolicy) {
+                    ForEach(OutputColorPolicy.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+            }
             if project.exportEngine == "Apple" {
                 Text("Apple manages encoder quality. Crop, rotate, mirror, trim, color, denoising, sharpen, and volume reduction apply; advanced FFmpeg filters are omitted.")
                     .font(.caption)
@@ -96,18 +113,7 @@ private struct ExportSettings: View {
             }
             Text("Resize preserves aspect ratio. Upscaling adds pixels but cannot recover detail that is not in the source; these are resampling filters, not AI super-resolution.")
                 .font(.caption)
-            Picker("Frame rate", selection: $project.ffmpeg.fps) {
-                Text("Keep original").tag(0)
-                ForEach([15, 24, 25, 30, 50, 60], id: \.self) { Text("\($0) fps").tag($0) }
-            }
-            Picker("Fractional frame rate", selection: Binding(
-                get: { project.ffmpeg.fractionalRate?.description ?? "" },
-                set: { project.ffmpeg.fractionalRate = MediaRatio($0) }
-            )) {
-                Text("Use selection above").tag("")
-                ForEach(["24000/1001", "30000/1001", "60000/1001"], id: \.self) { Text($0).tag($0) }
-            }
-            Toggle("Strip metadata", isOn: $project.ffmpeg.stripMetadata)
+
         }
     }
 

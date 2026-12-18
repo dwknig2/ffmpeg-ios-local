@@ -26,6 +26,7 @@ final class RenderCoordinator {
     enum TerminalOutcome: Equatable { case published, failed, cancelled }
     private(set) var lastOutcome: TerminalOutcome?
     @ObservationIgnored private let validator: any ArtifactValidating
+    @ObservationIgnored private var preparation: Task<RenderJob, Error>?
     @ObservationIgnored private var validationTask: Task<RenderArtifact, Error>?
     @ObservationIgnored private static let recovery = Task.detached(priority: .utility) {
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Exports")
@@ -65,6 +66,7 @@ final class RenderCoordinator {
                 lastOutcome = completedArtifact?.job.id == job.id ? .published : (cancellationRequested || Task.isCancelled ? .cancelled : .failed)
                 activeJob = nil
                 isExporting = false
+                preparation = nil
                 validationTask = nil
             }
             let output: URL?
@@ -72,14 +74,20 @@ final class RenderCoordinator {
                 await Self.recovery.value
                 try await Task.detached(priority: .utility) { try ArtifactStorage.prepare(job) }.value
                 try checkOwnership(job)
-                switch job.backend {
+                status = "Checking source timing and color…"
+                let task = Task { try await RenderPolicy.prepare(job) }
+                preparation = task
+                let resolved = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+                try checkOwnership(job)
+                activeJob = resolved
+                switch resolved.backend {
                 case .ffmpeg:
-                    output = await exportWithFFmpeg(job)
+                    output = await exportWithFFmpeg(resolved)
                 case .apple:
                     guard library.appleExportAvailable, let asset = library.asset, asset.url == job.source else {
                         throw StudioError.message("Apple export requires the original recording.")
                     }
-                    output = await exportWithApple(asset: asset, job: job)
+                    output = await exportWithApple(asset: asset, job: resolved)
                 }
             } catch {
                 if error is CancellationError { cancellationRequested = true }
@@ -129,6 +137,7 @@ final class RenderCoordinator {
     func cancel(jobID: UUID) {
         guard activeJob?.id == jobID else { return }
         cancellationRequested = true
+        preparation?.cancel()
         validationTask?.cancel()
         if let exporter {
             exporter.cancelExport()
@@ -192,7 +201,10 @@ final class RenderCoordinator {
                 exportEngine: "Apple",
                 options: recipe.options
             )
-            let composition = try await LivePreviewCoordinator.makeComposition(asset: asset, settings: nativeSettings)
+            let composition = try await LivePreviewCoordinator.makeComposition(asset: asset, settings: nativeSettings, color: job.policy?.color)
+            guard let rate = job.policy?.appleRate, let scale = Int32(exactly: rate.numerator) else { throw StudioError.message("Unresolved composition rate.") }
+            composition.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
+            composition.frameDuration = CMTime(value: rate.denominator, timescale: scale)
             if cancellationRequested { throw CancellationError() }
             let renderSize = composition.renderSize
 
@@ -258,7 +270,16 @@ final class RenderCoordinator {
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let seconds = recipe.renderDuration(test: test)
-            let arguments = try recipe.arguments(input: job.source, output: url, test: test)
+            guard let plan = job.policy else { throw StudioError.message("Unresolved output policy.") }
+            let lut = job.stagingDirectory.appendingPathComponent("tone.cube")
+            if plan.color?.policy == .toneMapPQ1000 {
+                let writing = Task.detached { try PQToneMap.write(to: lut) }
+                try await withTaskCancellationHandler { try await writing.value } onCancel: { writing.cancel() }
+                try checkOwnership(job)
+            }
+            let arguments = try recipe.options.arguments(input: job.source, output: url,
+                start: Double(recipe.trimStart!.ticks) / 1_000_000, duration: seconds, crop: recipe.crop,
+                position: recipe.cropPosition, color: plan.color, toneMapLUT: lut)
             appendLog(FFmpegOptions.display(arguments))
             status = "FFmpeg \(recipe.options.encoder) \(recipe.codec)… Keep Local Cut open."
             try await ffmpeg.execute(
@@ -268,6 +289,7 @@ final class RenderCoordinator {
                     self?.progress = Float(min(0.99, max(0, elapsed / seconds)))
                 }
             )
+            if plan.color?.policy == .toneMapPQ1000 { try FileManager.default.removeItem(at: lut) }
             try await publish(job)
             status = "FFmpeg \(test ? "test" : "export") ready. Saved in Files → Local Cut → Exports."
             return job.destination

@@ -152,6 +152,10 @@ struct ColorExecution: Codable, Sendable {
     }
 
     func x265Metadata() throws -> String? {
+        try x265Metadata(mastering: mastering, contentLight: contentLight)
+    }
+
+    func x265Metadata(mastering: [String: String]?, contentLight: [String: String]?) throws -> String? {
         var values: [String] = []
         func number(_ raw: String?, scale: Double) throws -> Int {
             guard let raw else { throw StudioError.message("Incomplete mastering-display metadata.") }

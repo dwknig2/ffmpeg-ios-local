@@ -371,6 +371,9 @@ final class RenderCoordinatorTests: XCTestCase {
         let source = try XCTUnwrap(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first)
             .appendingPathComponent("Media", isDirectory: true).appendingPathComponent(filename)
         do {
+            let reference = pq
+                ? "format=yuv420p10le,setparams=range=limited:color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc"
+                : "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
             let encoding = pq ? [
                 "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "pools=1:frame-threads=1:max-cll=1000,400",
                 "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-tag:v", "hvc1"
@@ -378,7 +381,7 @@ final class RenderCoordinatorTests: XCTestCase {
             try await FFmpegService().execute([
                 "-y", "-f", "lavfi", "-i", "testsrc2=size=64x96:rate=12",
                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
-                "-t", "2", "-vf", variable ? "select='not(eq(mod(n,5),2))'" : "null", "-fps_mode", "passthrough"] + encoding + [
+                "-t", "2", "-vf", variable ? reference + ",select='not(eq(mod(n,5),2))'" : reference, "-fps_mode", "passthrough"] + encoding + [
                 "-color_range", "tv", "-c:a", "aac", source.path
             ])
             let item = MediaItem(id: UUID(), filename: filename, title: filename, imported: Date())

@@ -265,6 +265,9 @@ struct FFmpegOptions: Codable {
         let dimensions = width > 0 ? "\(width):-2" : "trunc(iw/2)*2:trunc(ih/2)*2"
         filters.append("scale=\(dimensions):scaler=\(scaler)")
         if sharpen > 0 { filters.append("unsharp=5:5:\(sharpen):5:5:0") }
+        if let color {
+            filters.append("setparams=range=\(color.range):color_primaries=\(color.primaries):color_trc=\(color.transfer):colorspace=\(color.matrix)")
+        }
         args += ["-vf", filters.joined(separator: ",")]
         if let fractionalRate { args += ["-r", fractionalRate.description, "-fps_mode", "cfr"] }
         else if fps > 0 { args += ["-r", String(fps), "-fps_mode", "cfr"] }

@@ -84,7 +84,7 @@ extension SourceInspection {
         defer { try? FileManager.default.removeItem(at: report) }
         let service = FFmpegService(runner: FrameScanRunner())
         try await service.execute(["-v", "error", "-protocol_whitelist", "file", "-i", url.path,
-            "-show_frames", "-show_entries", "frame=stream_index,pts,pkt_dts,duration:frame_side_data=side_data_type", "-of", "compact=p=0:nk=0", "-o", report.path])
+            "-show_frames", "-show_entries", "frame=stream_index,pts,pkt_dts,duration,color_transfer,color_primaries,color_space,color_range,pix_fmt:frame_side_data=side_data_type,red_x,red_y,green_x,green_y,blue_x,blue_y,white_point_x,white_point_y,min_luminance,max_luminance,max_content,max_average", "-of", "compact=p=0:nk=0", "-o", report.path])
         let parsing = Task.detached(priority: .utility) { try parseFrames(report, timeline: timeline) }
         return try await withTaskCancellationHandler { try await parsing.value } onCancel: { parsing.cancel() }
     }
@@ -104,6 +104,9 @@ extension SourceInspection {
                 return values.count == 2 ? (String(values[0]), String(values[1])) : nil
             }
             let fields = Dictionary(pairs, uniquingKeysWith: { _, last in last })
+            if let cursor {
+                try cursor.checkColor(fields)
+            }
             guard let raw = fields["stream_index"], let stream = Int(raw), stream >= 0, stream < 1024 else { return }
             if let cursor, stream == cursor.pass.descriptor.video?.index, let pts = fields["pts"].flatMap(Int64.init) {
                 try cursor.consume(pts)

@@ -107,6 +107,10 @@ struct ColorExecution: Codable, Sendable {
         if !hdr && (source.mastering.value != nil || source.contentLight.value != nil) {
             throw reject("Cannot discard HDR side data when source transfer is missing or contradictory.")
         }
+        if source.bitDepth.value == 10 && policy != .toneMapPQ1000 &&
+            (source.chroma.value != "4:2:0" || options.hasColorSensitiveEffects) {
+            throw reject("10-bit export requires 4:2:0 input and no unqualified cleanup or resize filters.")
+        }
         if policy == .preserve && source.chroma.value != "4:2:0" {
             throw reject("Source chroma format is not qualified for preservation.")
         }
@@ -130,7 +134,6 @@ struct ColorExecution: Codable, Sendable {
                     conversion: "pq-reinhard-lut", mastering: nil, contentLight: nil,
                     limitations: ["Explicit 1000-nit white-point Reinhard mapping; BT.2020 to Rec.709 matrix and output gamut clipping; dynamic HDR unsupported."])
             }
-            guard !options.hasColorSensitiveEffects else { throw reject("HDR cleanup/color filters are not qualified; choose explicit tone mapping or disable them.") }
             guard options.codec == "HEVC", policy == .preserve || (policy == .hdrPQ && source.classification == .pq) || (policy == .hdrHLG && source.classification == .hlg) else {
                 throw reject("HDR output requires HEVC Main10 and a matching source transfer; SDR requires explicit tone mapping.")
             }

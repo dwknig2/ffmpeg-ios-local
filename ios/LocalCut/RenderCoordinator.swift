@@ -148,9 +148,17 @@ final class RenderCoordinator {
     var commandPreview: String {
         guard let input = library.sourceURL else { return "Import a recording to build a command." }
         do {
-            return FFmpegOptions.display(try RenderJob.Recipe(project: project).arguments(
-                input: input, output: URL(fileURLWithPath: "/output.mp4"), test: false
-            ))
+            let recipe = RenderJob.Recipe(project: project)
+            let output = URL(fileURLWithPath: "/output.mp4")
+            if recipe.options.useCustom {
+                return FFmpegOptions.display(try recipe.arguments(input: input, output: output, test: false))
+            }
+            guard let video = library.sourceDescriptor?.video else { return "Waiting for original color metadata." }
+            let plan = try ColorExecution.resolve(source: video.color, policy: recipe.options.colorPolicy,
+                backend: .ffmpeg, options: recipe.options, hardware: activeJob?.policy?.hardware)
+            return FFmpegOptions.display(try recipe.options.arguments(input: input, output: output,
+                start: Double(recipe.trimStart?.ticks ?? 0) / 1_000_000, duration: recipe.renderDuration(test: false),
+                crop: recipe.crop, position: recipe.cropPosition, color: plan, toneMapLUT: URL(fileURLWithPath: "/job/tone.cube")))
         } catch {
             return error.localizedDescription
         }

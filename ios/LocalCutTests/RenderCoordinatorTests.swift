@@ -135,7 +135,8 @@ final class RenderCoordinatorTests: XCTestCase {
         options.codec = "H.264"
         let previewArguments = try options.arguments(
             input: source, output: URL(fileURLWithPath: "/output.mp4"),
-            start: 0.25, duration: 1, crop: .landscape, position: 0.5
+            start: 0.25, duration: 1, crop: .landscape, position: 0.5,
+            color: try ColorExecution.resolve(source: MediaColorTests.source(), policy: .preserve, backend: .ffmpeg, options: options)
         )
         XCTAssertEqual(renderer.commandPreview, FFmpegOptions.display(previewArguments))
         let exported = await renderer.export(test: true)
@@ -363,6 +364,19 @@ final class RenderCoordinatorTests: XCTestCase {
         }
     }
 
+    func testColorAndTimingTamperingPreventPublication() async throws {
+        for color in [true, false] {
+            let (renderer, project, _, source) = try await makeEditor(validator: AlteredMediaValidator(color: color))
+            defer { try? FileManager.default.removeItem(at: source) }
+            project.codec = "H.264"
+            let output = await renderer.export(test: true)
+            XCTAssertNil(output)
+            XCTAssertNil(renderer.completedArtifact)
+            XCTAssertEqual(renderer.lastOutcome, .failed)
+            XCTAssertTrue(renderer.status.contains(color ? "primaries" : "decoded timeline"), renderer.status)
+        }
+    }
+
     func testDecodedFlashAndToneOffsetAcrossBothBackends() async throws {
         let (renderer, project, _, source) = try await makeEditor(markers: true)
         defer { try? FileManager.default.removeItem(at: source) }
@@ -411,6 +425,7 @@ final class RenderCoordinatorTests: XCTestCase {
             ])
             let item = MediaItem(id: UUID(), filename: filename, title: filename, imported: Date())
             await library.select(item)
+            await library.waitForInspection()
             XCTAssertTrue(library.isLoaded, library.status)
             if !pq { XCTAssertTrue(library.appleExportAvailable, library.status) }
             project.reset(for: library.duration)
@@ -467,6 +482,21 @@ private struct DamagedOutputValidator: ArtifactValidating {
             let data = try Data(contentsOf: job.stagedURL)
             try Data(data.prefix(64)).write(to: job.stagedURL)
         }
+        return try await ArtifactValidator().validate(job)
+    }
+}
+
+@MainActor
+private struct AlteredMediaValidator: ArtifactValidating {
+    let color: Bool
+    func validate(_ job: RenderJob) async throws -> RenderArtifact {
+        // Keep the same codec, layout, duration and audio. Change one requested property.
+        let other = job.stagingDirectory.appendingPathComponent("altered.mp4")
+        let filter = color ? "setparams=color_primaries=bt2020" : "fps=24"
+        try await FFmpegService().execute(["-i", job.stagedURL.path, "-vf", filter, "-c:v", "libx264",
+            "-threads", "1", "-c:a", "copy", other.path])
+        try FileManager.default.removeItem(at: job.stagedURL)
+        try FileManager.default.moveItem(at: other, to: job.stagedURL)
         return try await ArtifactValidator().validate(job)
     }
 }

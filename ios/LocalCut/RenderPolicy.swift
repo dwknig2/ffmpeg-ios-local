@@ -115,6 +115,25 @@ struct TimelinePass: Sendable {
                 handle = try FileHandle(forWritingTo: pass.url)
             }
         }
+        func checkColor(_ fields: [String: String]) throws {
+            guard let video = pass.descriptor.video else { return }
+            if fields["stream_index"] == String(video.index) {
+                for (key, expected) in [("color_transfer", video.transfer.value), ("color_primaries", video.primaries.value),
+                                        ("color_space", video.matrix.value), ("color_range", video.range.value),
+                                        ("pix_fmt", video.pixelFormat.value)] {
+                    if let value = SourceDescriptor.text(fields[key]), value != expected {
+                        throw StudioError.message("Changing frame color or format: " + key)
+                    }
+                }
+            }
+            let name = fields["side_data_type"]
+            if name == "Mastering display metadata" || name == "Content light level metadata" {
+                let expected = name == "Mastering display metadata" ? video.color.mastering.value : video.color.contentLight.value
+                guard let expected, !expected.isEmpty, expected.allSatisfy({ fields[$0.key] == $0.value }) else {
+                    throw StudioError.message("Changing or unrecognized static HDR metadata.")
+                }
+            }
+        }
         func consume(_ pts: Int64) throws {
             let t = try TimelinePass.nanos(pts, base)
             if !pass.output && (t < start || t - start >= duration) { return }

@@ -225,7 +225,7 @@ enum PQToneMap {
     }
     static func filter(lut: URL, inputRange: String) throws -> String {
         guard !lut.path.contains("'"), !lut.path.contains(":"), !lut.path.contains("\\") else { throw StudioError.message("Unsupported LUT path.") }
-        return "scale=in_color_matrix=bt2020:in_range=\(inputRange):out_range=pc,format=gbrp16le,lut3d=file='\(lut.path)':interp=tetrahedral,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL"
+        return "scale=in_color_matrix=bt2020:in_range=\(inputRange):out_range=pc,format=gbrp16le,lut3d=file='\(lut.path)':interp=tetrahedral,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL,setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
     }
 }
 

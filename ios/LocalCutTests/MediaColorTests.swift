@@ -78,8 +78,10 @@ final class ColorFixtureTests: XCTestCase {
             ] : []
             let plan = try ColorExecution.resolve(source: MediaColorTests.source(transfer: transfer, primaries: transfer == "bt709" ? "bt709" : "bt2020", depth: 10, sideData: metadata), policy: .preserve, backend: .ffmpeg, options: options)
             let encoderMetadata = try plan.x265Metadata().map { ":" + $0 } ?? ""
-            try await FFmpegService().execute(["-y", "-f", "rawvideo", "-pixel_format", "yuv420p10le", "-video_size", "64x64", "-framerate", "24", "-i", source.path,
-                "-frames:v", "1", "-c:v", "libx265", "-x265-params", "lossless=1:pools=1:frame-threads=1" + encoderMetadata, "-pix_fmt", "+" + plan.pixelFormat] + plan.metadataArguments + [output.path])
+            try await FFmpegService().execute(["-y", "-f", "rawvideo", "-pixel_format", "yuv420p10le", "-video_size", "64x64", "-framerate", "24",
+                "-color_range", "tv", "-colorspace", transfer == "bt709" ? "bt709" : "bt2020nc",
+                "-color_primaries", transfer == "bt709" ? "bt709" : "bt2020", "-color_trc", transfer,
+                "-i", source.path, "-frames:v", "1", "-c:v", "libx265", "-bf", "0", "-x265-params", "lossless=1:pools=1:frame-threads=1" + encoderMetadata, "-pix_fmt", "+" + plan.pixelFormat] + plan.metadataArguments + [output.path])
             let descriptor = try await SourceInspection.read(output, selection: MediaSelection(mediaID: UUID(), generation: UUID()))
             let video = try XCTUnwrap(descriptor.streams.first)
             XCTAssertEqual(video.bitDepth.value, 10)

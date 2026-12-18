@@ -89,7 +89,7 @@ struct ColorExecution: Codable, Sendable {
     let limitations: [String]
 
     static func resolve(source: MediaColor, policy: OutputColorPolicy, backend: RenderJob.Backend,
-                        options: FFmpegOptions) throws -> Self {
+                        options: FFmpegOptions, hardware: VideoToolboxEvidence? = nil) throws -> Self {
         func reject(_ reason: String) -> StudioError { .message("Color policy: " + reason) }
         guard source.classification != .contradictory else { throw reject("Contradictory source metadata requires correction before export.") }
         guard source.unrecognizedTags.isEmpty else { throw reject("Known source color tags are unsupported; they cannot be interpreted as missing metadata.") }
@@ -97,6 +97,15 @@ struct ColorExecution: Codable, Sendable {
         if source.dynamicMetadataDetected { throw reject("Dolby Vision/HDR10+ preservation is not qualified.") }
         if backend == .apple && (hdr || (source.bitDepth.value ?? 8) > 8) {
             throw reject("The Apple composition path is qualified only for 8-bit Rec.709 SDR. Select software FFmpeg for qualified HDR preservation.")
+        }
+        if backend == .ffmpeg && options.encoder == "VideoToolbox" {
+            guard hardware?.codec == options.codec, hardware?.supportsLimited709 == true,
+                  !hdr, source.bitDepth.value == 8, !(policy == .preserve && source.range.value == .pc) else {
+                throw reject("VideoToolbox requires a successful local limited-range Rec.709 probe for this codec. Select software explicitly if unavailable.")
+            }
+        }
+        if !hdr && (source.mastering.value != nil || source.contentLight.value != nil) {
+            throw reject("Cannot discard HDR side data when source transfer is missing or contradictory.")
         }
         if policy == .preserve && source.chroma.value != "4:2:0" {
             throw reject("Source chroma format is not qualified for preservation.")
@@ -217,5 +226,45 @@ enum PQToneMap {
     static func filter(lut: URL, inputRange: String) throws -> String {
         guard !lut.path.contains("'"), !lut.path.contains(":"), !lut.path.contains("\\") else { throw StudioError.message("Unsupported LUT path.") }
         return "scale=in_color_matrix=bt2020:in_range=\(inputRange):out_range=pc,format=gbrp16le,lut3d=file='\(lut.path)':interp=tetrahedral,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL"
+    }
+}
+
+/// Evidence applies only to this encoder and this runtime. No software fallback.
+struct VideoToolboxEvidence: Codable, Sendable {
+    let codec: String
+    let decodedLuma: Int?
+    let diagnostic: String
+    var supportsLimited709: Bool { decodedLuma.map { abs($0 - 96) <= 3 } ?? false }
+
+    @MainActor
+    static func probe(codec: String) async throws -> Self {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let input = folder.appendingPathComponent("reference.yuv")
+        let movie = folder.appendingPathComponent("probe.mp4")
+        let raw = folder.appendingPathComponent("sample.yuv")
+        let encoder = codec == "HEVC" ? "hevc" : "h264"
+        let plane = 128 * 128
+        try (Data(repeating: 96, count: plane) + Data(repeating: 128, count: plane / 2)).write(to: input)
+        let service = FFmpegService()
+        do {
+            try await service.execute(["-v", "error", "-stream_loop", "5", "-f", "rawvideo", "-pixel_format", "yuv420p",
+                "-video_size", "128x128", "-framerate", "24", "-i", input.path, "-frames:v", "6",
+                "-c:v", encoder + "_videotoolbox", "-allow_sw", "0", "-pix_fmt", "yuv420p",
+                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", movie.path])
+        } catch is CancellationError { throw CancellationError() }
+        catch { return Self(codec: codec, decodedLuma: nil, diagnostic: error.localizedDescription) }
+        let descriptor = try await SourceInspection.read(movie, selection: MediaSelection(mediaID: UUID(), generation: UUID()))
+        guard let video = descriptor.streams.first, video.codec.value == encoder, video.bitDepth.value == 8,
+              video.color.primaries.value == .bt709, video.color.transfer.value == .bt709,
+              video.color.matrix.value == .bt709, video.color.range.value == .tv else {
+            return Self(codec: codec, decodedLuma: nil, diagnostic: "Encoder did not establish 8-bit limited Rec.709.")
+        }
+        try await service.execute(["-v", "error", "-i", movie.path, "-frames:v", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", raw.path])
+        let data = try Data(contentsOf: raw)
+        guard data.count == plane * 3 / 2 else { throw StudioError.message("Incomplete VideoToolbox reference patch.") }
+        let sample = Int(data[plane / 2 + 64])
+        return Self(codec: codec, decodedLuma: sample, diagnostic: "Decoded Y = \(sample), reference 96 ± 3")
     }
 }

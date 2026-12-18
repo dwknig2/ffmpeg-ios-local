@@ -60,6 +60,26 @@ final class MediaColorTests: XCTestCase {
 
 @MainActor
 final class ColorFixtureTests: XCTestCase {
+    func testVideoToolboxRequiresIndependentCodecAndSampleEvidence() async throws {
+        for codec in ["H.264", "HEVC"] {
+            var options = FFmpegOptions()
+            options.encoder = "VideoToolbox"
+            options.codec = codec
+            let source = MediaColorTests.source()
+            XCTAssertThrowsError(try ColorExecution.resolve(source: source, policy: .preserve, backend: .ffmpeg, options: options))
+            let evidence = try await VideoToolboxEvidence.probe(codec: codec)
+            print("VideoToolbox \(codec): \(evidence.diagnostic)")
+            if evidence.supportsLimited709 {
+                let plan = try ColorExecution.resolve(source: source, policy: .preserve, backend: .ffmpeg, options: options, hardware: evidence)
+                XCTAssertEqual(plan.range, "tv")
+                XCTAssertEqual(plan.pixelFormat, "yuv420p")
+            } else {
+                XCTAssertFalse(evidence.diagnostic.isEmpty)
+                XCTAssertThrowsError(try ColorExecution.resolve(source: source, policy: .preserve, backend: .ffmpeg, options: options, hardware: evidence))
+            }
+        }
+    }
+
     func testNativeMain10PQAndHLGPreserveDecodedPatchValues() async throws {
         for transfer in ["bt709", "smpte2084", "arib-std-b67"] {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -1,10 +1,16 @@
 # Local Cut — rebuild handoff
 
-## Current LCUT-006 checkpoint — 2026-12-18
+## Build 14 remediation candidate — 2026-12-19
+
+Build 13 failed physical acceptance. Keep LCUT-008 through LCUT-010 suspended pending device retest. LCUT-011 can continue independently. The accepted rollback remains v0.2.1 Build 4. PR #6 stays draft and nonmergeable.
+
+Build 14 implementation 390acb5cb0ba73d24f2600cb5f222aa780168860 passed [CI 50425846533](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50425846533) with 127 unit and two UI tests, plus the unsigned device package gate. [Download ZIP 17283677790](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50425846533/artifacts/17283677790). Extracted IPA SHA-256 bb577087e946c549b3af026580a05a3bedeffdd7fed4a67bb0d3caa27d2a22e8. Next checkpoint is the [physical route and render matrix](docs/BUILD-14-REMEDIATION.md). Start with native AirPlay video and audio with mirroring off. Preserve stage logs for any stalls.
+
+## Historical LCUT-006 checkpoint — 2026-12-18
 
 All three automated gates passed on development/v0.3.0. Builds 11, 12 and 13 passed 113, 116 and 118 unit tests respectively plus one UI test each. Build 13 source `5ff9a83aa4de234e76aa267896f62a1928b835bc` passed [CI 50370842531](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50370842531). [Download unsigned IPA ZIP 17261001091](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50370842531/artifacts/17261001091). Independent ZIP SHA-256 `77291e8098cedf85fb130a61bce876107c741a75a9a1f1a20cee43a10a6414c2`. Extracted IPA SHA-256 `0c113e4730e7a83d2de046396837789b5b71d7180869ae4adf3f5c4e3324d4b6`.
 
-See [LCUT-006 verification](docs/LCUT-006-VERIFICATION.md) for each gate, capability limits and fixture coverage. Next checkpoint is physical Build 13 qualification and LCUT-011 corresponding-source work. Keep PR #6 draft and nonmergeable pending separate ancestry direction. Accepted device rollback remains v0.2.1 Build 4.
+See [LCUT-006 verification](docs/LCUT-006-VERIFICATION.md) for each gate, capability limits and fixture coverage. Build 13 subsequently failed physical acceptance. Keep PR #6 draft and nonmergeable pending separate ancestry direction. Accepted device rollback remains v0.2.1 Build 4.
 
 ## Historical LCUT-007 checkpoint — 2026-12-18
 

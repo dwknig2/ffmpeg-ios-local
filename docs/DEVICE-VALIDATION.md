@@ -23,3 +23,7 @@ For a later implementation SHA, add a separate entry with its exact IPA artifact
 Owner report for 5ff9a83aa4de234e76aa267896f62a1928b835bc, run 50370842531, IPA artifact 17261001091, IPA SHA-256 0c113e4730e7a83d2de046396837789b5b71d7180869ae4adf3f5c4e3324d4b6. Local playback controls became unavailable during AirPlay until mirroring stopped. Audio and video required both AirPlay selection and Control Center Screen Mirroring. Active renders could not be cancelled. Multiple operations hung. Device, OS, receiver, clips and stage logs were not supplied. Automated results do not supersede these failures.
 
 LCUT-008, LCUT-009 and LCUT-010 are suspended pending remediation and device retesting. LCUT-011 evidence collection may continue. Preserve the separate Build 4 acceptance record.
+
+## Local Cut 0.3.0 Build 14 — pending device retest
+
+Automated remediation candidate 390acb5cb0ba73d24f2600cb5f222aa780168860, run 50425846533, [unsigned artifact 17283677790](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50425846533/artifacts/17283677790), IPA SHA-256 bb577087e946c549b3af026580a05a3bedeffdd7fed4a67bb0d3caa27d2a22e8. Follow the [route, cancellation and retry checklist](BUILD-14-REMEDIATION.md#device-retest-required). No physical result has been recorded.

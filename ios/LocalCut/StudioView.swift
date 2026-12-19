@@ -19,6 +19,9 @@ struct StudioView: View {
     @State private var panel: EditorPanel?
     @State private var showingResetConfirmation = false
 
+    private var choices: EditorChoices { composition.capabilities.choices }
+    private var busy: Bool { composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -30,6 +33,11 @@ struct StudioView: View {
                 }
             }
             .background(Color.black)
+            .safeAreaInset(edge: .top) {
+                if composition.libraryStore.isLoaded && !busy {
+                    CapabilityNotice(capabilities: composition.capabilities)
+                }
+            }
             .safeAreaInset(edge: .bottom) { RenderActivity(renderer: composition.renderCoordinator) }
             .onChange(of: composition.livePreview.currentSettings) { _, _ in composition.livePreview.refresh() }
             .toolbar {
@@ -37,12 +45,16 @@ struct StudioView: View {
                     Button { showLibrary = true } label: { Image(systemName: "square.stack.3d.up") }
                         .accessibilityLabel("Media library")
                 }
-                ToolbarItem(placement: .principal) { Text("LOCAL CUT").font(.caption.weight(.bold).monospaced()).tracking(2) }
+                ToolbarItem(placement: .principal) {
+                    if composition.libraryStore.isLoaded {
+                        EnginePicker(capabilities: composition.capabilities).disabled(busy)
+                    } else { Text("LOCAL CUT").font(.caption.bold().monospaced()).tracking(2) }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 18) {
                         Button { panel = .assistant } label: { Image(systemName: "sparkles") }
                             .accessibilityLabel("Edit assistant")
-                            .disabled(!composition.libraryStore.isLoaded || composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting)
+                            .disabled(!composition.libraryStore.isLoaded || busy || choices.expert || composition.editProject.exportEngine != "FFmpeg" || choices.evidence == nil)
                         Button { showImporter = true } label: { Image(systemName: "plus") }
                             .accessibilityLabel("Import video")
                     }
@@ -137,9 +149,22 @@ struct StudioView: View {
                         Text(item.rawValue).font(.caption2.weight(.medium))
                     }.frame(maxWidth: .infinity).contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(item == .export ? .mint : .primary)
+                    .disabled(unavailable(item))
                     .accessibilityHint("Opens \(item.rawValue.lowercased()) controls")
             }
         }.padding(.top, 12).padding(.bottom, 8).background(Color(uiColor: .secondarySystemBackground))
+    }
+
+    private func unavailable(_ panel: EditorPanel) -> Bool {
+        switch panel {
+        case .captions: return !choices.hasAudio || busy
+        case .export: return false
+        case .crop: return busy || !choices.canCrop(.original)
+        case .audio: return busy || !choices.hasAudio || choices.expert || !choices.canRender
+        case .color: return busy || !choices.allows(\.brightness, 0.1)
+        case .cleanup: return busy || !choices.allows(\.sharpen, 0.5)
+        case .assistant: return busy || choices.expert
+        }
     }
 
     private func panelSheet(_ selected: EditorPanel) -> some View {
@@ -147,7 +172,7 @@ struct StudioView: View {
             Group {
                 switch selected {
                 case .crop:
-                    CropPanel(project: composition.editProject,
+                    CropPanel(project: composition.editProject, choices: choices,
                               rotation: Binding(
                                   get: { composition.editProject.ffmpeg.rotation },
                                   set: { composition.editProject.ffmpeg.rotation = $0 }
@@ -160,7 +185,7 @@ struct StudioView: View {
                     Form {
                         engineNotice
                         CleanupPanel(
-                            project: composition.editProject,
+                            project: composition.editProject, choices: choices,
                             exportEngine: composition.editProject.exportEngine,
                             isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting ||
                                 (composition.editProject.exportEngine == "FFmpeg" && composition.editProject.ffmpeg.useCustom)
@@ -170,7 +195,7 @@ struct StudioView: View {
                     Form {
                         engineNotice
                         ColorPanel(
-                            project: composition.editProject,
+                            project: composition.editProject, choices: choices,
                             isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting ||
                                 (composition.editProject.exportEngine == "FFmpeg" && composition.editProject.ffmpeg.useCustom)
                         )
@@ -179,7 +204,7 @@ struct StudioView: View {
                     Form {
                         engineNotice
                         AudioPanel(
-                            project: composition.editProject,
+                            project: composition.editProject, choices: choices,
                             exportEngine: composition.editProject.exportEngine,
                             isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting ||
                                 (composition.editProject.exportEngine == "FFmpeg" && composition.editProject.ffmpeg.useCustom)
@@ -187,7 +212,7 @@ struct StudioView: View {
                     }
                 case .captions:
                     CaptionsPanel(captions: composition.captions,
-                                  canGenerate: composition.libraryStore.isLoaded && !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
+                                  canGenerate: composition.libraryStore.isLoaded && !busy && choices.hasAudio,
                                   onGenerate: { Task { await composition.generateCaptions() } })
                 case .export:
                     exportPanel
@@ -195,18 +220,22 @@ struct StudioView: View {
                     EditRecipeAssistant(
                         canGenerate: composition.libraryStore.isLoaded && !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
                         canApply: !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
-                        onApply: { composition.editProject.applyAssistantProposal($0) }
+                        problem: choices.proposalProblem,
+                        onApply: { if choices.proposalProblem($0) == nil { composition.editProject.applyAssistantProposal($0) } }
                     )
                 }
             }
             .safeAreaInset(edge: .bottom) { RenderActivity(renderer: composition.renderCoordinator) }
+            .safeAreaInset(edge: .top) {
+                if !busy { CapabilityNotice(capabilities: composition.capabilities) }
+            }
             .navigationTitle(selected.rawValue)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if selected != .captions && selected != .assistant {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Reset") { showingResetConfirmation = true }
-                            .disabled(!composition.libraryStore.isLoaded || composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting)
+                            .disabled(!composition.libraryStore.isLoaded || busy || choices.evidence == nil)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { panel = nil } }
@@ -219,7 +248,7 @@ struct StudioView: View {
                 Button("Reset to Defaults", role: .destructive) { composition.resetEdits() }
                 Button("Cancel", role: .cancel) { }
             } message: {
-                Text("Restores the full trim range, original crop, default filters, HEVC, and FFmpeg export for this video.")
+                Text("Restores full trim, original crop and defaults for this engine. Other engine settings stay saved. \(choices.resetProfile.summary)")
             }
         }
         .presentationDetents(selected == .export || selected == .assistant || selected == .captions ? [.large] : [.medium, .large])
@@ -242,9 +271,9 @@ struct StudioView: View {
         Form {
             ExportPanel(
                 project: composition.editProject,
-                appleExportAvailable: composition.libraryStore.appleExportAvailable,
+                choices: choices,
                 ffmpegSettingsDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting || composition.editProject.ffmpeg.useCustom,
-                canRender: composition.libraryStore.isLoaded && !composition.renderCoordinator.isInspecting,
+                canRender: composition.libraryStore.isLoaded && !busy && choices.canRender,
                 isExporting: composition.renderCoordinator.isExporting,
                 status: composition.renderCoordinator.status,
                 onTestRender: renderTestPreview,
@@ -267,7 +296,7 @@ struct StudioView: View {
         return AdvancedFFmpegControls(
             project: composition.editProject,
             isFFmpegSelected: isFFmpegSelected,
-            canEditCustomArguments: isFFmpegSelected && canInspect,
+            canEditCustomArguments: isFFmpegSelected && canInspect && (choices.canEditExpert || choices.expert),
             canInspect: canInspect,
             isInspecting: renderer.isInspecting,
             commandPreview: { renderer.commandPreview },

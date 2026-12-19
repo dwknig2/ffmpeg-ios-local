@@ -51,7 +51,7 @@ extension SourceInspection {
     /// FFprobe writes decoded-frame records directly to an owned temporary file.
     /// No complete frame/timestamp array or verbose probe output is retained in RAM.
     @MainActor
-    static func analyzeFrames(_ url: URL, timeline: TimelinePass? = nil) async throws -> [Int: CadenceEvidence] {
+    static func analyzeFrames(_ url: URL, timeline: TimelinePass? = nil, inspecting: SourceDescriptor? = nil) async throws -> [Int: CadenceEvidence] {
         let report = FileManager.default.temporaryDirectory.appendingPathComponent("lcut-frames-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: report) }
         let scan = RenderTrace.current?.monitorScan(report)
@@ -62,15 +62,16 @@ extension SourceInspection {
         scan?.cancel()
         try Task.checkCancellation()
         RenderTrace.current?.native("Parsing decoded frame records")
-        let parsing = Task.detached(priority: .utility) { try parseFrames(report, timeline: timeline) }
+        let parsing = Task.detached(priority: .utility) { try parseFrames(report, timeline: timeline, inspecting: inspecting) }
         return try await withTaskCancellationHandler { try await parsing.value } onCancel: { parsing.cancel() }
     }
 
-    static func parseFrames(_ url: URL, timeline: TimelinePass? = nil) throws -> [Int: CadenceEvidence] {
+    static func parseFrames(_ url: URL, timeline: TimelinePass? = nil, inspecting: SourceDescriptor? = nil) throws -> [Int: CadenceEvidence] {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         let cursor = try timeline.map { try TimelinePass.Cursor($0) }
         var pending = Data(), summaries: [Int: CadenceEvidence] = [:]
+        let inspectedVideo = (timeline?.descriptor ?? inspecting)?.video
         func consume(_ data: Data) throws {
             let line = String(decoding: data, as: UTF8.self)
             let pairs = line.split(separator: "|").compactMap { part -> (String, String)? in
@@ -78,13 +79,13 @@ extension SourceInspection {
                 return values.count == 2 ? (String(values[0]), String(values[1])) : nil
             }
             let fields = Dictionary(pairs, uniquingKeysWith: { _, last in last })
-            if timeline != nil, pairs.contains(where: { key, value in
+            if inspectedVideo != nil, pairs.contains(where: { key, value in
                 key == "side_data_type" && ["dovi", "dolby", "2094", "dynamic hdr"].contains(where: value.lowercased().contains)
             }) {
                 throw StudioError.message("Dynamic HDR processing is unsupported.")
             }
-            if let cursor {
-                try cursor.checkColor(fields)
+            if let inspectedVideo {
+                try TimelinePass.Cursor.checkColor(fields, video: inspectedVideo)
             }
             guard let raw = fields["stream_index"], let stream = Int(raw), stream >= 0, stream < 1024 else { return }
             if let cursor, stream == cursor.pass.descriptor.video?.index, let pts = fields["pts"].flatMap(Int64.init) {

@@ -9,6 +9,7 @@ final class StudioCompositionRoot {
     static let shared = StudioCompositionRoot()
 
     let playback: PlaybackController
+    let capabilities: EditorCapabilities
     let editProject: EditingProject
     let libraryStore: MediaLibraryStore
     let renderCoordinator: RenderCoordinator
@@ -48,7 +49,9 @@ final class StudioCompositionRoot {
         self.playback = playback
         editProject = project
         libraryStore = library
-        renderCoordinator = RenderCoordinator(library: library, project: project, playback: playback)
+        let editor = EditorCapabilities(library: library, project: project)
+        capabilities = editor
+        renderCoordinator = RenderCoordinator(library: library, project: project, playback: playback, capabilities: editor)
         self.captions = captions
         self.livePreview = livePreview
     }
@@ -69,6 +72,7 @@ final class StudioCompositionRoot {
 
     private func beginSelection(_ selection: MediaSelection) {
         guard libraryStore.currentSelection == selection else { return }
+        capabilities.invalidate()
         renderCoordinator.result = nil
         editProject.reset(for: 0)
         captions.clearSelection()
@@ -79,6 +83,7 @@ final class StudioCompositionRoot {
         guard libraryStore.currentSelection == selection, libraryStore.isLoaded else { return }
         editProject.load(for: selection.mediaID, duration: libraryStore.duration)
         captions.load(for: selection.mediaID)
+        capabilities.refresh()
         livePreview.refresh()
         renderCoordinator.status = libraryStore.status
     }
@@ -101,7 +106,8 @@ final class StudioCompositionRoot {
 
     func resetEdits() {
         guard libraryStore.isLoaded && !renderCoordinator.isExporting && !renderCoordinator.isInspecting else { return }
-        editProject.resetCurrentRecipe()
+        guard capabilities.evidence != nil else { return }
+        editProject.activate(capabilities.choices.resetProfile, reset: true)
         livePreview.refresh()
     }
     func generateCaptions() async {

@@ -114,12 +114,24 @@ struct ExecutionPlan: Codable, Sendable {
 
     static func resolve(_ request: RenderJob, graph: OperationGraph, source: SourceDescriptor,
                         frames: [Int: CadenceEvidence], hardware: VideoToolboxEvidence?) throws -> Self {
-        let recipe = request.recipe
-        try graph.validate(against: recipe, test: request.test)
+        guard source.selection == request.selection, source.revision == request.revision else {
+            throw StudioError.message("Original recording changed. Select it again.")
+        }
+        return try build(recipe: request.recipe, test: request.test, graph: graph, source: source,
+                         frames: frames, hardware: hardware, input: request.source, output: request.stagedURL)
+    }
+
+    /// Pure planner shared by speculative editor changes and the final staged job.
+    /// No source probing, file access or mutable editor state belongs here.
+    static func build(recipe: RenderJob.Recipe, test: Bool, graph: OperationGraph,
+                      source: SourceDescriptor, frames: [Int: CadenceEvidence],
+                      hardware: VideoToolboxEvidence?, input: URL, output: URL) throws -> Self {
+        try graph.validate(against: recipe, test: test)
         let target = try select(recipe)
-        guard source.selection == request.selection, source.revision == request.revision,
-              let video = source.video, let evidence = frames[video.index], evidence.scope == .decodedWholeStream,
-              evidence.count > 0 else { throw StudioError.message("Missing current whole-stream evidence.") }
+        guard let video = source.video, let evidence = frames[video.index],
+              evidence.scope == .decodedWholeStream, evidence.count > 0, video.timeBase.value != nil else {
+            throw StudioError.message("Missing current whole-stream evidence or video clock. Reinspect the source.")
+        }
         let mappings = try map(graph, target: target, hasAudio: source.audio != nil)
         let options = recipe.options
         let custom = target == .expert
@@ -138,7 +150,7 @@ struct ExecutionPlan: Codable, Sendable {
             color = nil
         } else {
             color = try ColorExecution.resolve(source: video.color, policy: options.colorPolicy,
-                                               backend: request.backend, options: options, hardware: hardware)
+                                               backend: target == .apple ? .apple : .ffmpeg, options: options, hardware: hardware)
         }
         let timing: TimingPolicy? = custom ? nil : options.timingPolicy
         if timing == .preserve && options.deinterlace == "BWDIF 2x" {
@@ -162,7 +174,7 @@ struct ExecutionPlan: Codable, Sendable {
             case .preserve:
                 guard evidence.classification == .uniformWithinOneTick, let delta = evidence.minimumDelta,
                       delta == evidence.maximumDelta, let base = video.timeBase.value, let interval = MediaRatio(delta, 1) else {
-                    throw StudioError.message("Use FFmpeg to preserve variable or uncertain source timing.")
+                    throw StudioError.message("Use FFmpeg to preserve variable or uncertain source timing, or explicitly choose a constant frame rate for Apple.")
                 }
                 rate = try base.multiplied(by: interval).frameDuration
             default: throw StudioError.message("Unsupported Apple timing policy.")
@@ -170,10 +182,10 @@ struct ExecutionPlan: Codable, Sendable {
             guard let rate, Int32(exactly: rate.numerator) != nil else { throw StudioError.message("Unsupported Apple clock.") }
             diagnostics.append("Native preset controls encoder quality and audio encoding. FFmpeg encoder preferences are inactive.")
         } else {
-            arguments = try options.arguments(input: request.source, output: request.stagedURL,
-                start: Double(recipe.trimStart!.ticks) / 1_000_000, duration: recipe.renderDuration(test: request.test),
+            arguments = try options.arguments(input: input, output: output,
+                start: Double(recipe.trimStart!.ticks) / 1_000_000, duration: recipe.renderDuration(test: test),
                 crop: recipe.crop, position: recipe.cropPosition, color: color,
-                toneMapLUT: request.stagingDirectory.appendingPathComponent("tone.cube"))
+                toneMapLUT: output.deletingLastPathComponent().appendingPathComponent("tone.cube"))
         }
         let temporal = !custom && ["Temporal", "Combined"].contains(options.denoise)
         let budget = Resources(maximumConcurrentNativeSessions: 1,

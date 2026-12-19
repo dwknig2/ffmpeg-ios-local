@@ -89,9 +89,10 @@ struct RenderJob: Identifiable, Sendable, Codable {
         var timingPolicy: TimingPolicy { options.timingPolicy }
 
         @MainActor
-        init(project: EditingProject) {
-            engine = project.exportEngine
-            codec = project.codec
+        init(project: EditingProject, profile: EngineProfile? = nil, proposedCrop: CropMode? = nil) {
+            let settings = profile ?? project.profile
+            engine = settings.engine
+            codec = settings.codec
             let clock = MediaRatio(1, 1_000_000)!
             // UI seconds are quantized once at capture to FFmpeg's microsecond clock.
             trimStart = Int64(exactly: (project.start * 1_000_000).rounded()).map { MediaRatio.Timestamp(ticks: $0, timeBase: clock) }
@@ -99,9 +100,9 @@ struct RenderJob: Identifiable, Sendable, Codable {
             start = project.start
             end = project.end
             duration = project.duration
-            crop = project.crop
+            crop = proposedCrop ?? project.crop
             cropPosition = project.cropPosition
-            var options = project.ffmpeg
+            var options = settings.options
             options.codec = codec
             self.options = options
         }

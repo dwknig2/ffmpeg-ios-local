@@ -88,8 +88,7 @@ struct TimelinePass: Sendable {
                 handle = try FileHandle(forWritingTo: pass.url)
             }
         }
-        func checkColor(_ fields: [String: String]) throws {
-            guard let video = pass.descriptor.video else { return }
+        static func checkColor(_ fields: [String: String], video: SourceDescriptor.Stream) throws {
             if fields["stream_index"] == String(video.index) {
                 for (key, expected) in [("color_transfer", video.transfer.value), ("color_primaries", video.primaries.value),
                                         ("color_space", video.matrix.value), ("color_range", video.range.value),

@@ -59,8 +59,8 @@ final class StudioSceneDelegate: UIResponder, UIWindowSceneDelegate {
             "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
             "-c:a", "aac", url.path])
         let item = MediaItem(id: UUID(), filename: name, title: name, imported: Date())
-        guard await studio.libraryStore.select(item) else { return }
-        await studio.libraryStore.waitForInspection()
+        guard await studio.select(item) else { return }
+        await studio.capabilities.waitForChecks()
         studio.editProject.reset(for: studio.libraryStore.duration)
         studio.editProject.codec = "H.264"
         studio.editProject.ffmpeg.denoise = "NLMeans"

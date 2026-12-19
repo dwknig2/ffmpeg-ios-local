@@ -82,6 +82,7 @@ private struct SuggestedEditRecipe {
 struct EditRecipeAssistant: View {
     let canGenerate: Bool
     let canApply: Bool
+    let problem: (EditRecipeProposal) -> String?
     let onApply: (EditRecipeProposal) -> Void
 
     @State private var request = ""
@@ -191,9 +192,16 @@ struct EditRecipeAssistant: View {
                     if suggestion.stabilize { Label("Camera stabilization", systemImage: "checkmark") }
                     if suggestion.audioDenoise { Label("Audio noise reduction", systemImage: "checkmark") }
 
-                    Button("Apply to FFmpeg controls") { apply(suggestion) }
+                    let conflict = problem(proposal(suggestion))
+                    if let conflict { Text(conflict).foregroundStyle(.orange) }
+                    Button("Apply to FFmpeg controls") {
+                        let edit = proposal(suggestion)
+                        guard problem(edit) == nil else { return }
+                        onApply(edit)
+                        dismiss()
+                    }
                         .fontWeight(.semibold)
-                        .disabled(!canApply)
+                        .disabled(!canApply || conflict != nil)
                     Button("Discard suggestion", role: .destructive) { self.suggestion = nil }
                 }
             }
@@ -238,8 +246,8 @@ struct EditRecipeAssistant: View {
     }
 
     @available(iOS 26.0, *)
-    private func apply(_ recipe: SuggestedEditRecipe) {
-        onApply(EditRecipeProposal(
+    private func proposal(_ recipe: SuggestedEditRecipe) -> EditRecipeProposal {
+        EditRecipeProposal(
             deinterlace: proposalDeinterlace(recipe.deinterlace),
             denoise: proposalDenoise(recipe.denoise),
             deblock: recipe.deblock,
@@ -250,8 +258,7 @@ struct EditRecipeAssistant: View {
             width: proposalWidth(recipe.width),
             scaleFilter: proposalScaleFilter(recipe.scaleFilter),
             sharpen: recipe.sharpen
-        ))
-        dismiss()
+        )
     }
 
     @available(iOS 26.0, *)

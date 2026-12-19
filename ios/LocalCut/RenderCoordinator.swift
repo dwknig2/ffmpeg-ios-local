@@ -56,10 +56,12 @@ final class RenderCoordinator {
     @ObservationIgnored private let library: MediaLibraryStore
     @ObservationIgnored private let project: EditingProject
     @ObservationIgnored private let playback: PlaybackController
+    @ObservationIgnored private let capabilities: EditorCapabilities?
     @ObservationIgnored private let ffmpeg = FFmpegService()
     @ObservationIgnored private var exporter: AVAssetExportSession?
 
-    init(library: MediaLibraryStore, project: EditingProject, playback: PlaybackController, validator: any ArtifactValidating = ArtifactValidator()) {
+    init(library: MediaLibraryStore, project: EditingProject, playback: PlaybackController, validator: any ArtifactValidating = ArtifactValidator(), capabilities: EditorCapabilities? = nil) {
+        self.capabilities = capabilities
         self.validator = validator
         _ = Self.recovery
         self.library = library
@@ -77,6 +79,7 @@ final class RenderCoordinator {
                                     recipe: RenderJob.Recipe(project: project), test: test, folder: exportsFolder(),
                                     descriptor: library.sourceDescriptor)
             try Task.checkCancellation()
+            try capabilities?.requireCurrent(job)
             activeJob = job
             cancellationRequested = false
             stage = .staging
@@ -206,7 +209,7 @@ final class RenderCoordinator {
             }
             guard let video = library.sourceDescriptor?.video else { return "Waiting for original color metadata." }
             let plan = try ColorExecution.resolve(source: video.color, policy: recipe.options.colorPolicy,
-                backend: .ffmpeg, options: recipe.options, hardware: activeJob?.policy?.hardware)
+                backend: .ffmpeg, options: recipe.options, hardware: activeJob?.policy?.hardware ?? capabilities?.evidence?.hardware[recipe.codec])
             return FFmpegOptions.display(try recipe.options.arguments(input: input, output: output,
                 start: Double(recipe.trimStart?.ticks ?? 0) / 1_000_000, duration: recipe.renderDuration(test: false),
                 crop: recipe.crop, position: recipe.cropPosition, color: plan, toneMapLUT: URL(fileURLWithPath: "/job/tone.cube")))
@@ -243,12 +246,8 @@ final class RenderCoordinator {
         }
 
         do {
-            let preset = recipe.codec == "HEVC" ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
-            let compatible = try await ApplePreparation<Bool>().value { complete in
-                AVAssetExportSession.determineCompatibility(ofExportPreset: preset, with: asset, outputFileType: .mp4) {
-                    complete(.success($0))
-                }
-            }
+            let preset = AppleExport.preset(recipe.codec)
+            let compatible = try await AppleExport.available(recipe.codec, for: asset)
             try checkOwnership(job)
             guard compatible else {
                 throw StudioError.message("This encoder preset is unavailable for the source. Try H.264.")

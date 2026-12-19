@@ -1,6 +1,18 @@
 import Foundation
 import Observation
 
+/// Trim and crop stay shared. A parked profile is never part of a RenderJob.
+struct EngineProfile: Codable, Sendable {
+    var engine: String
+    var codec: String
+    var options: FFmpegOptions
+
+    mutating func setRate(_ rate: MediaRatio?) {
+        options.fractionalRate = rate?.denominator == 1 ? nil : rate
+        options.fps = rate?.denominator == 1 ? Int(rate!.numerator) : 0
+    }
+}
+
 /// Mutable edit intent for the selected source. Each source owns a small local recipe
 /// so changing clips or relaunching the app does not discard editor settings.
 @MainActor
@@ -14,6 +26,28 @@ final class EditingProject {
     var codec = "HEVC" { didSet { saveRecipe() } }
     var exportEngine = "FFmpeg" { didSet { saveRecipe() } }
     var ffmpeg = FFmpegOptions() { didSet { saveRecipe() } }
+
+    private(set) var inactiveProfile: EngineProfile?
+    private(set) var hasSavedRecipe = false
+    var profile: EngineProfile { EngineProfile(engine: exportEngine, codec: codec, options: ffmpeg) }
+
+    /// Install a planner-approved profile in one persistence transaction.
+    func activate(_ next: EngineProfile, reset: Bool = false) {
+        let mediaID = activeMediaID
+        activeMediaID = nil
+        if next.engine != exportEngine { inactiveProfile = profile }
+        if reset {
+            start = 0
+            end = duration
+            crop = .original
+            cropPosition = 0.5
+        }
+        exportEngine = next.engine
+        codec = next.codec
+        ffmpeg = next.options
+        activeMediaID = mediaID
+        saveRecipe()
+    }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var activeMediaID: UUID?
@@ -30,6 +64,8 @@ final class EditingProject {
         if let data = defaults.data(forKey: recipeKey(for: mediaID)),
            let recipe = try? JSONDecoder().decode(EditRecipe.self, from: data) {
             restore(recipe)
+            hasSavedRecipe = true
+            inactiveProfile = recipe.inactiveProfile
         }
         activeMediaID = mediaID
     }
@@ -71,20 +107,28 @@ final class EditingProject {
     /// Existing unrelated recipe values, including saved custom arguments, are retained.
     func applyAssistantProposal(_ proposal: EditRecipeProposal) {
         exportEngine = "FFmpeg"
-        ffmpeg.useCustom = false
-        ffmpeg.deinterlace = proposal.deinterlace.rawValue
-        ffmpeg.denoise = proposal.denoise.rawValue
-        ffmpeg.deblock = proposal.deblock
-        ffmpeg.deband = proposal.deband
-        ffmpeg.deflicker = proposal.deflicker
-        ffmpeg.stabilize = proposal.stabilize
-        ffmpeg.audioDenoise = proposal.audioDenoise
-        ffmpeg.width = proposal.width.rawValue
-        ffmpeg.scaleFilter = proposal.scaleFilter.rawValue
-        ffmpeg.sharpen = proposal.sharpen.isFinite ? min(1, max(0, proposal.sharpen)) : 0
+        ffmpeg = Self.applying(proposal, to: ffmpeg)
+    }
+
+    static func applying(_ proposal: EditRecipeProposal, to original: FFmpegOptions) -> FFmpegOptions {
+        var options = original
+        options.useCustom = false
+        options.deinterlace = proposal.deinterlace.rawValue
+        options.denoise = proposal.denoise.rawValue
+        options.deblock = proposal.deblock
+        options.deband = proposal.deband
+        options.deflicker = proposal.deflicker
+        options.stabilize = proposal.stabilize
+        options.audioDenoise = proposal.audioDenoise
+        options.width = proposal.width.rawValue
+        options.scaleFilter = proposal.scaleFilter.rawValue
+        options.sharpen = proposal.sharpen.isFinite ? min(1, max(0, proposal.sharpen)) : 0
+        return options
     }
 
     private func resetSettings() {
+        inactiveProfile = nil
+        hasSavedRecipe = false
         start = 0
         end = duration
         crop = .original
@@ -116,7 +160,7 @@ final class EditingProject {
             cropPosition: cropPosition,
             codec: codec,
             exportEngine: exportEngine,
-            ffmpeg: ffmpeg
+            ffmpeg: ffmpeg, inactiveProfile: inactiveProfile
         )
         guard let data = try? JSONEncoder().encode(recipe) else { return }
         defaults.set(data, forKey: recipeKey(for: activeMediaID))
@@ -135,4 +179,5 @@ private struct EditRecipe: Codable {
     let codec: String
     let exportEngine: String
     let ffmpeg: FFmpegOptions
+    let inactiveProfile: EngineProfile?
 }

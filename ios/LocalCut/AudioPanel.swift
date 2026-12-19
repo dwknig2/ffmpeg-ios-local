@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AudioPanel: View {
     @Bindable var project: EditingProject
+    let choices: EditorChoices
     let exportEngine: String
     let isDisabled: Bool
 
@@ -12,8 +13,8 @@ struct AudioPanel: View {
                 Text("AVAudioMix applies native volume reduction during Apple export. Use FFmpeg for amplification, loudness normalization, noise reduction, channel changes, or audio codec settings.")
                     .font(.caption)
             } else {
-                Picker("Audio", selection: $project.ffmpeg.audio) {
-                    ForEach(["Encode", "Copy", "Remove"], id: \.self) { Text($0) }
+                Picker("Audio", selection: choices.binding(\.audio)) {
+                    ForEach(["Encode", "Copy", "Remove"], id: \.self) { Text($0).disabled(!choices.allows(\.audio, $0)) }
                 }
                 Picker("AAC bitrate", selection: $project.ffmpeg.audioBitrate) {
                     ForEach([64, 96, 128, 160, 192, 256, 320], id: \.self) { Text("\($0) kb/s").tag($0) }
@@ -37,7 +38,7 @@ struct AudioPanel: View {
                     .font(.caption)
             }
         }
-        .disabled(isDisabled)
+        .disabled(isDisabled || !choices.hasAudio || !choices.canRender)
     }
 
     private func valueSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double) -> some View {

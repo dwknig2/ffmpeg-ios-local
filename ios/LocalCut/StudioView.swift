@@ -30,6 +30,7 @@ struct StudioView: View {
                 }
             }
             .background(Color.black)
+            .safeAreaInset(edge: .bottom) { RenderActivity(renderer: composition.renderCoordinator) }
             .onChange(of: composition.livePreview.currentSettings) { _, _ in composition.livePreview.refresh() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -79,7 +80,9 @@ struct StudioView: View {
                 HStack(spacing: 0) {
                     PlaybackViewer(playback: composition.playback, preview: composition.livePreview,
                                    isExternalCanvasConnected: composition.externalDisplays > 0,
-                                   isFullscreenPresented: $showFullscreen)
+                                   isFullscreenPresented: $showFullscreen,
+                                   canUseCanvas: !composition.canvasSessions.isEmpty,
+                                   toggleCanvas: composition.toggleCanvas)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .frame(maxWidth: geometry.size.width * 0.58)
                         .background(.black)
@@ -100,7 +103,9 @@ struct StudioView: View {
                 VStack(spacing: 0) {
                     PlaybackViewer(playback: composition.playback, preview: composition.livePreview,
                                    isExternalCanvasConnected: composition.externalDisplays > 0,
-                                   isFullscreenPresented: $showFullscreen)
+                                   isFullscreenPresented: $showFullscreen,
+                                   canUseCanvas: !composition.canvasSessions.isEmpty,
+                                   toggleCanvas: composition.toggleCanvas)
                         .frame(maxWidth: .infinity)
                         .frame(height: min(360, max(220, geometry.size.height * 0.40)))
                         .background(.black)
@@ -194,6 +199,7 @@ struct StudioView: View {
                     )
                 }
             }
+            .safeAreaInset(edge: .bottom) { RenderActivity(renderer: composition.renderCoordinator) }
             .navigationTitle(selected.rawValue)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -238,13 +244,11 @@ struct StudioView: View {
                 project: composition.editProject,
                 appleExportAvailable: composition.libraryStore.appleExportAvailable,
                 ffmpegSettingsDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting || composition.editProject.ffmpeg.useCustom,
-                canRender: composition.libraryStore.isLoaded,
+                canRender: composition.libraryStore.isLoaded && !composition.renderCoordinator.isInspecting,
                 isExporting: composition.renderCoordinator.isExporting,
-                progress: composition.renderCoordinator.progress,
                 status: composition.renderCoordinator.status,
                 onTestRender: renderTestPreview,
-                onExport: { Task { await composition.renderCoordinator.export(test: false) } },
-                onCancel: { composition.renderCoordinator.cancel() }
+                onExport: { Task { await composition.renderCoordinator.export(test: false) } }
             )
             if let result = composition.renderCoordinator.result {
                 Section("Rendered result") {
@@ -252,7 +256,7 @@ struct StudioView: View {
                     ShareLink(item: result) { Label("Share or save to Files", systemImage: "square.and.arrow.up") }
                 }
             }
-            advancedFFmpegControls
+            advancedFFmpegControls.disabled(composition.renderCoordinator.isExporting)
         }
     }
 
@@ -298,8 +302,15 @@ struct StudioView: View {
                     }.pickerStyle(.segmented).frame(maxWidth: 220)
                 }
                 Spacer()
+                HStack {
+                    LocalTransport(playback: composition.playback)
+                    NativeRoutePicker(playback: composition.playback).frame(width: 44, height: 44)
+                    if composition.externalDisplays > 0 { Button("Return video", action: composition.toggleCanvas) }
+                }.padding(.horizontal).background(.black.opacity(0.8), in: Capsule())
             }.padding(.top, 12).foregroundStyle(.white)
-        }.statusBarHidden().accessibilityIdentifier("fullscreenPlayer")
+        }
+        .safeAreaInset(edge: .top) { RenderActivity(renderer: composition.renderCoordinator) }
+        .statusBarHidden().accessibilityIdentifier("fullscreenPlayer")
     }
 }
 

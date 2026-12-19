@@ -5,6 +5,45 @@ import XCTest
 
 @MainActor
 final class PlaybackTests: XCTestCase {
+    func testNativeVideoAudioMirrorAndIndependentSessionsDoNotReplaceTransport() {
+        let playback = PlaybackController()
+        let root = StudioCompositionRoot(playback: playback, library: MediaLibraryStore(playback: playback),
+                                         project: EditingProject(), captions: CaptionStore())
+        let player = playback.player
+        let item = AVPlayerItem(url: URL(fileURLWithPath: "/source.mp4"))
+        playback.setSource(item)
+        playback.updateRoute(video: false, audio: true, mirrored: false)
+        XCTAssertFalse(playback.isExternalPlayback)
+        root.canvas("receiver", active: true)
+        XCTAssertNil(playback.route.canvasID)
+        XCTAssertTrue(player.allowsExternalPlayback)
+        playback.updateRoute(video: true, audio: true, mirrored: false)
+        XCTAssertTrue(playback.isExternalPlayback)
+        root.canvas("receiver", active: false)
+        playback.updateRoute(video: false, audio: false, mirrored: true)
+        root.canvas("mirror", active: true)
+        XCTAssertTrue(playback.route.mirrored)
+        XCTAssertNil(playback.route.canvasID)
+        root.canvas("mirror", active: false)
+        playback.updateRoute(video: false, audio: false, mirrored: false)
+        root.canvas("a", active: true)
+        root.canvas("b", active: true)
+        XCTAssertEqual(playback.route.canvasID, "a")
+        root.canvas("a", active: false)
+        root.canvas("a", active: false)
+        XCTAssertEqual(playback.route.canvasID, "b")
+        playback.prepareNativeRoute()
+        root.canvas("b", active: true)
+        XCTAssertTrue(player.allowsExternalPlayback)
+        XCTAssertNil(playback.route.canvasID)
+        root.toggleCanvas()
+        XCTAssertEqual(playback.route.canvasID, "b")
+        root.canvas("b", active: false)
+        XCTAssertTrue(player.allowsExternalPlayback)
+        XCTAssertTrue(playback.player === player)
+        XCTAssertTrue(player.currentItem === item)
+    }
+
     func testSourceAndOutputUseOnePlayerAndSelectionSwapsItems() {
         let playback = PlaybackController()
         let sharedPlayer = playback.player

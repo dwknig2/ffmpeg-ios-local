@@ -6,6 +6,8 @@ struct PlaybackViewer: View {
     @Bindable var preview: LivePreviewCoordinator
     let isExternalCanvasConnected: Bool
     @Binding var isFullscreenPresented: Bool
+    let canUseCanvas: Bool
+    let toggleCanvas: () -> Void
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -33,20 +35,24 @@ struct PlaybackViewer: View {
                         .background(.black.opacity(0.68), in: Capsule())
                         .foregroundStyle(.white)
                         .padding(12)
-                        .accessibilityLabel(preview.label)
+                        .accessibilityLabel(preview.label).allowsHitTesting(false)
                 }
             }
             VStack {
-                HStack {
+                HStack(spacing: 4) {
                     Picker("Playback source", selection: Binding(get: { playback.selection }, set: { playback.select($0) })) {
                         Text("Original").tag(PlaybackController.Selection.source)
                         if playback.hasOutput { Text("Result").tag(PlaybackController.Selection.output) }
                     }
                     .pickerStyle(.segmented).frame(maxWidth: 220)
                     Spacer()
+                    if canUseCanvas {
+                        Button(action: toggleCanvas) { Image(systemName: isExternalCanvasConnected ? "iphone" : "display.2").frame(width: 40, height: 44) }
+                            .accessibilityLabel(isExternalCanvasConnected ? "Return video to device for AirPlay" : "Use independent display")
+                    }
+                    NativeRoutePicker(playback: playback).frame(width: 44, height: 44)
+                        .accessibilityLabel("AirPlay route")
                     if !isExternalCanvasConnected {
-                        NativeRoutePicker().frame(width: 40, height: 40)
-                            .accessibilityLabel("AirPlay route")
                         Button { isFullscreenPresented = true } label: {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
                                 .padding(10).background(.black.opacity(0.65), in: Circle())
@@ -55,8 +61,12 @@ struct PlaybackViewer: View {
                         .accessibilityIdentifier("fullscreenButton")
                     }
                 }
+                if playback.route != PlaybackRoute() {
+                    Text(playback.route.label).font(.caption).padding(5).background(.black.opacity(0.7), in: Capsule())
+                        .allowsHitTesting(false)
+                }
             }
-            .padding(14)
+            .padding(10)
         }
         .overlay(alignment: .bottom) {
             if let error = playback.error {

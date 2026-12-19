@@ -29,8 +29,23 @@ struct NativePlayerController: UIViewControllerRepresentable {
 }
 
 struct NativeRoutePicker: UIViewRepresentable {
+    let playback: PlaybackController
+
+    final class Coordinator: NSObject, AVRoutePickerViewDelegate {
+        let playback: PlaybackController
+        init(_ playback: PlaybackController) { self.playback = playback }
+        @MainActor func routePickerViewWillBeginPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+            playback.prepareNativeRoute()
+        }
+        @MainActor func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+            playback.refresh()
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(playback) }
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
+        picker.delegate = context.coordinator
         picker.prioritizesVideoDevices = true
         picker.tintColor = .systemMint
         return picker
@@ -68,6 +83,7 @@ struct PlaybackDesk: View {
             }
             .font(.caption.monospacedDigit())
 
+            LocalTransport(playback: playback)
             if playback.isWaiting { ProgressView("Preparing playback") }
             if let error = playback.error { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
 
@@ -84,9 +100,12 @@ struct PlaybackDesk: View {
 
 struct ExternalCanvas: View {
     let playback: PlaybackController
+    let connection: String
 
     var body: some View {
-        ExternalPlaybackCanvas(playback: playback)
+        if playback.route.canvasID == connection {
+            ExternalPlaybackCanvas(playback: playback)
+        } else { Color.black.ignoresSafeArea() }
     }
 }
 
@@ -109,5 +128,26 @@ private struct ExternalPlaybackCanvas: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+}
+
+/// Transport does not depend on AVKit chrome or ownership of a video surface.
+struct LocalTransport: View {
+    let playback: PlaybackController
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button { playback.skip(-10) } label: { Image(systemName: "gobackward.10").frame(width: 44, height: 44) }
+                .accessibilityLabel("Back ten seconds")
+            Button { playback.toggle() } label: {
+                Image(systemName: playback.isPlaying || playback.phase == .waiting ? "pause.fill" : "play.fill").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(playback.isPlaying || playback.phase == .waiting ? "Pause" : "Play")
+            .accessibilityIdentifier("localPlayPause")
+            Button { playback.skip(10) } label: { Image(systemName: "goforward.10").frame(width: 44, height: 44) }
+                .accessibilityLabel("Forward ten seconds")
+        }
+        .buttonStyle(.borderless)
+        .disabled(!playback.hasSelection)
     }
 }

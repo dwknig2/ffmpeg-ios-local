@@ -14,6 +14,44 @@ final class ExecutionOwnershipTests: XCTestCase {
         }
     }
 
+    func testMissingCallbackRequiresIndependentTerminationBeforeRetry() async throws {
+        let runner = ControlledRunner()
+        let svc = FFmpegService(runner: runner)
+        let other = FFmpegService(runner: runner)
+        let first = Task { try await svc.execute(["one"]) }
+        try await until { runner.calls.count == 1 }
+        svc.cancel()
+        let second = Task { try await other.execute(["two"]) }
+        try await until { other.isQueued }
+        svc.reconcileWorker()
+        XCTAssertEqual(runner.calls.count, 1)
+        runner.terminal[1] = 255
+        svc.reconcileWorker()
+        do { try await first.value; XCTFail("Expected cancellation") } catch is CancellationError {}
+        try await until { runner.calls.count == 2 }
+        runner.calls[0].finish(0, "late")
+        runner.terminal[2] = 0
+        other.reconcileWorker()
+        try await second.value
+        XCTAssertEqual(runner.cancelled, [1])
+    }
+
+    func testRealEncoderAllowsMainActorCancellationDuringProgressAndRetry() async throws {
+        let service = FFmpegService()
+        var heartbeat = false
+        do {
+            try await service.execute(["-v", "info", "-re", "-f", "lavfi", "-i", "testsrc2=size=96x64:rate=24",
+                                       "-t", "20", "-f", "null", "-"], progress: { seconds in
+                guard seconds > 0, !heartbeat else { return }
+                heartbeat = true
+                service.cancel()
+            })
+            XCTFail("Encoder completed before cancellation")
+        } catch is CancellationError {}
+        XCTAssertTrue(heartbeat)
+        try await service.execute(["-hide_banner", "-version"])
+    }
+
     func testQueuedCancellationNeverStartsOrCancelsAnotherSession() async throws {
         let runner = ControlledRunner()
         let first = FFmpegService(runner: runner)
@@ -151,6 +189,11 @@ private final class ControlledRunner: FFmpegRunning {
         let finish: (Int32, String) -> Void
     }
     var calls: [Call] = []
+    var terminal: [Int64: Int32] = [:]
+    func poll(_ session: Int64, cancelling: Bool) -> (Int32, String)? {
+        terminal.removeValue(forKey: session).map { ($0, "") }
+    }
+
     var cancelled: [Int64] = []
 
     func start(_ arguments: [String], log: @escaping (String) -> Void,

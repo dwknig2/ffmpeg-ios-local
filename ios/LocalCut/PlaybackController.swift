@@ -1,6 +1,24 @@
 import AVFoundation
 import Foundation
 import Observation
+import UIKit
+
+struct PlaybackRoute: Equatable {
+    var externalVideo = false
+    var airPlayAudio = false
+    var mirrored = false
+    var canvasID: String?
+
+    var label: String {
+        var labels: [String] = []
+        if externalVideo { labels.append("External video") }
+        if airPlayAudio { labels.append("AirPlay audio") }
+        if mirrored { labels.append("Screen mirroring") }
+        if canvasID != nil { labels.append("Independent display") }
+        return labels.isEmpty ? "Local playback" : labels.joined(separator: " · ")
+    }
+}
+
 
 /// Owns one transport and swaps its item when the user chooses Source or Output.
 /// Player state is derived from AVPlayer's state machine, not inferred from `rate`.
@@ -30,7 +48,10 @@ final class PlaybackController {
     private(set) var time: Double = 0
     private(set) var duration: Double = 0
     private(set) var isScrubbing = false
-    private(set) var isExternalPlayback = false
+    private(set) var route = PlaybackRoute()
+    var isExternalPlayback: Bool { route.externalVideo }
+    @ObservationIgnored private var videoRouteObserver: NSKeyValueObservation?
+    @ObservationIgnored private var routeObservers: [NSObjectProtocol] = []
     private(set) var error: String?
     var rate: Float = 1 {
         didSet {
@@ -48,7 +69,6 @@ final class PlaybackController {
     private var sourceItem: AVPlayerItem?
     private var outputItem: AVPlayerItem?
     @ObservationIgnored private var savedPositions: [Selection: Double] = [:]
-    @ObservationIgnored private var canvasConnected = false
     @ObservationIgnored private var resumeAfterScrub = false
     @ObservationIgnored private var periodicObserver: Any?
     @ObservationIgnored private var itemStatusObservation: NSKeyValueObservation?
@@ -70,11 +90,23 @@ final class PlaybackController {
         player.actionAtItemEnd = .pause
         player.volume = volume
         player.isMuted = muted
+        player.allowsExternalPlayback = true
+        player.usesExternalPlaybackWhileExternalScreenIsActive = false
+        videoRouteObserver = player.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in self?.refreshExternalPlaybackState() }
+        }
+        for event in [AVAudioSession.routeChangeNotification, UIScreen.didConnectNotification,
+                      UIScreen.didDisconnectNotification, UIScreen.modeDidChangeNotification, UIApplication.didBecomeActiveNotification] {
+            routeObservers.append(NotificationCenter.default.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refreshExternalPlaybackState() }
+            })
+        }
         observePlayerState()
         installTimeObserver()
     }
 
     deinit {
+        for observer in routeObservers { NotificationCenter.default.removeObserver(observer) }
         if let periodicObserver { player.removeTimeObserver(periodicObserver) }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
     }
@@ -110,8 +142,17 @@ final class PlaybackController {
     }
 
     func setCanvasConnected(_ connected: Bool) {
-        canvasConnected = connected
-        player.allowsExternalPlayback = !connected
+        selectCanvas(connected ? "independent" : nil)
+    }
+
+    func prepareNativeRoute() {
+        selectCanvas(nil)
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    func selectCanvas(_ id: String?) {
+        route.canvasID = id
+        player.allowsExternalPlayback = id == nil
         refreshExternalPlaybackState()
     }
 
@@ -137,7 +178,7 @@ final class PlaybackController {
     }
 
     func toggle() {
-        if isPlaying || isWaiting { pause() } else { play() }
+        if isPlaying || phase == .waiting { pause() } else { play() }
     }
 
     func pauseAll() { pause() }
@@ -292,7 +333,14 @@ final class PlaybackController {
     }
 
     private func refreshExternalPlaybackState() {
-        isExternalPlayback = player.isExternalPlaybackActive
+        let audio = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+        let mirrored = UIScreen.screens.contains { $0.mirrored != nil }
+        updateRoute(video: player.isExternalPlaybackActive, audio: audio, mirrored: mirrored)
+    }
+
+    func updateRoute(video: Bool, audio: Bool, mirrored: Bool) {
+        let next = PlaybackRoute(externalVideo: video, airPlayAudio: audio, mirrored: mirrored, canvasID: route.canvasID)
+        if route != next { route = next }
     }
 
     private func saveCurrentPosition() {

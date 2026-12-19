@@ -6,23 +6,18 @@ struct ExportPanel: View {
     let ffmpegSettingsDisabled: Bool
     let canRender: Bool
     let isExporting: Bool
-    let progress: Float
     let status: String
     let onTestRender: () -> Void
     let onExport: () -> Void
-    let onCancel: () -> Void
 
     var body: some View {
         ExportSettings(
             project: project,
             appleExportAvailable: appleExportAvailable,
             ffmpegSettingsDisabled: ffmpegSettingsDisabled
-        )
+        ).disabled(isExporting)
         Section("Render") {
-            if isExporting {
-                ProgressView(value: Double(progress))
-                Button("Cancel export", role: .destructive, action: onCancel)
-            } else {
+            if !isExporting {
                 Button("Render and play 10-second test", action: onTestRender).disabled(!canRender)
                 Button("Export selected range", action: onExport).disabled(!canRender)
             }
@@ -127,6 +122,36 @@ private struct ExportSettings: View {
                     .foregroundStyle(.secondary)
             }
             Slider(value: value, in: range, step: step)
+        }
+    }
+}
+
+/// Keep cancellation outside scrollable and disabled settings, including after dismissal.
+struct RenderActivity: View {
+    let renderer: RenderCoordinator
+
+    var body: some View {
+        if renderer.isExporting {
+            HStack(spacing: 12) {
+                if renderer.progress > 0 && renderer.stage != .cleanup {
+                    ProgressView(value: Double(renderer.progress)).frame(width: 48)
+                } else {
+                    ProgressView()
+                }
+                VStack(alignment: .leading) {
+                    Text(renderer.cancellationRequested ? "Cancelling…" : renderer.stage.rawValue)
+                        .font(.subheadline.bold())
+                    HStack {
+                        if renderer.cancellationRequested { Text(renderer.stage.rawValue) }
+                        Text(renderer.stageStarted, style: .timer).monospacedDigit()
+                    }.font(.caption)
+                }
+                Spacer()
+                Button("Cancel export", role: .destructive) { renderer.cancel() }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("cancelRender")
+                    .disabled(renderer.cancellationRequested || renderer.stage == .cleanup)
+            }.padding(10).background(.regularMaterial)
         }
     }
 }

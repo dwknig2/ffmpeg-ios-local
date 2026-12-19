@@ -1,6 +1,22 @@
 import XCTest
 
 final class LaunchTests: XCTestCase {
+    func testLocalTransportAndCancellationRespondDuringRender() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-exercise-render"]
+        app.launch()
+        let cancel = app.buttons["cancelRender"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 45))
+        let transport = app.buttons["localPlayPause"]
+        XCTAssertTrue(transport.isHittable)
+        transport.tap()
+        XCTAssertTrue(cancel.isHittable)
+        cancel.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: cancel)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 25), .completed)
+        XCTAssertTrue(transport.isHittable)
+    }
+
     func testStudioAppearsAndImportOpens() {
         let app = XCUIApplication()
         app.launch()

@@ -26,8 +26,23 @@ final class RenderCoordinator {
     enum TerminalOutcome: Equatable { case published, failed, cancelled }
     private(set) var lastOutcome: TerminalOutcome?
     @ObservationIgnored private let validator: any ArtifactValidating
-    @ObservationIgnored private var preparation: Task<RenderJob, Error>?
-    @ObservationIgnored private var validationTask: Task<RenderArtifact, Error>?
+    @ObservationIgnored private var execution: Task<URL?, Never>?
+    @ObservationIgnored var stageObserver: ((RenderTrace.Stage) -> Void)?
+    private(set) var stage: RenderTrace.Stage = .staging
+    private(set) var stageStarted = Date()
+    private(set) var cancellationRequested = false
+
+    func entered(_ stage: RenderTrace.Stage) {
+        self.stage = stage
+        stageStarted = Date()
+        if stage != .cleanup { progress = 0 }
+        stageObserver?(stage)
+    }
+
+    func report(_ fraction: Double) {
+        if !cancellationRequested && fraction.isFinite { progress = Float(min(0.99, max(0, fraction))) }
+    }
+
     @ObservationIgnored private static let recovery = Task.detached(priority: .utility) {
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Exports")
         ArtifactStorage.recover(in: folder)
@@ -37,8 +52,6 @@ final class RenderCoordinator {
     @ObservationIgnored private let playback: PlaybackController
     @ObservationIgnored private let ffmpeg = FFmpegService()
     @ObservationIgnored private var exporter: AVAssetExportSession?
-    @ObservationIgnored private var cancellationRequested = false
-    @ObservationIgnored private var progressTask: Task<Void, Never>?
 
     init(library: MediaLibraryStore, project: EditingProject, playback: PlaybackController, validator: any ArtifactValidating = ArtifactValidator()) {
         self.validator = validator
@@ -60,55 +73,74 @@ final class RenderCoordinator {
             try Task.checkCancellation()
             activeJob = job
             cancellationRequested = false
+            stage = .staging
+            progress = 0
+            status = "Preparing render…"
             isExporting = true
             lastOutcome = nil
             defer {
                 lastOutcome = completedArtifact?.job.id == job.id ? .published : (cancellationRequested || Task.isCancelled ? .cancelled : .failed)
                 activeJob = nil
                 isExporting = false
-                preparation = nil
-                validationTask = nil
+                execution = nil
             }
-            let output: URL?
-            do {
-                await Self.recovery.value
-                try await Task.detached(priority: .utility) { try ArtifactStorage.prepare(job) }.value
-                try checkOwnership(job)
-                status = "Checking source timing and color…"
-                let task = Task { try await RenderPolicy.prepare(job) }
-                preparation = task
-                let resolved = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
-                try checkOwnership(job)
-                activeJob = resolved
-                guard let plan = resolved.executionPlan else { throw StudioError.message("Missing execution plan.") }
-                switch plan.target {
-                case .software, .videoToolbox, .expert:
-                    output = await exportWithFFmpeg(resolved)
-                case .apple:
-                    guard library.appleExportAvailable, let asset = library.asset, asset.url == job.source else {
-                        throw StudioError.message("Apple export requires the original recording.")
-                    }
-                    output = await exportWithApple(asset: asset, job: resolved)
-                case .metal, .mps, .coreML:
-                    throw StudioError.message("The selected backend has no qualified executor.")
-                }
-            } catch {
-                if error is CancellationError { cancellationRequested = true }
-                if job.backend == .ffmpeg && job.recipe.options.useCustom && !cancellationRequested {
-                    result = nil
-                    status = "FFmpeg failed: " + error.localizedDescription
-                } else {
-                    status = cancellationRequested ? "Export cancelled." : error.localizedDescription
-                }
-                output = nil
+            let trace = RenderTrace(job.id, owner: self)
+            let task = Task { @MainActor in
+                await RenderTrace.$current.withValue(trace) { await run(job, trace: trace) }
             }
-            // Do not release ownership or permit a retry until cleanup completes.
-            await Task.detached(priority: .utility) { ArtifactStorage.cleanup(job) }.value
-            return output
+            execution = task
+            return await withTaskCancellationHandler {
+                await task.value
+            } onCancel: {
+                task.cancel()
+                Task { @MainActor in self.cancel(jobID: job.id) }
+            }
         } catch {
             status = error is CancellationError ? "Export cancelled." : error.localizedDescription
             return nil
         }
+    }
+
+    private func run(_ job: RenderJob, trace: RenderTrace) async -> URL? {
+        let output: URL?
+        do {
+            try trace.begin(.staging)
+            await Self.recovery.value
+            try Task.checkCancellation()
+            try await Task.detached(priority: .utility) { try ArtifactStorage.prepare(job) }.value
+            try checkOwnership(job)
+            status = "Checking source timing and color…"
+            let resolved = try await RenderPolicy.prepare(job)
+            try checkOwnership(job)
+            activeJob = resolved
+            guard let plan = resolved.executionPlan else { throw StudioError.message("Missing execution plan.") }
+            try trace.begin(.encoding)
+            switch plan.target {
+            case .software, .videoToolbox, .expert:
+                output = await exportWithFFmpeg(resolved)
+            case .apple:
+                guard library.appleExportAvailable, let asset = library.asset, asset.url == job.source else {
+                    throw StudioError.message("Apple export requires the original recording.")
+                }
+                output = await exportWithApple(asset: asset, job: resolved)
+            case .metal, .mps, .coreML:
+                throw StudioError.message("The selected backend has no qualified executor.")
+            }
+        } catch {
+            if error is CancellationError { cancellationRequested = true }
+            if job.backend == .ffmpeg && job.recipe.options.useCustom && !cancellationRequested {
+                result = nil
+                status = "FFmpeg failed: " + error.localizedDescription
+            } else {
+                status = cancellationRequested ? "Export cancelled." : error.localizedDescription
+            }
+            output = nil
+        }
+        // Do not release ownership or permit a retry until cleanup completes.
+        trace.transition(.cleanup)
+        await Task.detached(priority: .utility) { ArtifactStorage.cleanup(job) }.value
+        trace.finish()
+        return output
     }
 
     private func checkOwnership(_ job: RenderJob) throws {
@@ -120,13 +152,10 @@ final class RenderCoordinator {
 
     private func publish(_ job: RenderJob) async throws {
         try checkOwnership(job)
-        progressTask?.cancel()
+        try RenderTrace.current?.begin(.validation)
         status = "Validating output…"
-        let task = Task { try await validator.validate(job) }
-        validationTask = task
-        let artifact = try await withTaskCancellationHandler {
-            try await task.value
-        } onCancel: { task.cancel() }
+        let artifact = try await validator.validate(job)
+        try RenderTrace.current?.begin(.publication)
         // No suspension from final ownership check through rename and UI commit.
         try checkOwnership(job)
         guard artifact.job.id == job.id else { throw StudioError.message("Validation belongs to another job.") }
@@ -143,10 +172,10 @@ final class RenderCoordinator {
     }
 
     func cancel(jobID: UUID) {
-        guard activeJob?.id == jobID else { return }
+        guard activeJob?.id == jobID, !cancellationRequested, stage != .cleanup, completedArtifact?.job.id != jobID else { return }
         cancellationRequested = true
-        preparation?.cancel()
-        validationTask?.cancel()
+        status = "Cancelling… Waiting for the current stage to stop."
+        execution?.cancel()
         if let exporter {
             exporter.cancelExport()
         }
@@ -200,16 +229,15 @@ final class RenderCoordinator {
         playback.pause()
         UIApplication.shared.isIdleTimerDisabled = true
         defer {
-            progressTask?.cancel()
-            progressTask = nil
             exporter = nil
             UIApplication.shared.isIdleTimerDisabled = false
         }
 
         do {
             let preset = recipe.codec == "HEVC" ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
-            let compatible = AVAssetExportSession.exportPresets(compatibleWith: asset)
-            guard compatible.contains(preset) else {
+            let compatible = await AVAssetExportSession.determineCompatibility(ofExportPreset: preset, with: asset, outputFileType: .mp4)
+            try checkOwnership(job)
+            guard compatible else {
                 throw StudioError.message("This encoder preset is unavailable for the source. Try H.264.")
             }
             guard let session = AVAssetExportSession(asset: asset, presetName: preset) else {
@@ -239,15 +267,19 @@ final class RenderCoordinator {
                 duration: CMTime(value: recipe.renderTicks(test: test), timescale: 1_000_000)
             )
             status = "Exporting \(recipe.codec)… Keep Local Cut open."
-            progressTask = Task { @MainActor [weak self] in
-                while !Task.isCancelled {
-                    self?.progress = session.progress
-                    try? await Task.sleep(nanoseconds: 250_000_000)
+            try checkOwnership(job)
+            // Status remains observable even if AVFoundation delays the completion block.
+            // This independent monitor must survive cancellation until the writer stops.
+            session.exportAsynchronously {}
+            let monitor = Task { @MainActor in
+                while [.unknown, .waiting, .exporting].contains(session.status) {
+                    if self.cancellationRequested { session.cancelExport() }
+                    self.report(Double(session.progress))
+                    try? await Task.sleep(for: .milliseconds(150))
                 }
             }
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                session.exportAsynchronously { continuation.resume() }
-            }
+            await monitor.value
+            try checkOwnership(job)
             switch session.status {
             case .completed:
                 try await publish(job)

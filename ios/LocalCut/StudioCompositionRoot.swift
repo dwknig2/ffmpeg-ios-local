@@ -15,7 +15,24 @@ final class StudioCompositionRoot {
     let captions: CaptionStore
     let livePreview: LivePreviewCoordinator
 
-    var externalDisplays = 0 { didSet { playback.setCanvasConnected(externalDisplays > 0) } }
+    private(set) var canvasSessions: Set<String> = []
+    var externalDisplays: Int { playback.route.canvasID == nil ? 0 : 1 }
+
+    func canvas(_ id: String, active: Bool) {
+        if active {
+            guard canvasSessions.insert(id).inserted else { return }
+        } else { canvasSessions.remove(id) }
+        if let owner = playback.route.canvasID, !canvasSessions.contains(owner) {
+            playback.selectCanvas(canvasSessions.sorted().first)
+        } else if active && canvasSessions.count == 1 && playback.route.canvasID == nil &&
+                    !playback.route.externalVideo && !playback.route.airPlayAudio && !playback.route.mirrored {
+            playback.selectCanvas(id)
+        }
+    }
+
+    func toggleCanvas() {
+        playback.selectCanvas(playback.route.canvasID == nil ? canvasSessions.sorted().first : nil)
+    }
 
     private convenience init() {
         let playback = PlaybackController()

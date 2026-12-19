@@ -4,32 +4,75 @@
 #import <ffmpegkit/FFmpegKitConfig.h>
 #import <ffmpegkit/ReturnCode.h>
 #import <ffmpegkit/Statistics.h>
+
+@interface LCFFmpeg ()
+- (void)appendLog:(NSString *)text;
+@property (atomic, readwrite) int64_t identifier;
+@property (atomic, readwrite, strong) NSNumber *terminalCode;
+@property (atomic, readwrite, strong) NSData *data;
+@property (atomic, readwrite) double seconds;
+@property (atomic) BOOL cancelled;
+@property (nonatomic, strong) NSMutableString *pending;
+@end
+
 @implementation LCFFmpeg
 + (NSString *)version { return [FFmpegKitConfig getFFmpegVersion] ?: @"unknown"; }
-+ (int64_t)runArguments:(NSArray<NSString *> *)arguments log:(void (^)(NSString *))log progress:(void (^)(double))progress completion:(void (^)(int, NSString *))completion {
-    FFmpegSession *session = [FFmpegKit executeWithArgumentsAsync:arguments withCompleteCallback:^(FFmpegSession *finished) {
-        ReturnCode *code = [finished getReturnCode];
-        completion(code ? [code getValue] : -1, [finished getAllLogsAsString] ?: @"");
-    } withLogCallback:^(Log *entry) { log([entry getMessage] ?: @""); }
-    withStatisticsCallback:^(Statistics *statistics) { progress([statistics getTime] / 1000.0); }];
-    return [session getSessionId];
+
+// One owned worker. Completion is the synchronous native return, independent of
+// log delivery or a notification. Never wait for the log queue to drain.
+- (instancetype)initWithArguments:(NSArray<NSString *> *)arguments probe:(BOOL)probe scan:(BOOL)scan {
+    if (!(self = [super init])) return nil;
+    _pending = [NSMutableString string];
+    __weak LCFFmpeg *weakWorker = self;
+    id<Session> session;
+    if (probe) session = [MediaInformationSession create:arguments];
+    else if (scan) session = [FFprobeSession create:arguments];
+    else session = [FFmpegSession create:arguments withCompleteCallback:^(FFmpegSession *unused) {}
+        withLogCallback:^(Log *entry) { [weakWorker appendLog:[entry getMessage]]; }
+        withStatisticsCallback:^(Statistics *stats) { weakWorker.seconds = [stats getTime] / 1000.0; }];
+    _identifier = [session getSessionId];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            int result = -1;
+            @try {
+                if (!self.cancelled) {
+                    if (probe) {
+                        MediaInformationSession *info = (MediaInformationSession *)session;
+                        [FFmpegKitConfig getMediaInformationExecute:info withTimeout:5000];
+                        NSDictionary *properties = [[info getMediaInformation] getAllProperties];
+                        if (properties) self.data = [NSJSONSerialization dataWithJSONObject:properties options:0 error:nil];
+                    } else if (scan) [FFmpegKitConfig ffprobeExecute:(FFprobeSession *)session];
+                    else [FFmpegKitConfig ffmpegExecute:(FFmpegSession *)session];
+                    ReturnCode *code = [session getReturnCode];
+                    if (code) result = [code getValue];
+                }
+            } @catch (NSException *exception) {
+                [self appendLog:exception.reason];
+            } @finally {
+                self.terminalCode = @(result);
+            }
+        }
+    });
+    return self;
 }
-+ (int64_t)probeArguments:(NSArray<NSString *> *)arguments completion:(void (^)(int, NSData * _Nullable))completion {
-    MediaInformationSession *session = [FFprobeKit getMediaInformationFromCommandArgumentsAsync:arguments
-        withCompleteCallback:^(MediaInformationSession *finished) {
-            ReturnCode *code = [finished getReturnCode];
-            NSDictionary *properties = [[finished getMediaInformation] getAllProperties];
-            NSData *data = properties ? [NSJSONSerialization dataWithJSONObject:properties options:0 error:nil] : nil;
-            completion(code ? [code getValue] : -1, data);
-        } withLogCallback:^(Log *entry) {} onDispatchQueue:dispatch_get_global_queue(QOS_CLASS_UTILITY, 0) withTimeout:5000];
-    return [session getSessionId];
+- (void)appendLog:(NSString *)text {
+    @synchronized (self) {
+        if (!text.length) return;
+        [_pending appendString:text];
+        if (_pending.length > 60000) [_pending deleteCharactersInRange:NSMakeRange(0, _pending.length - 60000)];
+    }
 }
-+ (int64_t)scanArguments:(NSArray<NSString *> *)arguments completion:(void (^)(int))completion {
-    FFprobeSession *session = [FFprobeKit executeWithArgumentsAsync:arguments withCompleteCallback:^(FFprobeSession *finished) {
-        ReturnCode *code = [finished getReturnCode];
-        completion(code ? [code getValue] : -1);
-    }];
-    return [session getSessionId];
+- (NSString *)drainLog {
+    @synchronized (self) {
+        NSString *batch = [_pending copy];
+        [_pending setString:@""];
+        return batch;
+    }
 }
-+ (void)cancelSession:(int64_t)sessionID { [FFmpegKit cancel:(long)sessionID]; }
+- (void)cancel {
+    self.cancelled = YES;
+    // A cancellation can arrive before registerSessionId resets its flag.
+    // Reassert only for this worker, while it still owns the native slot.
+    if (!self.terminalCode && self.identifier > 0) [FFmpegKit cancel:(long)self.identifier];
+}
 @end

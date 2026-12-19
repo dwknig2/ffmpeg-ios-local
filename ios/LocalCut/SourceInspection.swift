@@ -1,24 +1,5 @@
 import Foundation
 
-/// Reuse the FFmpegService queue and cancellation ownership for native FFprobe.
-@MainActor
-private final class ProbeRunner: FFmpegRunning {
-    private(set) var data: Data?
-
-    func start(_ arguments: [String], log: @escaping (String) -> Void,
-               progress: @escaping (Double) -> Void,
-               completion: @escaping (Int32, String) -> Void) -> Int64 {
-        LCFFmpeg.probeArguments(arguments) { code, output in
-            Task { @MainActor in
-                self.data = output
-                completion(code, "")
-            }
-        }
-    }
-
-    func cancel(_ session: Int64) { LCFFmpeg.cancelSession(session) }
-}
-
 enum SourceInspection {
     static let entries = [
         "format=format_name,start_time,duration",
@@ -31,13 +12,13 @@ enum SourceInspection {
     static func read(_ url: URL, selection: MediaSelection) async throws -> SourceDescriptor {
         guard url.isFileURL else { throw StudioError.message("Expected a local import.") }
         let revision = try RenderJob.Revision(source: url)
-        let runner = ProbeRunner()
+        let runner = NativeFFmpegRunner(.probe)
         let service = FFmpegService(runner: runner)
         try await service.execute(["-v", "error", "-protocol_whitelist", "file",
                                    "-read_intervals", "%+#512", "-show_entries", entries,
                                    "-of", "json", "-i", url.path])
         guard let data = runner.data else { throw StudioError.message("Source inspection unavailable.") }
-        let colorRunner = ProbeRunner()
+        let colorRunner = NativeFFmpegRunner(.probe)
         let colorService = FFmpegService(runner: colorRunner)
         try await colorService.execute(["-v", "error", "-protocol_whitelist", "file", "-read_intervals", "%+#32",
             "-show_entries", "stream=index:frame=stream_index:frame_side_data=side_data_type,red_x,red_y,green_x,green_y,blue_x,blue_y,white_point_x,white_point_y,min_luminance,max_luminance,max_content,max_average,dv_profile,dv_level",
@@ -66,15 +47,6 @@ enum SourceInspection {
     }
 }
 
-@MainActor
-private final class FrameScanRunner: FFmpegRunning {
-    func start(_ arguments: [String], log: @escaping (String) -> Void, progress: @escaping (Double) -> Void,
-               completion: @escaping (Int32, String) -> Void) -> Int64 {
-        LCFFmpeg.scanArguments(arguments) { code in Task { @MainActor in completion(code, "Frame analysis") } }
-    }
-    func cancel(_ session: Int64) { LCFFmpeg.cancelSession(session) }
-}
-
 extension SourceInspection {
     /// FFprobe writes decoded-frame records directly to an owned temporary file.
     /// No complete frame/timestamp array or verbose probe output is retained in RAM.
@@ -82,7 +54,7 @@ extension SourceInspection {
     static func analyzeFrames(_ url: URL, timeline: TimelinePass? = nil) async throws -> [Int: CadenceEvidence] {
         let report = FileManager.default.temporaryDirectory.appendingPathComponent("lcut-frames-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: report) }
-        let service = FFmpegService(runner: FrameScanRunner())
+        let service = FFmpegService(runner: NativeFFmpegRunner(.scan))
         try await service.execute(["-v", "error", "-protocol_whitelist", "file", "-i", url.path,
             "-show_frames", "-show_entries", "frame=stream_index,pts,pkt_dts,duration,color_transfer,color_primaries,color_space,color_range,pix_fmt:frame_side_data=side_data_type,red_x,red_y,green_x,green_y,blue_x,blue_y,white_point_x,white_point_y,min_luminance,max_luminance,max_content,max_average", "-of", "compact=p=0:nk=0", "-o", report.path])
         let parsing = Task.detached(priority: .utility) { try parseFrames(report, timeline: timeline) }
@@ -96,14 +68,16 @@ extension SourceInspection {
         var pending = Data(), summaries: [Int: CadenceEvidence] = [:]
         func consume(_ data: Data) throws {
             let line = String(decoding: data, as: UTF8.self)
-            if timeline != nil && ["dovi", "dolby", "2094", "dynamic hdr"].contains(where: { line.lowercased().contains($0) }) {
-                throw StudioError.message("Dynamic HDR processing is unsupported.")
-            }
             let pairs = line.split(separator: "|").compactMap { part -> (String, String)? in
                 let values = part.split(separator: "=", maxSplits: 1)
                 return values.count == 2 ? (String(values[0]), String(values[1])) : nil
             }
             let fields = Dictionary(pairs, uniquingKeysWith: { _, last in last })
+            if timeline != nil, pairs.contains(where: { key, value in
+                key == "side_data_type" && ["dovi", "dolby", "2094", "dynamic hdr"].contains(where: value.lowercased().contains)
+            }) {
+                throw StudioError.message("Dynamic HDR processing is unsupported.")
+            }
             if let cursor {
                 try cursor.checkColor(fields)
             }
@@ -118,10 +92,14 @@ extension SourceInspection {
         while let data = try handle.read(upToCount: 65536), !data.isEmpty {
             try Task.checkCancellation()
             pending.append(data)
-            while let newline = pending.firstIndex(of: 10) {
-                try consume(Data(pending[..<newline]))
-                pending.removeSubrange(...newline)
+            var begin = pending.startIndex
+            for newline in pending.indices where pending[newline] == 10 {
+                guard newline - begin <= 65536 else { throw StudioError.message("Frame record exceeds analysis bound.") }
+                try Task.checkCancellation()
+                try consume(Data(pending[begin..<newline]))
+                begin = newline + 1
             }
+            pending.removeSubrange(..<begin)
             guard pending.count <= 65536 else { throw StudioError.message("Frame record exceeds analysis bound.") }
         }
         if !pending.isEmpty { try consume(pending) }

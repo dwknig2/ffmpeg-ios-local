@@ -21,20 +21,20 @@ struct EditorTimeline: View {
             if playback.selection == .source {
                 TrimRangeTimeline(start: $project.start, end: $project.end, duration: project.duration,
                                   playhead: playback.time, seek: { playback.seek(to: $0) })
-                    .frame(height: 34)
+                    .frame(height: 34).disabled(isDisabled)
             } else {
                 Slider(value: Binding(get: { playback.time }, set: { playback.seek(to: $0) }),
                        in: 0...max(0.01, playback.duration))
                     .accessibilityLabel("Rendered result playhead")
             }
-            HStack(spacing: 16) {
+            HStack(spacing: 2) {
                 Button(action: markStart) { Label("Set In", systemImage: "lefttriangle") }
-                    .disabled(playback.selection != .source)
+                    .disabled(isDisabled || playback.selection != .source)
                 Spacer()
-                Text("Play and seek with the video controls").font(.caption2).foregroundStyle(.secondary)
+                LocalTransport(playback: playback)
                 Spacer()
                 Button(action: markEnd) { Label("Set Out", systemImage: "righttriangle") }
-                    .disabled(playback.selection != .source)
+                    .disabled(isDisabled || playback.selection != .source)
             }.buttonStyle(.plain).font(.caption.weight(.semibold))
             HStack(spacing: 10) {
                 Menu {
@@ -60,7 +60,6 @@ struct EditorTimeline: View {
             }
             .font(.caption.weight(.medium)).foregroundStyle(.secondary)
         }
-        .disabled(isDisabled)
     }
 }
 

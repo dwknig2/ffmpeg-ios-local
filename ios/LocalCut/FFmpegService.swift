@@ -1,29 +1,63 @@
 import Foundation
 
-/// The native adapter delivers all callbacks on the owner actor, after start returns.
+/// A runner can deliver completion or expose independently observed terminal evidence.
 @MainActor
 protocol FFmpegRunning: AnyObject {
     func start(_ arguments: [String], log: @escaping (String) -> Void,
                progress: @escaping (Double) -> Void,
                completion: @escaping (Int32, String) -> Void) -> Int64
     func cancel(_ session: Int64)
+    func poll(_ session: Int64, cancelling: Bool) -> (Int32, String)?
+}
+
+extension FFmpegRunning {
+    func poll(_ session: Int64, cancelling: Bool) -> (Int32, String)? { nil }
 }
 
 @MainActor
-private final class NativeFFmpegRunner: FFmpegRunning {
+final class NativeFFmpegRunner: FFmpegRunning {
+    enum Mode { case encode, probe, scan }
+    let mode: Mode
+    init(_ mode: Mode = .encode) { self.mode = mode }
+    private var worker: LCFFmpeg?
+    private var log: ((String) -> Void)?
+    private var progress: ((Double) -> Void)?
+    private var tail = ""
+    private(set) var data: Data?
+
     func start(_ arguments: [String], log: @escaping (String) -> Void,
                progress: @escaping (Double) -> Void,
                completion: @escaping (Int32, String) -> Void) -> Int64 {
-        LCFFmpeg.runArguments(arguments, log: { message in
-            Task { @MainActor in log(message) }
-        }, progress: { seconds in
-            Task { @MainActor in progress(seconds) }
-        }, completion: { code, output in
-            Task { @MainActor in completion(code, output) }
-        })
+        self.log = log
+        self.progress = progress
+        tail = ""
+        data = nil
+        let worker = LCFFmpeg(arguments: arguments, probe: mode == .probe, scan: mode == .scan)
+        self.worker = worker
+        return worker.identifier
     }
 
-    func cancel(_ session: Int64) { LCFFmpeg.cancelSession(session) }
+    func cancel(_ session: Int64) {
+        if worker?.identifier == session { worker?.cancel() }
+    }
+
+    func poll(_ session: Int64, cancelling: Bool) -> (Int32, String)? {
+        guard let worker, worker.identifier == session else { return nil }
+        if cancelling { worker.cancel() }
+        let code = worker.terminalCode
+        let batch = worker.drainLog()
+        if !batch.isEmpty {
+            tail = String((tail + batch).suffix(2000))
+            if !cancelling { log?(batch) }
+        }
+        if !cancelling && worker.seconds > 0 { progress?(worker.seconds) }
+        guard let code else { return nil }
+        data = worker.data
+        self.worker = nil
+        progress = nil
+        log = nil
+        return (code.int32Value, tail)
+    }
 }
 
 /// Single-flight native execution across all service instances. Each caller owns
@@ -40,6 +74,24 @@ final class FFmpegService {
     private var jobID: UUID?
     private var sessionID: Int64?
     private var cancelled = false
+    private var monitor: Task<Void, Never>?
+    private var completion: CheckedContinuation<Void, Error>?
+
+    private func finish(_ id: UUID, _ code: Int32, _ output: String) {
+        guard jobID == id, let continuation = completion else { return }
+        completion = nil
+        sessionID = nil
+        monitor?.cancel()
+        monitor = nil
+        if cancelled { continuation.resume(throwing: CancellationError()) }
+        else if code == 0 { continuation.resume() }
+        else { continuation.resume(throwing: StudioError.message("FFmpeg exit \(code): \(output.suffix(2000))")) }
+    }
+
+    func reconcileWorker() {
+        guard let id = jobID, let sessionID, let result = runner.poll(sessionID, cancelling: cancelled) else { return }
+        finish(id, result.0, result.1)
+    }
 
     private let runner: FFmpegRunning
 
@@ -101,23 +153,32 @@ final class FFmpegService {
         }
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
+            let waiting = Self.activeJob != nil
+            if waiting { RenderTrace.current?.queue(true) }
             await Self.acquire(id)
+            if waiting { RenderTrace.current?.queue(false) }
             try Task.checkCancellation()
             guard !cancelled else { throw CancellationError() }
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                sessionID = runner.start(arguments, log: { [weak self] message in
+                self.completion = continuation
+                let session = runner.start(arguments, log: { [weak self] message in
                     guard let self, self.jobID == id, self.sessionID != nil, !self.cancelled else { return }
                     log(message)
                 }, progress: { [weak self] seconds in
                     guard let self, self.jobID == id, self.sessionID != nil, !self.cancelled else { return }
                     progress(seconds)
                 }, completion: { [weak self] code, output in
-                    guard let self, self.jobID == id, self.sessionID != nil else { return }
-                    self.sessionID = nil
-                    if self.cancelled { continuation.resume(throwing: CancellationError()) }
-                    else if code == 0 { continuation.resume() }
-                    else { continuation.resume(throwing: StudioError.message("FFmpeg exit \(code): \(output.suffix(2000))")) }
+                    self?.finish(id, code, output)
                 })
+                guard self.completion != nil else { return } // synchronous completion
+                sessionID = session
+                if cancelled { runner.cancel(session) }
+                monitor = Task { @MainActor [weak self] in
+                    while !Task.isCancelled, self?.jobID == id, self?.sessionID == session {
+                        self?.reconcileWorker()
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                }
             }
             try Task.checkCancellation()
             guard !cancelled else { throw CancellationError() }

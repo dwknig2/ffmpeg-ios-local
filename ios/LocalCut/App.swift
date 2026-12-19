@@ -12,7 +12,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        let external = session.role != .windowApplication
+        let external = session.role == .windowExternalDisplayNonInteractive
         let config = UISceneConfiguration(name: external ? "External Canvas" : "Studio", sessionRole: session.role)
         config.delegateClass = external ? ExternalSceneDelegate.self : StudioSceneDelegate.self
         return config
@@ -28,25 +28,54 @@ final class StudioSceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = UIHostingController(rootView: StudioView(composition: .shared))
         self.window = window
         window.makeKeyAndVisible()
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-exercise-render") {
+            Task { try await self.exerciseRender() }
+        }
+        #endif
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private func exerciseRender() async throws {
+        let studio = StudioCompositionRoot.shared
+        let name = "ui-\(UUID().uuidString).mp4"
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Media").appendingPathComponent(name)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await FFmpegService().execute(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            "-t", "45", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", url.path])
+        let item = MediaItem(id: UUID(), filename: name, title: name, imported: Date())
+        guard await studio.libraryStore.select(item) else { return }
+        studio.editProject.reset(for: studio.libraryStore.duration)
+        studio.editProject.codec = "H.264"
+        studio.editProject.ffmpeg.denoise = "NLMeans"
+        _ = await studio.renderCoordinator.export(test: false)
+    }
+    #endif
 }
 
 @MainActor
 final class ExternalSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    private var connected = false
+    private let connection = UUID().uuidString
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
-        connected = true
-        StudioCompositionRoot.shared.externalDisplays += 1
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: ExternalCanvas(playback: StudioCompositionRoot.shared.playback))
+        window.rootViewController = UIHostingController(rootView: ExternalCanvas(playback: StudioCompositionRoot.shared.playback, connection: connection))
         self.window = window
         window.isHidden = false
     }
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        guard let display = scene as? UIWindowScene else { return }
+        StudioCompositionRoot.shared.playback.refresh()
+        StudioCompositionRoot.shared.canvas(connection, active: display.screen.mirrored == nil)
+    }
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        StudioCompositionRoot.shared.canvas(connection, active: false)
+    }
     func sceneDidDisconnect(_ scene: UIScene) {
-        if connected { StudioCompositionRoot.shared.externalDisplays = max(0, StudioCompositionRoot.shared.externalDisplays - 1) }
-        connected = false
+        StudioCompositionRoot.shared.canvas(connection, active: false)
         window = nil
     }
 }

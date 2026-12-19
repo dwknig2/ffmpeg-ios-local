@@ -482,6 +482,44 @@ final class RenderCoordinatorTests: XCTestCase {
         XCTAssertEqual(renderer.lastOutcome, .published)
     }
 
+    func testEveryCancellableRenderBoundaryAcknowledgesAndCleansBeforeRetry() async throws {
+        let (renderer, project, _, source) = try await makeEditor()
+        defer { try? FileManager.default.removeItem(at: source) }
+        project.exportEngine = "FFmpeg"
+        project.codec = "H.264"
+        for target in RenderTrace.Stage.allCases where target != .cleanup && target != .queue {
+            var transaction: RenderJob?
+            var cleaned = false
+            renderer.stageObserver = { [weak renderer] stage in
+                guard let renderer else { return }
+                if stage == target {
+                    transaction = renderer.activeJob
+                    renderer.cancel()
+                    XCTAssertTrue(renderer.cancellationRequested)
+                    XCTAssertTrue(renderer.status.contains("Cancelling"))
+                }
+                if stage == .cleanup {
+                    cleaned = true
+                    XCTAssertTrue(renderer.isExporting)
+                    XCTAssertNotNil(renderer.activeJob)
+                }
+            }
+            let result = await renderer.export(test: true)
+            let job = try XCTUnwrap(transaction, "Did not reach \(target) · \(renderer.status)")
+            XCTAssertNil(result)
+            XCTAssertTrue(cleaned)
+            XCTAssertFalse(renderer.isExporting)
+            XCTAssertEqual(renderer.lastOutcome, .cancelled)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: job.stagingDirectory.path))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: job.destination.path))
+        }
+        renderer.stageObserver = nil
+        let retry = await renderer.export(test: true)
+        let output = try XCTUnwrap(retry, renderer.status)
+        defer { try? FileManager.default.removeItem(at: output.deletingLastPathComponent()) }
+        XCTAssertEqual(renderer.lastOutcome, .published)
+    }
+
     private func makeEditor(variable: Bool = false, pq: Bool = false, markers: Bool = false, validator: any ArtifactValidating = ArtifactValidator(), capture: ((MediaLibraryStore) -> Void)? = nil) async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
         let playback = PlaybackController()
         let library = MediaLibraryStore(playback: playback)

@@ -68,7 +68,7 @@ enum ArtifactStorage {
         }
     }
 
-    static func digest(_ url: URL) throws -> (Int, String) {
+    static func digest(_ url: URL, progress: ((Double) -> Void)? = nil) throws -> (Int, String) {
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard values.isRegularFile == true, values.isSymbolicLink == false, let size = values.fileSize, size > 0 else {
             throw StudioError.message("Output must be a nonempty regular file.")
@@ -76,11 +76,16 @@ enum ArtifactStorage {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hash = SHA256()
-        var count = 0
+        var count = 0, percent = 0
         while let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty {
             try Task.checkCancellation()
             count += chunk.count
             hash.update(data: chunk)
+            let fraction = Double(count) / Double(size)
+            if Int(fraction * 100) > percent {
+                percent = Int(fraction * 100)
+                progress?(fraction)
+            }
         }
         guard count == size else { throw StudioError.message("Output changed while hashing.") }
         return (size, hash.finalize().map { String(format: "%02x", $0) }.joined())
@@ -126,16 +131,26 @@ struct ArtifactValidator: ArtifactValidating {
         if let policy = job.policy {
             try policy.validateColor(output.video, report: &report)
             guard report.accepted else { throw ArtifactValidationError(report: report) }
+            try RenderTrace.current?.begin(.outputFrames)
             try await policy.validateFrames(job, source: source, output: output, report: &report)
         }
         guard report.accepted else { throw ArtifactValidationError(report: report) }
         // Decode every mapped A/V stream to a null sink. Metadata alone cannot detect
         // truncated packet payloads or decoder errors. This does not prove visual fidelity.
+        let trace = RenderTrace.current
+        try trace?.begin(.integrity)
         try await FFmpegService().execute(["-v", "error", "-xerror", "-err_detect", "explode",
             "-protocol_whitelist", "file", "-i", job.stagedURL.path,
-            "-map", "0:v?", "-map", "0:a?", "-f", "null", "-"])
+            "-map", "0:v?", "-map", "0:a?", "-f", "null", "-"], progress: { elapsed in
+                trace?.report(elapsed / job.recipe.renderDuration(test: job.test), during: .integrity)
+            })
         report.record("decode integrity", .passed, required: true, "Complete A/V decode without reported errors; not a fidelity comparison")
-        let hashing = Task.detached(priority: .utility) { try ArtifactStorage.digest(job.stagedURL) }
+        try trace?.begin(.hashing)
+        let hashing = Task.detached(priority: .utility) {
+            try ArtifactStorage.digest(job.stagedURL) { portion in
+                Task { @MainActor in trace?.report(portion, during: .hashing) }
+            }
+        }
         let (bytes, hash) = try await withTaskCancellationHandler {
             try await hashing.value
         } onCancel: { hashing.cancel() }
@@ -144,6 +159,7 @@ struct ArtifactValidator: ArtifactValidating {
         let artifact = RenderArtifact(job: job, source: source, output: output, report: report, bytes: bytes, sha256: hash,
             applicationVersion: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "unknown") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") ?? "unknown"))",
             processingEngineVersion: "\(job.backend.rawValue); OS \(ProcessInfo.processInfo.operatingSystemVersionString); FFmpeg \(FFmpegService.version)")
+        try trace?.begin(.sealing)
         try await Task.detached(priority: .utility) { try ArtifactStorage.seal(artifact) }.value
         try Task.checkCancellation()
         return artifact

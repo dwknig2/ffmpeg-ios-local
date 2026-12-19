@@ -57,3 +57,21 @@ enum ExpertOption {
         return updated
     }
 }
+
+enum ExpertPreset: String, CaseIterable {
+    case highQuality = "H.264 high quality · video only"
+    case h264 = "H.264 with AAC"
+    case h264Silent = "H.264 video only"
+    case hevc = "HEVC with AAC"
+    case hevcSilent = "HEVC video only"
+
+    var arguments: String {
+        switch self {
+        case .highQuality: return "-c:v libx264 -preset slow -crf 16 -an"
+        case .h264: return "-c:v libx264 -c:a aac"
+        case .h264Silent: return "-c:v libx264 -an"
+        case .hevc: return "-c:v libx265 -tag:v hvc1 -c:a aac"
+        case .hevcSilent: return "-c:v libx265 -tag:v hvc1 -an"
+        }
+    }
+}

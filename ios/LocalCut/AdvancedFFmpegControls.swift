@@ -34,13 +34,11 @@ struct AdvancedFFmpegControls: View {
                 Text("Input -r replaces video timestamps and can change speed or cause audio drift. It does not retime audio. The selected duration still caps output.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Output options · after -i").font(.subheadline.bold())
-                if project.ffmpeg.custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Menu("Choose output preset") {
-                        Button("H.264 with AAC") { project.ffmpeg.custom = "-c:v libx264 -c:a aac" }
-                        Button("H.264 video only") { project.ffmpeg.custom = "-c:v libx264 -an" }
-                        Button("HEVC with AAC") { project.ffmpeg.custom = "-c:v libx265 -tag:v hvc1 -c:a aac" }
-                        Button("HEVC video only") { project.ffmpeg.custom = "-c:v libx265 -tag:v hvc1 -an" }
-                    }.disabled(!canEditCustomArguments)
+                ExpertPresetMenu(output: $project.ffmpeg.custom)
+                    .disabled(!canEditCustomArguments)
+                if project.ffmpeg.custom.hasPrefix(ExpertPreset.highQuality.arguments) {
+                    Text("Video only · CRF 16 · slow software encode. For input retiming, leave Output frame rate on No rate override. Slower input rates can hit the duration limit before the last frame.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 ExpertOptionMenu(option: .outputRate, options: $project.ffmpeg)
                     .disabled(!canEditCustomArguments || project.ffmpeg.custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -160,5 +158,32 @@ private struct ExpertOptionMenu: View {
         .onChange(of: options.customInput) { _, _ in error = nil }
         .onChange(of: options.custom) { _, _ in error = nil }
         if let error { Text(error).font(.caption).foregroundStyle(.red) }
+    }
+}
+
+private struct ExpertPresetMenu: View {
+    @Binding var output: String
+    @State private var proposed: ExpertPreset?
+
+    var body: some View {
+        Menu("Choose output preset") {
+            ForEach(ExpertPreset.allCases, id: \.self) { preset in
+                Button(preset.rawValue) {
+                    if output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        output = preset.arguments
+                    } else if output != preset.arguments {
+                        proposed = preset
+                    }
+                }
+            }
+        }
+        .confirmationDialog("Replace current output options?", isPresented: Binding(
+            get: { proposed != nil }, set: { if !$0 { proposed = nil } }
+        ), presenting: proposed) { preset in
+            Button("Use " + preset.rawValue, role: .destructive) { output = preset.arguments }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This replaces output arguments, including any output frame rate. Input options stay unchanged.")
+        }
     }
 }

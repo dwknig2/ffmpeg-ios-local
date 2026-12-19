@@ -172,6 +172,28 @@ final class RenderCoordinatorTests: XCTestCase {
                       "A later failure must leave the prior successful file available")
     }
 
+    func testVideoOnlyPresetReclocksVariableSourceWithoutDroppingFrames() async throws {
+        let (renderer, project, _, source) = try await makeEditor(variable: true)
+        defer { try? FileManager.default.removeItem(at: source) }
+        project.ffmpeg.useCustom = true
+        project.ffmpeg = try ExpertOption.inputRate.setting("24", in: project.ffmpeg)
+        project.ffmpeg.custom = ExpertPreset.highQuality.arguments
+        let rendered = await renderer.export(test: false)
+        let output = try XCTUnwrap(rendered, renderer.status)
+        defer { try? FileManager.default.removeItem(at: output.deletingLastPathComponent()) }
+        let artifact = try XCTUnwrap(renderer.completedArtifact)
+        let original = try XCTUnwrap(artifact.job.policy?.sourceFrames[0])
+        XCTAssertEqual(original.classification, .irregular)
+        XCTAssertNil(artifact.output.audio)
+        let decoded = try await SourceInspection.analyzeFrames(output)
+        let evidence = try XCTUnwrap(decoded[0])
+        XCTAssertEqual(evidence.count, original.count)
+        XCTAssertEqual(evidence.minimumDelta, evidence.maximumDelta)
+        let base = try XCTUnwrap(artifact.output.video?.timeBase.value)
+        let delta = try XCTUnwrap(evidence.minimumDelta)
+        XCTAssertEqual(try TimelinePass.nanos(delta, base), 41_666_667, accuracy: 1)
+    }
+
     func testInputRateReinterpretsRealFramesAndIsFrozenInProvenance() async throws {
         let (renderer, project, _, source) = try await makeEditor()
         defer { try? FileManager.default.removeItem(at: source) }

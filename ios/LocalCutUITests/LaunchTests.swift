@@ -6,14 +6,17 @@ final class LaunchTests: XCTestCase {
         app.launchArguments = ["-exercise-render"]
         app.launch()
         let cancel = app.buttons["cancelRender"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 45))
+        guard app.staticTexts["Encoding"].waitForExistence(timeout: 60) else {
+            return XCTFail("Fixture failed to enter the encoder")
+        }
+        XCTAssertTrue(cancel.exists)
         let transport = app.buttons["localPlayPause"]
         XCTAssertTrue(transport.isHittable)
         transport.tap()
         XCTAssertTrue(cancel.isHittable)
         cancel.tap()
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: cancel)
-        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 25), .completed)
+        XCTAssertTrue(app.staticTexts["renderCancelled"].waitForExistence(timeout: 30))
+        XCTAssertFalse(cancel.exists)
         XCTAssertTrue(transport.isHittable)
     }
 

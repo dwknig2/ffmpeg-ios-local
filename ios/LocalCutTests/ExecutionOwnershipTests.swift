@@ -69,6 +69,29 @@ final class ExecutionOwnershipTests: XCTestCase {
         _ = try ArtifactStorage.digest(file)
     }
 
+    func testActiveProbeInterruptsBeforeEndOfFiniteInputAndReleasesWorker() async throws {
+        let report = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: report) }
+        let service = FFmpegService(runner: NativeFFmpegRunner(.scan))
+        let task = Task {
+            try await service.execute(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=60:duration=1800",
+                                       "-show_frames", "-show_entries", "frame=pts", "-of", "csv=p=0", "-o", report.path])
+        }
+        do {
+            try await until { ((try? report.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 }
+        } catch {
+            task.cancel()
+            _ = try? await task.value
+            throw error
+        }
+        task.cancel()
+        do { try await task.value; XCTFail("Expected cancellation") } catch is CancellationError {}
+        let lines = try String(contentsOf: report, encoding: .utf8).split(separator: "\n")
+        XCTAssertGreaterThan(lines.count, 0)
+        XCTAssertLessThan(lines.count, 108000, "Cancelled probe still decoded every frame")
+        try await FFmpegService().execute(["-hide_banner", "-version"])
+    }
+
     func testMissingCallbackRequiresIndependentTerminationBeforeRetry() async throws {
         let runner = ControlledRunner()
         let svc = FFmpegService(runner: runner)

@@ -2,7 +2,7 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
   "serialNumber": "urn:uuid:c847584c-ef4a-41d6-a504-0d5c8c83a3be",
-  "version": 2,
+  "version": 3,
   "metadata": {
     "component": {
       "type": "file",
@@ -11,18 +11,18 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "de8860881a6c8477b284e00b1434ba50b02e4e18d3866fef6b45fb1d50547b33"
+          "content": "bec7735684c0ca2a0b145b9808f86ecd6e3fb239ca5e8c71f5f98706838827a7"
         }
       ],
-      "description": "Partial source and device framework inventory. The archive SHA-256 comes from the checked-in fetch pin. Framework hashes cover the device executables in the qualified multilib candidate IPA. See the dependency ledger for scope and remaining verification.",
+      "description": "Partial source and device framework inventory. The archive SHA-256 comes from the checked-in fetch pin. Framework hashes cover the device executables in the qualified multilib candidate IPA with cooperative FFprobe cancellation. See the dependency ledger for scope and remaining verification.",
       "externalReferences": [
         {
           "type": "build-system",
-          "url": "https://github.com/dwknig2/ffmpeg-ios-local/blob/974dd7b3d938f00bae0e60760bbe174df6d871d1/.github/workflows/ios-ipa.yml"
+          "url": "https://github.com/dwknig2/ffmpeg-ios-local/blob/4741305908d9933337276a60b57ee1afb9caa539/.github/workflows/ios-ipa.yml"
         },
         {
           "type": "other",
-          "url": "https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50314594373"
+          "url": "https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50422803077"
         }
       ]
     }
@@ -92,7 +92,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bf22621324ed85a530db74ee1a73d09caa9102050645bd51b24200fee0190eb9"
+          "content": "4c917b1a799c601bb525b888c041a0075effdccf3887f6144f20836ae6caa893"
         }
       ],
       "description": "Device executable in Payload/LocalCut.app/Frameworks/ffmpegkit.framework/ffmpegkit. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
@@ -105,7 +105,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dbc965a76168209ab4cd23b3d58c6772687041e8a6683efc0105ed3988ee590c"
+          "content": "5a1727df34f9cef84be8f52064adde034a5e0fd567af291250011db65e67d24a"
         }
       ],
       "description": "Device executable in Payload/LocalCut.app/Frameworks/libavcodec.framework/libavcodec. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
@@ -118,7 +118,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "60e167a828be6529659eb1087622600544e0fee3c814555428d25833ed3859df"
+          "content": "11edff10bb1f34ce6f57e9b4fb062547adc37c7b78c0d31e4e2eea25e2201b82"
         }
       ],
       "description": "Device executable in Payload/LocalCut.app/Frameworks/libavdevice.framework/libavdevice. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
@@ -131,7 +131,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d83d6ceffb9d3ea41b9d129657dae2be8769cb17f7785dfeebb9a2e4e66f2d3e"
+          "content": "f7fb22a8822fd734952dcfc19f0024c7aa0b4e086ee64d9001bc0281c0aba9a9"
         }
       ],
       "description": "Device executable in Payload/LocalCut.app/Frameworks/libavfilter.framework/libavfilter. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
@@ -144,7 +144,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3860df1908789329c0449d0b6097e936372ce4d7fec0cf8792447846806c3db8"
+          "content": "605670e30caef6dd95a172bd48842ee5123e3dda32d4269e716aa6a3ad914318"
         }
       ],
       "description": "Device executable in Payload/LocalCut.app/Frameworks/libavformat.framework/libavformat. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
@@ -157,7 +157,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "832df7436ab0c996ed6e79c8b3f080fec54e4a08a615109a22cc2ec95550faa1"
+          "content": "0058c777934db4038db1d82bf763db115ad9ac5434f21c79fc13deff594ca43e"
         }
       ],
       "description": "Device executable in Payload/LocalCut.app/Frameworks/libavutil.framework/libavutil. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
@@ -170,7 +170,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "dbebcb8f8328c609b260a993e374d37f03bb1d54d1e0dfdd81a7118650cbc91e"
+          "content": "2a67fcdf161dd6822943f3c00dc7c1755532f1414541b290b4054b703ab8741d"
         }
       ],
       "description": "Device executable in Payload/LocalCut.app/Frameworks/libswresample.framework/libswresample. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."
@@ -183,7 +183,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "846512eba06500ee5a07c90a2f59f6010c88606a710af040b8f76180e3eaefe5"
+          "content": "7dd3bba6c59ffdafe20789f7df6ff01bd7a0a8d20bb9e05b5527d0d3afd65ff8"
         }
       ],
       "description": "Device executable in Payload/LocalCut.app/Frameworks/libswscale.framework/libswscale. SHA-256 covers only the executable in Actions artifacts 16611802671 and 16641148867. Version comes from the framework bundle."

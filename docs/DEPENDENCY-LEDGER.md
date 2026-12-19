@@ -42,3 +42,9 @@ The static x265 multilib package passed candidate run 50314594373 and standard r
 ## LCUT-006 Builds 11–13
 
 No dependency, framework pin or signing changes. Independent package checks matched all eight device executables against the Build 10 inventory at each [automated gate](LCUT-006-VERIFICATION.md). Metal, MPS and Core ML are reserved planner targets only. LCUT-011 licensing, exact source capture, corresponding-source delivery and rebuild verification remain open.
+
+## Build 14 remediation dependency
+
+Qualification source 4741305908d9933337276a60b57ee1afb9caa539 adds ios/enable_probe_cancellation.py to the existing FFmpegKitNext source workflow. The packet and decoder loops check the session flag and the input context carries the same session ID for interrupt callbacks. Keep this patch with the x265 multilib and compatibility patches in the LCUT-011 corresponding-source set. No signing or licensing change.
+
+[Run 50422803077](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50422803077) passed the 118 unit and one UI baseline, unsigned build and package steps. Test results 17283716671. Candidate artifact 17284265423 has ZIP SHA-256 ded3c9472ca73cd93e46c3c4f2976b74654990937a75a6a32c5a4df034ed5061 and dependency archive SHA-256 bec7735684c0ca2a0b145b9808f86ecd6e3fb239ca5e8c71f5f98706838827a7. The qualification-only Build 13 IPA SHA-256 is a4fc7e0838c486d5d46470d0e8fc62741eb41488fa46c217cb29cd4b401cddc0. Independent verification matched both scenes, ARM64, notices and all eight device binaries byte for byte to the package before promotion. CycloneDX v3 records these binaries. Use the inventory at a683089221522edb1c69170d6b36fc00c5ee239e for the previously issued Build 13.

@@ -10,7 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 FRAMEWORKS = ROOT / 'Vendor' / 'Frameworks'
 PACKAGE = ROOT / 'Dependencies' / 'FFmpegKitNext-FFmpeg-9.1-iOS.tar.gz'
-ASSET_SHA256 = 'de8860881a6c8477b284e00b1434ba50b02e4e18d3866fef6b45fb1d50547b33'
+ASSET_SHA256 = 'bec7735684c0ca2a0b145b9808f86ecd6e3fb239ca5e8c71f5f98706838827a7'
 FRAMEWORK_NAMES = (
     'ffmpegkit', 'libavcodec', 'libavdevice', 'libavfilter', 'libavformat',
     'libavutil', 'libswresample', 'libswscale',

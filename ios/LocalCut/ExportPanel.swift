@@ -129,6 +129,7 @@ private struct ExportSettings: View {
 /// Keep cancellation outside scrollable and disabled settings, including after dismissal.
 struct RenderActivity: View {
     let renderer: RenderCoordinator
+    @State private var dismissed = false
 
     var body: some View {
         if renderer.isExporting {
@@ -154,6 +155,13 @@ struct RenderActivity: View {
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("cancelRender")
                     .disabled(renderer.cancellationRequested || renderer.stage == .cleanup)
+            }.padding(10).background(.regularMaterial)
+                .onAppear { dismissed = false }
+        } else if !dismissed && renderer.lastOutcome == .cancelled && renderer.status == "Export cancelled." {
+            HStack {
+                Text(renderer.status).accessibilityIdentifier("renderCancelled")
+                Spacer()
+                Button("Dismiss") { dismissed = true }
             }.padding(10).background(.regularMaterial)
         }
     }

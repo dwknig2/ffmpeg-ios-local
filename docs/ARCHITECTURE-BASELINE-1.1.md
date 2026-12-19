@@ -25,15 +25,15 @@ Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven
 | LCUT-012 | Repository authority | Remote lineage verified; isolated development branch active; default-branch reconciliation remains separate |
 | LCUT-001 | Media session | Generation-bearing selection, synchronous begin/commit, stale completion rejection; initial tests passed at 4710e1f, three-clip integration coverage added |
 | LCUT-002 | Source/proxy lifecycle | Separate proxy descriptor, stale/failed file cleanup, no new proxy catalog overwrite; startup cleanup, legacy verification on native probe and original duration diagnostics added. Exact timeline mapping remains open |
-| LCUT-003 | Execution ownership | App-wide single-flight FFmpeg queue and job-scoped cancellation/callback filtering implemented; controlled cancellation and retry tests added. Native stress tests and callback coalescing remain open |
+| LCUT-003 | Execution ownership | App-wide single-flight FFmpeg queue and job-scoped cancellation/callback filtering implemented; controlled cancellation and retry tests added. [Build 14](BUILD-14-REMEDIATION.md) adds bounded log delivery, cancellable native probes and termination-based slot release. Device stress tests remain open |
 | LCUT-004 | RenderJob v1 | Both engines use a frozen source, selection, file revision, recipe, backend and destination. Typed color and timing policies follow descriptor work |
 | LCUT-005 | Media descriptors | Original FFprobe stream descriptors, bounded PTS sampling and per-field evidence implemented. Full timeline mapping and frame-level metadata remain open |
 | LCUT-013 | Artifact validation | Implemented; automated gate passed at 7d32591 in run 49518023592 (86 unit + 1 UI); [evidence and limits](LCUT-013-VERIFICATION.md). HDR/color preservation remains LCUT-007 |
 | LCUT-007 | HDR/rational timing | A/B/C automated gates passed, Builds 8–10. Final suite 110 unit + 1 UI. [Evidence](LCUT-007-VERIFICATION.md) |
 | LCUT-006 | Typed operations/planner | Builds 11–13 passed sequential automated gates. [Evidence and limits](LCUT-006-VERIFICATION.md) |
-| LCUT-008 | Preview/persistence optimization | Pending; profile then coalesce and reuse |
-| LCUT-009 | Metal qualification | Gated; compare correctness, resource use and performance with current Core Image |
-| LCUT-010 | MPS/Core ML restoration | Gated; temporal history, resource ceilings and provenance |
+| LCUT-008 | Preview/persistence optimization | Suspended pending device remediation |
+| LCUT-009 | Metal qualification | Suspended pending device remediation |
+| LCUT-010 | MPS/Core ML restoration | Suspended pending device remediation |
 | LCUT-011 | Dependency/security/license governance | [Partial inventory and open release checks](DEPENDENCY-LEDGER.md) cover corresponding source, CI permissions and expert arguments |
 
 ## Verification

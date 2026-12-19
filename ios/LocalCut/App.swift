@@ -42,15 +42,20 @@ final class StudioSceneDelegate: UIResponder, UIWindowSceneDelegate {
         let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Media").appendingPathComponent(name)
         defer { try? FileManager.default.removeItem(at: url) }
-        try await FFmpegService().execute(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
-            "-t", "45", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", url.path])
+        try await FFmpegService().execute(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=12",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "45",
+            "-vf", "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+            "-fps_mode", "passthrough", "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p",
+            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
+            "-c:a", "aac", url.path])
         let item = MediaItem(id: UUID(), filename: name, title: name, imported: Date())
         guard await studio.libraryStore.select(item) else { return }
+        await studio.libraryStore.waitForInspection()
         studio.editProject.reset(for: studio.libraryStore.duration)
         studio.editProject.codec = "H.264"
         studio.editProject.ffmpeg.denoise = "NLMeans"
         _ = await studio.renderCoordinator.export(test: false)
+        NSLog("Simulator render ended with %@", studio.renderCoordinator.status)
     }
     #endif
 }

@@ -17,3 +17,9 @@ The user supplied the aggregate result and the two route-specific inclusions abo
 ## Future device reports
 
 For a later implementation SHA, add a separate entry with its exact IPA artifact and digest. Preserve the reporter attribution. Add device/software identifiers or test-by-test details only when provided by the tester; do not copy this aggregate result to a different build.
+
+## Local Cut 0.3.0 Build 13 — failed physical-device acceptance
+
+Owner report for 5ff9a83aa4de234e76aa267896f62a1928b835bc, run 50370842531, IPA artifact 17261001091, IPA SHA-256 0c113e4730e7a83d2de046396837789b5b71d7180869ae4adf3f5c4e3324d4b6. Local playback controls became unavailable during AirPlay until mirroring stopped. Audio and video required both AirPlay selection and Control Center Screen Mirroring. Active renders could not be cancelled. Multiple operations hung. Device, OS, receiver, clips and stage logs were not supplied. Automated results do not supersede these failures.
+
+LCUT-008, LCUT-009 and LCUT-010 are suspended pending remediation and device retesting. LCUT-011 evidence collection may continue. Preserve the separate Build 4 acceptance record.

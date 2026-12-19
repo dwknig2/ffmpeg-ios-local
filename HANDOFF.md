@@ -1,5 +1,16 @@
 # Local Cut — rebuild handoff
 
+## Build 18 · LCUT-006D · physical retest pending
+
+Build 17 failed the engine-only switch on device. Build 18 moves engine selection to the editing workspace and evaluates proposed changes through the execution planner. Apple requires explicit CFR for variable timing. FFmpeg preservation remains available for qualified sources. Each engine retains its settings. Source evidence is cached for the selected recording and verified again at export.
+
+[CI 50550932489](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50550932489) passed 139 unit and 4 UI tests on ae3fbaa6f4d6dd4c724b6d62440579e544bc54d1. [Unsigned ARM64 IPA ZIP 17335791167](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50550932489/artifacts/17335791167) · [test results 17335935452](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50550932489/artifacts/17335935452).
+
+- ZIP SHA-256 `755340b3b73c01a5544aac400b2624bac3eebb6fefdc013afb4d79e897a93056`
+- IPA SHA-256 `92c17eabd3e16f01ff530c3be773f634a5583a8b2ff9a19c4b5ae0174aa41732`
+
+Repeat the engine-only change on the original recording and complete the route, cancellation and retry checklist. Production optical flow and new acceleration work stay suspended. LCUT-011 remains open. Keep PR #6 draft with its existing nonmergeable base. See [verification](docs/LCUT-006D-VERIFICATION.md) and [device checklist](docs/DEVICE-VALIDATION.md).
+
 ## Build 17 automated checkpoint — 2026-12-19
 
 Development source 918a55049a714347114d6378d0d99a904f099b71 passed [CI 50428295488](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50428295488) with 133 unit and three UI tests. [Unsigned IPA ZIP 17285731712](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50428295488/artifacts/17285731712). IPA SHA-256 d993809f8052dbe56e0085a3e008c79c7ff5e1febe69ed980fdfca01ceb35283. See [input scope, menus, silent VFR retiming and host evidence](docs/FFMPEG-INPUT-VERIFICATION.md) for Builds 15–17. No production optical flow.

@@ -27,3 +27,15 @@ LCUT-008, LCUT-009 and LCUT-010 are suspended pending remediation and device ret
 ## Local Cut 0.3.0 Build 14 — pending device retest
 
 Automated remediation candidate 390acb5cb0ba73d24f2600cb5f222aa780168860, run 50425846533, [unsigned artifact 17283677790](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50425846533/artifacts/17283677790), IPA SHA-256 bb577087e946c549b3af026580a05a3bedeffdd7fed4a67bb0d3caa27d2a22e8. Follow the [route, cancellation and retry checklist](BUILD-14-REMEDIATION.md#device-retest-required). No physical result has been recorded.
+
+## Local Cut 0.3.0 Build 17 — engine switch failed on device
+
+The owner changed FFmpeg to Apple with the other settings at their defaults and rendering failed. The recording's timing, color tags, codec, device model, OS and error log were unavailable. The editor allowed a combination without resolving the source and target together. The specific rejected criterion on that device remains unknown. Build 17 source 918a55049a714347114d6378d0d99a904f099b71 passed automated run 50428295488.
+
+## Local Cut 0.3.0 Build 18 — physical qualification pending
+
+1. Repeat the engine-only change on the original recording. Record device, OS, source properties, preset, any displayed conflict and final outcome. With a supported uniform 8-bit limited Rec.709 H.264 fixture, switch directly to Apple, test render, export, play and share.
+2. With a variable-rate Android recording, verify FFmpeg preservation. Apple must require an explicit compatible clock. Check duration and cadence, then switch back and confirm the original FFmpeg timing.
+3. Exercise proxy playback, silent media, missing tags, full range, 10-bit PQ and HLG. Confirm that unqualified paths stay unavailable, that interpretation or conversion requires explicit selection, and that the source remains unchanged.
+4. Save distinct effects per engine. Switch twice, relaunch and reset. Check that inactive settings stay parked. Try changing sources and stopping and restarting inspection on a long recording. Check transport responsiveness, battery use, free space and inspection time.
+5. Repeat the [routing, cancellation and retry checks](BUILD-14-REMEDIATION.md#device-retest-required), including AirPlay, PiP and independent displays. Confirm earlier exports survive a failed render.

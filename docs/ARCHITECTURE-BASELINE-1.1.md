@@ -61,3 +61,11 @@ The coordinator freezes the request before suspension and resolves RenderPolicy 
 ## LCUT-006 implementation
 
 The per-media recipe remains the editable source of truth. OperationGraph v1 derives immutable effective operations with ordered video and audio dependencies. ExecutionPlan checks graph identity, capability evidence and resource constraints before encoding. The resolved RenderJob records the plan through RenderPolicy. Preview projects image controls from the graph. The existing Apple composition and confined FFmpeg executors retain the LCUT-013 publication boundary and LCUT-007 timing and color criteria. A failed resolution cannot silently choose another engine. Future accelerated targets remain disabled.
+
+## LCUT-006D — editor preflight in Build 18
+
+The primary workspace owns engine selection. EditingProject saves an active profile and an optional inactive one per recording. Trim and crop remain shared. A RenderJob captures only the active recipe. Switching to different settings and resetting require review. The editor preserves timing and color by default and requires explicit input for conversion.
+
+EditorCapabilities retains one source descriptor and bounded decoded summaries for the current selection generation and file revision. Source replacement or mutation invalidates evidence. Only relevant paths wait for codec-specific VideoToolbox evidence. EditorChoices evaluates candidate changes through OperationGraph and ExecutionPlan.build using those summaries. Apple also requires a playable original and an available MP4 preset. Editor projections never authorize writing.
+
+RenderCoordinator checks the captured recipe and revision again. RenderPolicy independently inspects the original and resolves the immutable plan with job-owned URLs. Full artifact validation, streaming digest, cancellation and exclusive publication remain required. See [Build 18 verification](LCUT-006D-VERIFICATION.md).

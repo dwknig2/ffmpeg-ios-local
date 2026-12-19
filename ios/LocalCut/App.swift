@@ -32,28 +32,34 @@ final class StudioSceneDelegate: UIResponder, UIWindowSceneDelegate {
             let project = EditingProject()
             project.ffmpeg.useCustom = true
             window.rootViewController = UIHostingController(rootView: Form {
-                AdvancedFFmpegControls(project: project, isFFmpegSelected: true, canEditCustomArguments: true,
+                AdvancedFFmpegControls(project: project, isFFmpegSelected: true, hasAudio: true, canEditCustomArguments: true,
                     canInspect: false, isInspecting: false, commandPreview: { "" }, engineLog: { "" }, onInspect: {})
             })
         }
         #endif
         window.makeKeyAndVisible()
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-exercise-render") {
-            Task { try await self.exerciseRender() }
+        let openEditor = ProcessInfo.processInfo.arguments.contains("-exercise-editor")
+        if openEditor || ProcessInfo.processInfo.arguments.contains("-exercise-render") {
+            Task { try await self.exerciseRender(openEditor: openEditor) }
         }
         #endif
     }
 
     #if DEBUG && targetEnvironment(simulator)
-    private func exerciseRender() async throws {
+    private var editorFixture: URL?
+    func sceneDidDisconnect(_ scene: UIScene) {
+        if let editorFixture { try? FileManager.default.removeItem(at: editorFixture) }
+        editorFixture = nil
+    }
+    private func exerciseRender(openEditor: Bool) async throws {
         let studio = StudioCompositionRoot.shared
         let name = "ui-\(UUID().uuidString).mp4"
         let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Media").appendingPathComponent(name)
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { if editorFixture == nil { try? FileManager.default.removeItem(at: url) } }
         try await FFmpegService().execute(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=12",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "45",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", openEditor ? "2" : "45",
             "-vf", "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
             "-fps_mode", "passthrough", "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p",
             "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
@@ -61,6 +67,10 @@ final class StudioSceneDelegate: UIResponder, UIWindowSceneDelegate {
         let item = MediaItem(id: UUID(), filename: name, title: name, imported: Date())
         guard await studio.select(item) else { return }
         await studio.capabilities.waitForChecks()
+        if openEditor {
+            editorFixture = url
+            return
+        }
         studio.editProject.reset(for: studio.libraryStore.duration)
         studio.editProject.codec = "H.264"
         studio.editProject.ffmpeg.denoise = "NLMeans"

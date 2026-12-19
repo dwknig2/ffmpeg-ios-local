@@ -4,6 +4,7 @@ import UIKit
 struct AdvancedFFmpegControls: View {
     @Bindable var project: EditingProject
     let isFFmpegSelected: Bool
+    let hasAudio: Bool
     let canEditCustomArguments: Bool
     let canInspect: Bool
     let isInspecting: Bool
@@ -19,7 +20,7 @@ struct AdvancedFFmpegControls: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Toggle("Use custom FFmpeg arguments", isOn: $project.ffmpeg.useCustom)
-                .disabled(!canEditCustomArguments)
+                .disabled(!isFFmpegSelected || (!canEditCustomArguments && !project.ffmpeg.useCustom))
             if project.ffmpeg.useCustom {
                 Text("Input options · before -i").font(.subheadline.bold())
                 ExpertInputMenus(options: $project.ffmpeg)
@@ -34,7 +35,7 @@ struct AdvancedFFmpegControls: View {
                 Text("Input -r replaces video timestamps and can change speed or cause audio drift. It does not retime audio. The selected duration still caps output.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Output options · after -i").font(.subheadline.bold())
-                ExpertPresetMenu(output: $project.ffmpeg.custom)
+                ExpertPresetMenu(output: $project.ffmpeg.custom, hasAudio: hasAudio)
                     .disabled(!canEditCustomArguments)
                 if project.ffmpeg.custom.hasPrefix(ExpertPreset.highQuality.arguments) {
                     Text("Video only · CRF 16 · slow software encode. For input retiming, leave Output frame rate on No rate override. Slower input rates can hit the duration limit before the last frame.")
@@ -133,6 +134,12 @@ private struct ExpertOptionMenu: View {
         catch { return "Check manual options" }
     }
 
+    private func canSelect(_ value: String) -> Bool {
+        guard let updated = try? option.setting(value, in: options) else { return false }
+        guard option == .inputRate, !updated.custom.isEmpty else { return true }
+        return (try? updated.validateExpertOptions(FFmpegOptions.tokenize(updated.custom))) != nil
+    }
+
     private func apply(_ value: String?) {
         do {
             options = try option.setting(value, in: options)
@@ -145,6 +152,7 @@ private struct ExpertOptionMenu: View {
             Button(defaultLabel) { apply(nil) }
             ForEach(choices, id: \.self) { value in
                 Button(label(value)) { apply(value) }
+                    .disabled(!canSelect(value))
             }
         } label: {
             LabeledContent(title) {
@@ -163,6 +171,7 @@ private struct ExpertOptionMenu: View {
 
 private struct ExpertPresetMenu: View {
     @Binding var output: String
+    let hasAudio: Bool
     @State private var proposed: ExpertPreset?
 
     var body: some View {
@@ -175,6 +184,7 @@ private struct ExpertPresetMenu: View {
                         proposed = preset
                     }
                 }
+                .disabled(!hasAudio && (preset == .h264 || preset == .hevc))
             }
         }
         .confirmationDialog("Replace current output options?", isPresented: Binding(

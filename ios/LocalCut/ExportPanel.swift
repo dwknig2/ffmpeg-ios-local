@@ -96,15 +96,15 @@ private struct ExportSettings: View {
                 Text("Constant quality / CRF").tag("Quality")
                 Text("Target bitrate").tag("Bitrate")
             }
-            .disabled(project.ffmpeg.encoder == "VideoToolbox")
+            .disabled(!choices.canRender || project.ffmpeg.encoder == "VideoToolbox")
             valueSlider("Quality / CRF", value: $project.ffmpeg.crf, range: 0...40, step: 1)
-                .disabled(project.ffmpeg.encoder == "VideoToolbox" || project.ffmpeg.rateControl == "Bitrate")
+                .disabled(!choices.canRender || project.ffmpeg.encoder == "VideoToolbox" || project.ffmpeg.rateControl == "Bitrate")
             valueSlider("Video kb/s", value: $project.ffmpeg.bitrate, range: 250...20000, step: 250)
-                .disabled(project.ffmpeg.encoder == "Software" && project.ffmpeg.rateControl != "Bitrate")
+                .disabled(!choices.canRender || project.ffmpeg.encoder == "Software" && project.ffmpeg.rateControl != "Bitrate")
             Picker("Software preset", selection: $project.ffmpeg.preset) {
                 ForEach(["ultrafast", "veryfast", "fast", "medium", "slow"], id: \.self) { Text($0) }
             }
-            .disabled(project.ffmpeg.encoder == "VideoToolbox")
+            .disabled(!choices.canRender || project.ffmpeg.encoder == "VideoToolbox")
         }
     }
 

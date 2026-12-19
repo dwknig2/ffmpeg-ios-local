@@ -1,6 +1,28 @@
 import XCTest
 
 final class LaunchTests: XCTestCase {
+    func testOnlySwitchToAppleThenRenderFromPrimaryWorkspace() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-exercise-editor"]
+        app.launch()
+        let engine = app.descendants(matching: .any)["processingEngine"].firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true"), object: engine)
+        guard XCTWaiter.wait(for: [ready], timeout: 60) == .completed else {
+            return XCTFail("Source evidence unavailable")
+        }
+        engine.tap()
+        let apple = app.buttons["Switch to Apple"]
+        guard apple.waitForExistence(timeout: 10) else { return XCTFail("Apple should accept this H.264 CFR fixture") }
+        apple.tap()
+        XCTAssertEqual(engine.value as? String, "Apple")
+        app.buttons["Export"].tap()
+        let render = app.buttons["Export selected range"]
+        XCTAssertTrue(render.waitForExistence(timeout: 10))
+        XCTAssertTrue(render.isEnabled)
+        render.tap()
+        XCTAssertTrue(app.buttons["Watch result"].waitForExistence(timeout: 60))
+    }
+
     func testInputRateMenuUpdatesManualOptionsWithoutTyping() {
         let app = XCUIApplication()
         app.launchArguments = ["-exercise-menus"]

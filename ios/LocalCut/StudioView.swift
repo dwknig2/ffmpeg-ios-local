@@ -11,6 +11,7 @@ private enum EditorPanel: String, Identifiable, CaseIterable {
 }
 
 struct StudioView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Bindable var composition: StudioCompositionRoot
     @State private var showImporter = false
@@ -39,6 +40,9 @@ struct StudioView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) { RenderActivity(renderer: composition.renderCoordinator) }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active && composition.capabilities.evidence != nil { composition.capabilities.refresh() }
+            }
             .onChange(of: composition.livePreview.currentSettings) { _, _ in composition.livePreview.refresh() }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -150,6 +154,7 @@ struct StudioView: View {
                     }.frame(maxWidth: .infinity).contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(item == .export ? .mint : .primary)
                     .disabled(unavailable(item))
+                    .accessibilityLabel(item.rawValue)
                     .accessibilityHint("Opens \(item.rawValue.lowercased()) controls")
             }
         }.padding(.top, 12).padding(.bottom, 8).background(Color(uiColor: .secondarySystemBackground))
@@ -285,7 +290,7 @@ struct StudioView: View {
                     ShareLink(item: result) { Label("Share or save to Files", systemImage: "square.and.arrow.up") }
                 }
             }
-            advancedFFmpegControls.disabled(composition.renderCoordinator.isExporting)
+            advancedFFmpegControls.disabled(busy)
         }
     }
 
@@ -296,7 +301,8 @@ struct StudioView: View {
         return AdvancedFFmpegControls(
             project: composition.editProject,
             isFFmpegSelected: isFFmpegSelected,
-            canEditCustomArguments: isFFmpegSelected && canInspect && (choices.canEditExpert || choices.expert),
+            hasAudio: choices.hasAudio,
+            canEditCustomArguments: isFFmpegSelected && canInspect && choices.canEditExpert,
             canInspect: canInspect,
             isInspecting: renderer.isInspecting,
             commandPreview: { renderer.commandPreview },

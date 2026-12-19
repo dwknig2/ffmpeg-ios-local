@@ -99,8 +99,24 @@ struct CapabilityNotice: View {
                 if capabilities.evidence == nil {
                     if capabilities.checking {
                         Button("Stop") { capabilities.stop() }
-                    } else {
+                    } else if !capabilities.needsReselection {
                         Button("Retry") { capabilities.refresh() }
+                    }
+                } else {
+                    let fixes = capabilities.choices.resolutions
+                    if !fixes.isEmpty {
+                        Menu("Resolve") {
+                            ForEach(fixes.indices, id: \.self) { index in
+                                Button(fixes[index].0) {
+                                    let next = fixes[index].1
+                                    if capabilities.choices.problem(next) == nil {
+                                        capabilities.choices.project.activate(next)
+                                    }
+                                }
+                            }
+                        }
+                    } else if !capabilities.choices.expert {
+                        Text("Check Export or reset this engine.").font(.caption2)
                     }
                 }
             }.padding(8).background(.thinMaterial)

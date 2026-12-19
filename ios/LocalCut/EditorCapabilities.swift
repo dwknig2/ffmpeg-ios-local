@@ -116,6 +116,29 @@ struct EditorChoices {
         return profile
     }
 
+    /// Suggest only changes that actually produce an executable plan.
+    var resolutions: [(String, EngineProfile)] {
+        guard evidence != nil, !canRender else { return [] }
+        var results: [(String, EngineProfile)] = []
+        func add(_ label: String, _ modify: (inout EngineProfile) -> Void) {
+            var next = project.profile
+            modify(&next)
+            if problem(next) == nil { results.append((label, next)) }
+        }
+        if expert {
+            add("Return to standard FFmpeg") { $0.options.useCustom = false }
+            return results
+        }
+        if project.exportEngine == "FFmpeg" {
+            add("Use software encoding") { $0.options.encoder = "Software" }
+        }
+        for codec in ["H.264", "HEVC"] { add("Use " + codec) { $0.codec = codec } }
+        for policy in OutputColorPolicy.allCases { add(policy.rawValue) { $0.options.colorPolicy = policy } }
+        add("Keep original timing") { $0.setRate(nil) }
+        for rate in EngineProfile.rates { add("Convert to " + rate.description + " fps") { $0.setRate(rate) } }
+        return results
+    }
+
     var resetProfile: EngineProfile {
         var candidate = defaults(for: project.exportEngine)
         // Reset must not manufacture a CFR decision for a variable-rate source.
@@ -136,6 +159,7 @@ struct EditorChoices {
         candidate.engine = engine
         if !expert && problem(candidate) == nil { return candidate }
         candidate = defaults(for: engine)
+        if expert { return candidate }
         candidate.options.fps = project.ffmpeg.fps
         candidate.options.fractionalRate = project.ffmpeg.fractionalRate
         candidate.options.colorPolicy = project.ffmpeg.colorPolicy
@@ -153,11 +177,17 @@ final class EditorCapabilities {
     private(set) var evidence: EditorEvidence?
     private(set) var status = "Checking original media…"
     private(set) var checking = false
+    private(set) var needsReselection = false
+    typealias Scan = @MainActor (URL, SourceDescriptor) async throws -> [Int: CadenceEvidence]
+    @ObservationIgnored private let scan: Scan
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var monitor: DispatchSourceFileSystemObject?
     @ObservationIgnored private var token = UUID()
 
-    init(library: MediaLibraryStore, project: EditingProject) {
+    init(library: MediaLibraryStore, project: EditingProject, scan: @escaping Scan = {
+        try await SourceInspection.analyzeFrames($0, inspecting: $1)
+    }) {
+        self.scan = scan
         self.library = library
         self.project = project
     }
@@ -175,6 +205,7 @@ final class EditorCapabilities {
         monitor = nil
         evidence = nil
         checking = false
+        needsReselection = false
         status = "Checking original media…"
     }
 
@@ -184,8 +215,12 @@ final class EditorCapabilities {
     }
 
     func refresh() {
-        guard let selection = library.currentSelection, let url = library.sourceURL else { return }
-        if let evidence, evidence.matches(selection, try? RenderJob.Revision(source: url)) { return }
+        guard !needsReselection, let selection = library.currentSelection, let url = library.sourceURL else { return }
+        if checking { return }
+        if let evidence, evidence.source.selection == selection {
+            if !evidence.matches(selection, try? RenderJob.Revision(source: url)) { originalChanged() }
+            return
+        }
         invalidate()
         checking = true
         let current = token
@@ -207,7 +242,7 @@ final class EditorCapabilities {
                 }
                 guard source.video != nil else { throw StudioError.message("No video stream. Select a video recording.") }
                 status = "Checking source timing and color…"
-                let frames = try await SourceInspection.analyzeFrames(url, inspecting: source)
+                let frames = try await scan(url, source)
                 try Task.checkCancellation()
                 let original = library.appleExportAvailable && library.asset?.url == url
                 var available = Set<String>()
@@ -245,9 +280,18 @@ final class EditorCapabilities {
         }
     }
 
+    func originalChanged() {
+        invalidate()
+        needsReselection = true
+        status = "Recording changed. Reselect it in the library to refresh timing and playback."
+    }
+
     func waitForChecks() async { await task?.value }
 
     func requireCurrent(_ job: RenderJob) throws {
+        if let evidence, evidence.source.selection == job.selection, evidence.source.revision != job.revision {
+            originalChanged()
+        }
         guard let evidence, evidence.matches(job.selection, job.revision) else {
             throw StudioError.message("Source checks are incomplete or stale. Reselect the recording.")
         }
@@ -262,8 +306,7 @@ final class EditorCapabilities {
         events.setEventHandler { [weak self] in
             Task { @MainActor in
                 guard let self, self.token == current else { return }
-                self.invalidate()
-                self.status = "Recording changed. Reselect it to refresh timing and playback."
+                self.originalChanged()
             }
         }
         events.setCancelHandler { close(fd) }

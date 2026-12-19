@@ -8,8 +8,13 @@ struct EngineProfile: Codable, Sendable {
     var options: FFmpegOptions
 
     mutating func setRate(_ rate: MediaRatio?) {
-        options.fractionalRate = rate?.denominator == 1 ? nil : rate
-        options.fps = rate?.denominator == 1 ? Int(rate!.numerator) : 0
+        if let rate, rate.denominator == 1 {
+            options.fps = Int(rate.numerator)
+            options.fractionalRate = nil
+        } else {
+            options.fps = 0
+            options.fractionalRate = rate
+        }
     }
 }
 
@@ -164,6 +169,7 @@ final class EditingProject {
         )
         guard let data = try? JSONEncoder().encode(recipe) else { return }
         defaults.set(data, forKey: recipeKey(for: activeMediaID))
+        hasSavedRecipe = true
     }
 
     private func recipeKey(for mediaID: UUID) -> String {

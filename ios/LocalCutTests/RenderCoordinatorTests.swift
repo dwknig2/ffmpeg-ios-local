@@ -572,6 +572,46 @@ final class RenderCoordinatorTests: XCTestCase {
         XCTAssertEqual(renderer.lastOutcome, .published)
     }
 
+    func testCachedSourceChecksGateRealExportsAndRejectChangedRevision() async throws {
+        var selected: MediaLibraryStore?
+        let (_, project, playback, source) = try await makeEditor(variable: true, capture: { selected = $0 })
+        defer { try? FileManager.default.removeItem(at: source) }
+        let library = try XCTUnwrap(selected)
+        var scans = 0
+        let editor = EditorCapabilities(library: library, project: project) { url, descriptor in
+            scans += 1
+            return try await SourceInspection.analyzeFrames(url, inspecting: descriptor)
+        }
+        let renderer = RenderCoordinator(library: library, project: project, playback: playback, capabilities: editor)
+        let blocked = await renderer.export(test: true)
+        XCTAssertNil(blocked)
+        XCTAssertFalse(renderer.isExporting)
+        editor.refresh()
+        editor.refresh()
+        await editor.waitForChecks()
+        let choices = editor.choices
+        XCTAssertTrue(choices.canRender, choices.conflict ?? "")
+        XCTAssertNotNil(choices.problem(choices.destination("Apple")))
+        for _ in 0..<10 {
+            XCTAssertTrue(choices.allows(\.brightness, 0.05))
+            XCTAssertFalse(choices.allows(\.deinterlace, "BWDIF 2x"))
+            editor.refresh()
+        }
+        XCTAssertEqual(scans, 1)
+        let rendered = await renderer.export(test: true)
+        let output = try XCTUnwrap(rendered, renderer.status)
+        defer { try? FileManager.default.removeItem(at: output) }
+        XCTAssertEqual(renderer.completedArtifact?.job.policy?.sourceFrames[0]?.classification, .irregular)
+        // Modify only the synthetic test copy.
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 100)], ofItemAtPath: source.path)
+        editor.refresh()
+        XCTAssertFalse(editor.choices.canRender)
+        XCTAssertTrue(editor.needsReselection)
+        let stale = await renderer.export(test: false)
+        XCTAssertNil(stale)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
+    }
+
     private func makeEditor(variable: Bool = false, pq: Bool = false, markers: Bool = false, validator: any ArtifactValidating = ArtifactValidator(), capture: ((MediaLibraryStore) -> Void)? = nil) async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
         let playback = PlaybackController()
         let library = MediaLibraryStore(playback: playback)

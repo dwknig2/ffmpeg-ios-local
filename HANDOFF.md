@@ -1,5 +1,11 @@
 # Local Cut — rebuild handoff
 
+## Build 17 automated checkpoint — 2026-12-19
+
+Development source 918a55049a714347114d6378d0d99a904f099b71 passed [CI 50428295488](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50428295488) with 133 unit and three UI tests. [Unsigned IPA ZIP 17285731712](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50428295488/artifacts/17285731712). IPA SHA-256 d993809f8052dbe56e0085a3e008c79c7ff5e1febe69ed980fdfca01ceb35283. See [input scope, menus, silent VFR retiming and host evidence](docs/FFMPEG-INPUT-VERIFICATION.md) for Builds 15–17. No production optical flow.
+
+Run the Build 14 physical checklist on the installed candidate, recording the exact build separately. Include user low-light recordings, frame retention and tail coverage with input rate changes. Build 13 failed. The suspension and licensing gates below remain in force.
+
 ## Build 14 remediation candidate — 2026-12-19
 
 Build 13 failed physical acceptance. Keep LCUT-008 through LCUT-010 suspended pending device retest. LCUT-011 can continue independently. The accepted rollback remains v0.2.1 Build 4. PR #6 stays draft and nonmergeable.

@@ -13,6 +13,7 @@ final class EditingProjectTests: XCTestCase {
         let project = EditingProject(defaults: defaults)
         project.load(for: mediaID, duration: 20)
         let custom = "-vf \"scale=640:-2,setsar=1\"  -c:v libx264\n-an"
+        project.ffmpeg.customInput = "-r  30000/1001"
         project.ffmpeg.custom = custom
         project.ffmpeg.useCustom = true
         project.exportEngine = "Apple"
@@ -22,6 +23,7 @@ final class EditingProjectTests: XCTestCase {
         XCTAssertEqual(reopened.exportEngine, "Apple")
         reopened.exportEngine = "FFmpeg"
         XCTAssertTrue(reopened.ffmpeg.useCustom)
+        XCTAssertEqual(reopened.ffmpeg.customInput, "-r  30000/1001")
         XCTAssertEqual(reopened.ffmpeg.custom, custom)
 
         reopened.ffmpeg.useCustom = false
@@ -32,6 +34,7 @@ final class EditingProjectTests: XCTestCase {
         project.resetCurrentRecipe()
         reopened.load(for: mediaID, duration: 20)
         XCTAssertFalse(reopened.ffmpeg.useCustom)
+        XCTAssertEqual(reopened.ffmpeg.customInput, "")
         XCTAssertEqual(reopened.ffmpeg.custom, "")
     }
 

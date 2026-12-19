@@ -231,6 +231,7 @@ struct FFmpegOptions: Codable {
     var normalize = false
     var channels = 0
     var stripMetadata = false
+    var customInput = ""
     var custom = ""
     var useCustom = false
 
@@ -241,7 +242,7 @@ struct FFmpegOptions: Codable {
         case denoise, strength, temporalWindow, deinterlace, deblock, deband, deflicker, stabilize
         case brightness, contrast, gamma, saturation, sharpen, width, scaleFilter, fps, rotation, flip
         case audio, audioBitrate, audioDenoise, audioNoiseReduction, volume, normalize, channels
-        case stripMetadata, custom, useCustom, fractionalRate, colorPolicy
+        case stripMetadata, customInput, custom, useCustom, fractionalRate, colorPolicy
     }
 
     /// Recipes written by older releases do not contain the newer filter settings.
@@ -283,19 +284,22 @@ struct FFmpegOptions: Codable {
         normalize = try values.decodeIfPresent(Bool.self, forKey: .normalize) ?? normalize
         channels = try values.decodeIfPresent(Int.self, forKey: .channels) ?? channels
         stripMetadata = try values.decodeIfPresent(Bool.self, forKey: .stripMetadata) ?? stripMetadata
+        customInput = try values.decodeIfPresent(String.self, forKey: .customInput) ?? ""
         custom = try values.decodeIfPresent(String.self, forKey: .custom) ?? custom
         useCustom = try values.decodeIfPresent(Bool.self, forKey: .useCustom) ?? useCustom
     }
 
     func arguments(input: URL, output: URL, start: Double, duration: Double, crop: CropMode, position: Double, color: ColorExecution? = nil, toneMapLUT: URL? = nil) throws -> [String] {
         guard start.isFinite, duration.isFinite, start >= 0, duration > 0 else { throw StudioError.message("Invalid trim range.") }
-        var args = ["-y", "-ss", String(start), "-i", input.path, "-t", String(duration)]
+        var args = ["-y", "-ss", String(start)]
+        let source = ["-i", input.path, "-t", String(duration)]
         if useCustom {
             let extra = try Self.tokenize(custom)
             guard !extra.isEmpty, !extra.contains("-i"), !extra.contains("ffmpeg") else { throw StudioError.message("Enter output options only, without ffmpeg, input, or filenames.") }
-            try Self.validateCustomOutput(extra)
-            return args + extra + [output.path]
+            let beforeInput = try validateExpertOptions(extra)
+            return args + beforeInput + source + extra + [output.path]
         }
+        args += source
         args += ["-map", "0:v:0", "-map", "0:a:0?"]
         var filters: [String] = []
         if let color, let conversion = color.conversion {
@@ -368,6 +372,64 @@ struct FFmpegOptions: Codable {
         if stripMetadata { args += ["-map_metadata", "-1"] }
         return args + ["-movflags", "+faststart", output.path]
     }
+    /// Keep input options in the one app-owned input group. No arbitrary
+    /// filenames, seek overrides, protocols, formats or secondary inputs.
+    func inputArguments() throws -> [String] {
+        let tokens = try Self.tokenize(customInput)
+        var result: [String] = []
+        var seen = Set<String>()
+        var i = 0
+        while i < tokens.count {
+            let flag = tokens[i]
+            i += 1
+            let key = ["-r:v": "-r", "-threads:v": "-threads"][flag] ?? flag
+            guard seen.insert(key).inserted else { throw StudioError.message("Duplicate input option: " + flag) }
+            result.append(flag)
+            if flag == "-noautorotate" { continue }
+            guard i < tokens.count else { throw StudioError.message("Missing or unsupported input option: " + flag) }
+            let value = tokens[i]
+            i += 1
+            switch key {
+            case "-r":
+                guard let rate = Self.inputRate(value), rate.numerator <= Int32.max, rate.denominator <= Int32.max else {
+                    throw StudioError.message("Input -r needs a positive frame rate such as 24 or 24000/1001.")
+                }
+                result.append(rate.description)
+            case "-threads":
+                guard let count = Int(value), (0...16).contains(count) else {
+                    throw StudioError.message("Input decoder threads must be between 0 and 16.")
+                }
+                result.append(String(count))
+            case "-fflags" where value == "+genpts": result.append(value)
+            default: throw StudioError.message("Unsupported input option or value: " + flag)
+            }
+        }
+        return result
+    }
+
+    private static func inputRate(_ value: String) -> MediaRatio? {
+        if let integer = Int64(value) { return MediaRatio(integer, 1) }
+        if let ratio = MediaRatio(value) { return ratio }
+        // Convert decimal literals without a floating-point round trip.
+        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, (1...9).contains(parts[1].count),
+              parts.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+              let numerator = Int64(parts.joined()) else { return nil }
+        return MediaRatio(numerator, parts[1].reduce(Int64(1)) { scale, _ in scale * 10 })
+    }
+
+    @discardableResult
+    func validateExpertOptions(_ output: [String]) throws -> [String] {
+        let input = try inputArguments()
+        try Self.validateCustomOutput(output)
+        if input.contains("-r") || input.contains("-r:v") {
+            for (option, value) in zip(output, output.dropFirst()) where option == "-codec:v" || option == "-c:v" {
+                if value == "copy" { throw StudioError.message("Input -r needs video re-encoding. Choose a video encoder instead of stream copy.") }
+            }
+        }
+        return input
+    }
+
     /// A single owned output is essential to staging. Reject extra operands,
     /// scripts, secondary inputs and options/filters capable of writing other files.
     static func validateCustomOutput(_ arguments: [String]) throws {

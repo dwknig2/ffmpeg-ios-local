@@ -172,6 +172,36 @@ final class RenderCoordinatorTests: XCTestCase {
                       "A later failure must leave the prior successful file available")
     }
 
+    func testInputRateReinterpretsRealFramesAndIsFrozenInProvenance() async throws {
+        let (renderer, project, _, source) = try await makeEditor()
+        defer { try? FileManager.default.removeItem(at: source) }
+        project.ffmpeg.useCustom = true
+        project.ffmpeg.customInput = "-r 24"
+        project.ffmpeg.custom = "-c:v libx264 -threads 1 -an"
+        let preview = renderer.commandPreview
+        renderer.stageObserver = { stage in
+            if stage == .encoding { project.ffmpeg.customInput = "-r 60" }
+        }
+        let rendered = await renderer.export(test: true)
+        let output = try XCTUnwrap(rendered, renderer.status)
+        defer { try? FileManager.default.removeItem(at: output.deletingLastPathComponent()) }
+        let saved = try XCTUnwrap(renderer.completedArtifact)
+        let plan = try XCTUnwrap(saved.job.executionPlan)
+        XCTAssertEqual(saved.job.recipe.options.customInput, "-r 24")
+        XCTAssertTrue(plan.diagnostics.contains { $0.contains("Input -r") })
+        let args = try XCTUnwrap(plan.arguments)
+        XCTAssertEqual(FFmpegOptions.display(args), preview.replacingOccurrences(of: "/output.mp4", with: saved.job.stagedURL.path))
+        let video = try XCTUnwrap(saved.output.video)
+        let frames = try await SourceInspection.analyzeFrames(output)
+        let evidence = try XCTUnwrap(frames[video.index])
+        XCTAssertEqual(evidence.count, 24)
+        XCTAssertEqual(evidence.minimumDelta, evidence.maximumDelta)
+        let delta = try XCTUnwrap(evidence.minimumDelta)
+        let clock = try XCTUnwrap(video.timeBase.value)
+        XCTAssertEqual(try TimelinePass.nanos(delta, clock), 41_666_667, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(saved.output.duration.value), 1, accuracy: 0.05)
+    }
+
     func testActiveCustomRenderKeepsItsArgumentsWhileDiagnosticsFollowEdits() async throws {
         let (renderer, project, _, source) = try await makeEditor()
         defer { try? FileManager.default.removeItem(at: source) }

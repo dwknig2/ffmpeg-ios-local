@@ -150,6 +150,12 @@ struct ExecutionPlan: Codable, Sendable {
         var rate: MediaRatio?
         var arguments: [String]?
         var diagnostics = color?.limitations ?? ["Expert arguments govern output. No standard timing or color assumptions."]
+        if custom {
+            let input = try options.inputArguments()
+            if input.contains("-r") || input.contains("-r:v") {
+                diagnostics.append("Input -r regenerates video timestamps. Source and output timing may differ. Audio is not retimed automatically.")
+            }
+        }
         if target == .apple {
             switch timing {
             case .constantRate(let requested): rate = requested

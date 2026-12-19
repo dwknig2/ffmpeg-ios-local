@@ -18,16 +18,26 @@ struct AdvancedFFmpegControls: View {
                 Text("Select FFmpeg to apply custom arguments. Diagnostics remain available here.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Toggle("Use custom output arguments", isOn: $project.ffmpeg.useCustom)
+            Toggle("Use custom FFmpeg arguments", isOn: $project.ffmpeg.useCustom)
                 .disabled(!canEditCustomArguments)
             if project.ffmpeg.useCustom {
+                Text("Input options · before -i").font(.subheadline.bold())
+                TextField("Optional, e.g. -r 24000/1001", text: $project.ffmpeg.customInput, axis: .vertical)
+                    .font(.system(.callout, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .disabled(!canEditCustomArguments)
+                    .accessibilityLabel("FFmpeg input options")
+                Text("Input -r replaces video timestamps and can change speed or cause audio drift. It does not retime audio. The selected duration still caps output. Also supported here: -threads 0…16, -fflags +genpts and -noautorotate.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Output options · after -i").font(.subheadline.bold())
                 TextEditor(text: $project.ffmpeg.custom)
                     .font(.system(.caption, design: .monospaced))
                     .frame(minHeight: 120)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .disabled(!canEditCustomArguments)
-                Text("Output options only. Input, trim, duration and MP4 output path are supplied automatically.")
+                Text("Use output -r to convert frame rate by dropping or duplicating frames. Local Cut supplies the source, trim, duration and MP4 path.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             DisclosureGroup("FFmpeg command (when selected)") {

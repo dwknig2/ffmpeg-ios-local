@@ -62,7 +62,7 @@ struct OperationGraph: Codable, Sendable, Equatable {
         if recipe.engine == "FFmpeg" && o.useCustom {
             let tokens = try FFmpegOptions.tokenize(o.custom)
             guard !tokens.isEmpty else { throw StudioError.message("Missing expert output arguments.") }
-            try FFmpegOptions.validateCustomOutput(tokens)
+            try o.validateExpertOptions(tokens)
             nodes = graph + [Node(step: .expert, inputs: [0]), Node(step: .container, inputs: [1])]
             return
         }

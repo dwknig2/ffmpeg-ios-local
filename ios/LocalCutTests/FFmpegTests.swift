@@ -40,6 +40,39 @@ final class FFmpegTests: XCTestCase {
                            "Audio filters must preserve synchronization with the encoded video")
         }
     }
+    func testExpertInputAndOutputRatesHaveDistinctScopes() throws {
+        var options = try JSONDecoder().decode(FFmpegOptions.self, from: Data(#"{"custom":"-r 30 -c:v libx264 -an","useCustom":true}"#.utf8))
+        let source = URL(fileURLWithPath: "/one file.mp4")
+        let output = URL(fileURLWithPath: "/staged.mp4")
+        func command() throws -> [String] {
+            try options.arguments(input: source, output: output, start: 2, duration: 10, crop: .original, position: 0.5)
+        }
+        XCTAssertEqual(options.customInput, "")
+        XCTAssertEqual(try command().prefix(5), ["-y", "-ss", "2.0", "-i", source.path])
+        options.customInput = "-threads 2 -r '24000/1001' -fflags +genpts -noautorotate"
+        XCTAssertEqual(try command(), ["-y", "-ss", "2.0", "-threads", "2", "-r", "24000/1001", "-fflags", "+genpts",
+                                      "-noautorotate", "-i", source.path, "-t", "10.0", "-r", "30", "-c:v", "libx264", "-an", output.path])
+        options.customInput = "-r 29.97"
+        XCTAssertEqual(try options.inputArguments(), ["-r", "2997/100"])
+        options.useCustom = false
+        XCTAssertFalse(try command().contains("2997/100"))
+    }
+
+    func testInputScopeCannotAddInputsOutputsOrOverrideTrim() throws {
+        var options = FFmpegOptions()
+        options.useCustom = true
+        options.custom = "-c:v libx264 -an"
+        for text in ["-r", "-r 0", "-r -12", "-r 1/0", "-r 1.2.3", "-r 2147483648", "-r 24 -r:v 30",
+                     "-r 30 -i extra.mov", "-r 25 extra.mp4", "-f concat", "-ss 8", "-t 3", "-threads 17",
+                     "-fflags +discardcorrupt", "-vf scale=320:-2", "-protocol_whitelist file", "-r '25 -i bad'"] {
+            options.customInput = text
+            XCTAssertThrowsError(try options.inputArguments(), text)
+        }
+        options.customInput = "-r 30"
+        XCTAssertThrowsError(try options.validateExpertOptions(["-c:v", "copy"]))
+        XCTAssertThrowsError(try options.validateExpertOptions(["-codec:v", "copy"]))
+    }
+
     func testArgumentsAndCustomQuoting() throws {
         var options = FFmpegOptions()
         options.encoder = "VideoToolbox"; options.codec = "HEVC"; options.bitrate = 6000

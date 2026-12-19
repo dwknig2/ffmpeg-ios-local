@@ -27,6 +27,16 @@ final class StudioSceneDelegate: UIResponder, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: StudioView(composition: .shared))
         self.window = window
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-exercise-menus") {
+            let project = EditingProject()
+            project.ffmpeg.useCustom = true
+            window.rootViewController = UIHostingController(rootView: Form {
+                AdvancedFFmpegControls(project: project, isFFmpegSelected: true, canEditCustomArguments: true,
+                    canInspect: false, isInspecting: false, commandPreview: { "" }, engineLog: { "" }, onInspect: {})
+            })
+        }
+        #endif
         window.makeKeyAndVisible()
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-exercise-render") {

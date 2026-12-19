@@ -433,7 +433,7 @@ struct FFmpegOptions: Codable {
     /// A single owned output is essential to staging. Reject extra operands,
     /// scripts, secondary inputs and options/filters capable of writing other files.
     static func validateCustomOutput(_ arguments: [String]) throws {
-        let flags: Set<String> = ["-an", "-vn", "-sn", "-dn", "-shortest"]
+        let flags = outputSwitches
         let values: Set<String> = ["-map", "-c:v", "-c:a", "-codec:v", "-codec:a", "-b:v", "-b:a",
             "-crf", "-preset", "-tune", "-profile:v", "-level:v", "-pix_fmt", "-r", "-s", "-ar", "-ac",
             "-threads", "-filter_threads", "-movflags", "-tag:v", "-vf", "-af", "-map_metadata",
@@ -475,18 +475,39 @@ struct FFmpegOptions: Codable {
         return parts.map { String($0.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)[0]).trimmingCharacters(in: .whitespaces) }
     }
 
+    static let outputSwitches: Set<String> = ["-an", "-vn", "-sn", "-dn", "-shortest"]
+
+    struct Token {
+        let value: String
+        let range: Range<String.Index>
+    }
+
     static func tokenize(_ text: String) throws -> [String] {
-        var args: [String] = [], word = "", quote: Character?, escaped = false, started = false
-        for c in text {
-            if escaped { word.append(c); escaped = false; started = true; continue }
-            if c == "\\" && quote != "'" { escaped = true; started = true; continue }
+        try tokensWithRanges(text).map(\.value)
+    }
+
+    /// Preserve original quoting and whitespace when a menu edits one option.
+    static func tokensWithRanges(_ text: String) throws -> [Token] {
+        var args: [Token] = [], word = "", quote: Character?, escaped = false
+        var start: String.Index?
+        func endWord(_ end: String.Index) {
+            if let begin = start { args.append(Token(value: word, range: begin..<end)) }
+            word = ""
+            start = nil
+        }
+        for index in text.indices {
+            let c = text[index]
+            if escaped { word.append(c); escaped = false; continue }
+            if quote == nil && c.isWhitespace { endWord(index); continue }
+            if start == nil { start = index }
+            if c == "\\" && quote != "'" { escaped = true; continue }
             if let q = quote { if c == q { quote = nil } else { word.append(c) }; continue }
-            if c == "\"" || c == "'" { quote = c; started = true; continue }
-            if c.isWhitespace { if started { args.append(word); word = ""; started = false } }
-            else { word.append(c); started = true }
+            if c == "\"" || c == "'" { quote = c; continue }
+            word.append(c)
         }
         guard quote == nil && !escaped else { throw StudioError.message("Close all quotes and remove trailing backslashes.") }
-        if started { args.append(word) }; return args
+        endWord(text.endIndex)
+        return args
     }
     static func display(_ args: [String]) -> String { "ffmpeg " + args.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ") }
 }

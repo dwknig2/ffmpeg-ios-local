@@ -56,3 +56,21 @@ Use AVFoundation/AVKit for source inspection, playback, crop/trim and the system
 When AVFoundation rejects an imported video, Local Cut now attempts a temporary FFmpeg H.264/AAC proxy for AVPlayer preview while retaining the imported original path for FFmpeg export. Apple export is unavailable for that item. This fallback requires enough time and storage to transcode the source; it is not a universal in-place decoder.
 
 FFmpeg version decision (2026-12-02): the bundled package is built from FFmpegKitNext v9.0.2 source at pinned commit `9f04bf1e3c97def70b98e198cb80a57b43ef5b45`, patched to use upstream FFmpeg n9.1. GitHub Actions run 46880455463 qualified arm64 device/simulator XCFrameworks, the app simulator suite, an unsigned device build, and IPA framework verification. The user confirmed the FFmpeg 9.1 build works on an iPhone on 2026-12-02. The app retains the native AVFoundation/VideoToolbox route and uses FFmpeg for compatibility and advanced processing.
+
+### Expert input options and menus
+
+Choose **Export → FFmpeg → Advanced FFmpeg → Use custom FFmpeg arguments**. From Build 16, choose **Input frame rate**, **Decoder threads**, **Missing timestamps** and **Input rotation** from the menus. With a blank output field, choose an H.264 or HEVC preset with AAC or video only, then set **Output frame rate** if needed. No typing is required. To remove a rate override, select **Use source timestamps** or **No rate override** in its own menu.
+
+The two fields introduced in Build 15 have separate scopes. Both are saved per recording. Existing recipes open with a blank input field and unchanged output text. The FFmpeg command preview shows the effective order.
+
+| Field | Example | Effect |
+| --- | --- | --- |
+| Input options · before -i | `-r 24000/1001` | Regenerate video timestamps from a constant input clock. Playback speed and duration can change. |
+| Output options · after -i | `-c:v libx264 -an` | Re-encode the video and omit audio. |
+| Alternative output options | `-r 30 -c:v libx264 -an` | Request 30 fps at output, allowing frame duplication or dropping. |
+
+Use a fraction for exact NTSC rates. Decimal 29.97 means 2997/100. Input options accept `-r` or `-r:v`, `-threads` or `-threads:v` with 0–16 decoder threads, `-fflags +genpts` and `-noautorotate`. Each input option may appear once. Do not include a filename, `-i`, trim options or an output path. Specify output options separately. Input `-r` requires video re-encoding.
+
+The order is `-ss START [input options] -i ORIGINAL -t LIMIT [output options] STAGED.mp4`. The original seek time and selected output duration limit still apply. Test renders cap output at ten seconds. Slowing the input can therefore cut off later frames. Input `-r` does not stretch audio or resample audio samples. Audio can drift unless you remove it or explicitly adjust it. Review a test render and the actual frame timing before relying on a retimed export. Source playback remains on its original clock.
+
+This is the iOS expert path for identified 8-bit SDR sources. It preserves staged publication and full output integrity checks. It makes no timing-preservation claim for custom filters or rates. Apple, standard FFmpeg recipes and browser commands ignore the iOS expert input field.

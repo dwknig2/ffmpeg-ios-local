@@ -1,6 +1,24 @@
 import XCTest
 
 final class LaunchTests: XCTestCase {
+    func testInputRateMenuUpdatesManualOptionsWithoutTyping() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-exercise-menus"]
+        app.launch()
+        let menu = app.descendants(matching: .any)["Input frame rate"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 20))
+        menu.tap()
+        let choice = app.buttons["15 fps"].firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.tap()
+        let field = app.descendants(matching: .any)["expertInputText"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "-r 15")
+        menu.tap()
+        app.buttons["Use source timestamps"].firstMatch.tap()
+        XCTAssertNotEqual(field.value as? String, "-r 15")
+    }
+
     func testLocalTransportAndCancellationRespondDuringRender() {
         let app = XCUIApplication()
         app.launchArguments = ["-exercise-render"]

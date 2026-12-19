@@ -149,13 +149,19 @@ final class FFmpegService {
         defer {
             sessionID = nil
             jobID = nil
-            Self.release(id)
+            if Self.activeJob == id { RenderTrace.current?.native("Native work ended") }
+            if let trace = RenderTrace.current, Self.activeJob == id, cancelled || Task.isCancelled {
+                trace.afterCleanup { Self.release(id) }
+            } else {
+                Self.release(id)
+            }
         }
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
             let waiting = Self.activeJob != nil
             if waiting { RenderTrace.current?.queue(true) }
             await Self.acquire(id)
+            if Self.activeJob == id { RenderTrace.current?.native("Native slot acquired") }
             if waiting { RenderTrace.current?.queue(false) }
             try Task.checkCancellation()
             guard !cancelled else { throw CancellationError() }

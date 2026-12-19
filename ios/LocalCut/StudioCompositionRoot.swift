@@ -25,8 +25,8 @@ final class StudioCompositionRoot {
         if let owner = playback.route.canvasID, !canvasSessions.contains(owner) {
             playback.selectCanvas(canvasSessions.sorted().first)
         } else if active && canvasSessions.count == 1 && playback.route.canvasID == nil &&
-                    !playback.route.externalVideo && !playback.route.airPlayAudio && !playback.route.mirrored {
-            playback.selectCanvas(id)
+                    !playback.prefersNativeRoute && !playback.route.externalVideo && !playback.route.airPlayAudio && !playback.route.mirrored {
+            playback.selectCanvas(id, automatic: true)
         }
     }
 

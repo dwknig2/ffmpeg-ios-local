@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Observation
 import UIKit
+import OSLog
 
 struct PlaybackRoute: Equatable {
     var externalVideo = false
@@ -48,7 +49,15 @@ final class PlaybackController {
     private(set) var time: Double = 0
     private(set) var duration: Double = 0
     private(set) var isScrubbing = false
-    private(set) var route = PlaybackRoute()
+    @ObservationIgnored private let routeLog = Logger(subsystem: "com.dwknig2.LocalCut", category: "Routing")
+    // A picker request may precede the audio and external-video notifications.
+    private(set) var prefersNativeRoute = false
+    private var automaticCanvas = false
+    private(set) var route = PlaybackRoute() {
+        didSet {
+            if route != oldValue { routeLog.info("Route changed to \(self.route.label, privacy: .public)") }
+        }
+    }
     var isExternalPlayback: Bool { route.externalVideo }
     @ObservationIgnored private var videoRouteObserver: NSKeyValueObservation?
     @ObservationIgnored private var routeObservers: [NSObjectProtocol] = []
@@ -146,11 +155,14 @@ final class PlaybackController {
     }
 
     func prepareNativeRoute() {
+        prefersNativeRoute = true
         selectCanvas(nil)
         try? AVAudioSession.sharedInstance().setActive(true)
     }
 
-    func selectCanvas(_ id: String?) {
+    func selectCanvas(_ id: String?, automatic: Bool = false) {
+        if id != nil { prefersNativeRoute = false }
+        automaticCanvas = automatic && id != nil
         route.canvasID = id
         player.allowsExternalPlayback = id == nil
         refreshExternalPlaybackState()
@@ -339,6 +351,11 @@ final class PlaybackController {
     }
 
     func updateRoute(video: Bool, audio: Bool, mirrored: Bool) {
+        if mirrored || (automaticCanvas && (audio || video)) {
+            automaticCanvas = false
+            route.canvasID = nil
+            if !player.allowsExternalPlayback { player.allowsExternalPlayback = true }
+        }
         let next = PlaybackRoute(externalVideo: video, airPlayAudio: audio, mirrored: mirrored, canvasID: route.canvasID)
         if route != next { route = next }
     }

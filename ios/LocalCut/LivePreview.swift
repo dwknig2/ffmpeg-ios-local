@@ -185,7 +185,8 @@ final class LivePreviewCoordinator {
                 .outputColorSpace: CGColorSpace(name: CGColorSpace.itur_709)!, .workingFormat: CIFormat.RGBAh.rawValue])
         } else { context = CIContext() }
 
-        return try await withCheckedThrowingContinuation { continuation in
+        let preparation = ApplePreparation<AVMutableVideoComposition>()
+        let composition = try await preparation.value { complete in
             AVMutableVideoComposition.videoComposition(
                 with: asset,
                 applyingCIFiltersWithHandler: { request in
@@ -198,22 +199,19 @@ final class LivePreviewCoordinator {
                     request.finish(with: image, context: context)
                 },
                 completionHandler: { composition, error in
-                    if let error {
-                        continuation.resume(throwing: error)
-                    } else if let composition {
-                        composition.renderSize = Self.outputSize(geometry.size, rotation: settings.rotation)
-                        if color != nil {
-                            composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
-                            composition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
-                            composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
-                        }
-                        continuation.resume(returning: composition)
-                    } else {
-                        continuation.resume(throwing: StudioError.message("AVFoundation could not prepare a live preview."))
-                    }
+                    if let error { complete(.failure(error)) }
+                    else if let composition { complete(.success(composition)) }
+                    else { complete(.failure(StudioError.message("AVFoundation could not prepare a live preview."))) }
                 }
             )
         }
+        composition.renderSize = Self.outputSize(geometry.size, rotation: settings.rotation)
+        if color != nil {
+            composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+            composition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+            composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+        }
+        return composition
     }
 
     private static func cropAndNormalize(_ image: CIImage, mode: CropMode, position: Double) -> CIImage {
@@ -346,5 +344,32 @@ extension OperationGraph {
             }
         }
         return LivePreviewSettings(crop: crop, cropPosition: position, exportEngine: recipe.engine, options: options)
+    }
+}
+
+/// Only for read-only preparation. No file writer or native execution lease is
+/// abandoned if the system delays a callback beyond cancellation.
+@MainActor
+final class ApplePreparation<Value> {
+    private var pending: CheckedContinuation<Value, Error>?
+
+    func value(_ start: (@escaping (Result<Value, Error>) -> Void) -> Void) async throws -> Value {
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                pending = continuation
+                start { [weak self] result in
+                    Task { @MainActor in self?.resolve(result) }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in self.resolve(.failure(CancellationError())) }
+        }
+    }
+
+    private func resolve(_ result: Result<Value, Error>) {
+        let continuation = pending
+        pending = nil
+        continuation?.resume(with: result)
     }
 }

@@ -30,10 +30,16 @@ final class RenderCoordinator {
     @ObservationIgnored var stageObserver: ((RenderTrace.Stage) -> Void)?
     private(set) var stage: RenderTrace.Stage = .staging
     private(set) var stageStarted = Date()
+    private(set) var scanBytes = 0
+    @ObservationIgnored private var activeTrace: RenderTrace?
+
+    func reportScan(_ bytes: Int) { scanBytes = bytes }
+
     private(set) var cancellationRequested = false
 
     func entered(_ stage: RenderTrace.Stage) {
         self.stage = stage
+        scanBytes = 0
         stageStarted = Date()
         if stage != .cleanup { progress = 0 }
         stageObserver?(stage)
@@ -82,9 +88,11 @@ final class RenderCoordinator {
                 lastOutcome = completedArtifact?.job.id == job.id ? .published : (cancellationRequested || Task.isCancelled ? .cancelled : .failed)
                 activeJob = nil
                 isExporting = false
+                activeTrace = nil
                 execution = nil
             }
             let trace = RenderTrace(job.id, owner: self)
+            activeTrace = trace
             let task = Task { @MainActor in
                 await RenderTrace.$current.withValue(trace) { await run(job, trace: trace) }
             }
@@ -175,6 +183,7 @@ final class RenderCoordinator {
         guard activeJob?.id == jobID, !cancellationRequested, stage != .cleanup, completedArtifact?.job.id != jobID else { return }
         cancellationRequested = true
         status = "Cancelling… Waiting for the current stage to stop."
+        activeTrace?.native("Cancellation requested")
         execution?.cancel()
         if let exporter {
             exporter.cancelExport()
@@ -235,7 +244,11 @@ final class RenderCoordinator {
 
         do {
             let preset = recipe.codec == "HEVC" ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
-            let compatible = await AVAssetExportSession.determineCompatibility(ofExportPreset: preset, with: asset, outputFileType: .mp4)
+            let compatible = try await ApplePreparation<Bool>().value { complete in
+                AVAssetExportSession.determineCompatibility(ofExportPreset: preset, with: asset, outputFileType: .mp4) {
+                    complete(.success($0))
+                }
+            }
             try checkOwnership(job)
             guard compatible else {
                 throw StudioError.message("This encoder preset is unavailable for the source. Try H.264.")

@@ -14,6 +14,61 @@ final class ExecutionOwnershipTests: XCTestCase {
         }
     }
 
+    func testReadOnlyPreparationCancelsWithoutCallbackAndIgnoresLateDuplicates() async throws {
+        var callback: ((Result<Bool, Error>) -> Void)?
+        let task = Task { try await ApplePreparation<Bool>().value { callback = $0 } }
+        try await until { callback != nil }
+        task.cancel()
+        do { _ = try await task.value; XCTFail("Expected cancellation") } catch is CancellationError {}
+        callback?(.success(true))
+        callback?(.failure(CancellationError()))
+        let retried = try await ApplePreparation<Bool>().value { $0(.success(true)) }
+        XCTAssertTrue(retried)
+    }
+
+    func testCancelledNativeSlotHeldThroughRenderCleanup() async throws {
+        let runner = ControlledRunner()
+        let svc = FFmpegService(runner: runner)
+        let other = FFmpegService(runner: runner)
+        let playback = PlaybackController()
+        let renderer = RenderCoordinator(library: MediaLibraryStore(playback: playback), project: EditingProject(), playback: playback)
+        let trace = RenderTrace(UUID(), owner: renderer)
+        let first = Task {
+            try await RenderTrace.$current.withValue(trace) { try await svc.execute(["one"]) }
+        }
+        try await until { runner.calls.count == 1 }
+        let second = Task { try await other.execute(["two"]) }
+        try await until { other.isQueued }
+        svc.cancel()
+        runner.calls[0].finish(255, "")
+        do { try await first.value; XCTFail("Expected cancellation") } catch is CancellationError {}
+        trace.transition(.cleanup)
+        XCTAssertTrue(other.isQueued)
+        trace.finish()
+        try await until { runner.calls.count == 2 }
+        runner.calls[1].finish(0, "")
+        try await second.value
+    }
+
+    func testMidDigestCancellationStopsBeforeSecondChunk() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data(repeating: 0, count: 3 * 1_048_576).write(to: file)
+        let digest = Task.detached {
+            var updates = 0
+            do {
+                _ = try ArtifactStorage.digest(file) { _ in
+                    updates += 1
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+                return -1
+            } catch is CancellationError { return updates }
+        }
+        let updates = try await digest.value
+        XCTAssertEqual(updates, 1)
+        _ = try ArtifactStorage.digest(file)
+    }
+
     func testMissingCallbackRequiresIndependentTerminationBeforeRetry() async throws {
         let runner = ControlledRunner()
         let svc = FFmpegService(runner: runner)

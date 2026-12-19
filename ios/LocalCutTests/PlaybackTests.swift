@@ -36,12 +36,36 @@ final class PlaybackTests: XCTestCase {
         root.canvas("b", active: true)
         XCTAssertTrue(player.allowsExternalPlayback)
         XCTAssertNil(playback.route.canvasID)
+        root.canvas("c", active: true)
+        root.canvas("c", active: false)
+        XCTAssertNil(playback.route.canvasID)
         root.toggleCanvas()
         XCTAssertEqual(playback.route.canvasID, "b")
         root.canvas("b", active: false)
         XCTAssertTrue(player.allowsExternalPlayback)
         XCTAssertTrue(playback.player === player)
         XCTAssertTrue(player.currentItem === item)
+    }
+
+    func testAirPlayNotificationWinsOverAutomaticCanvasInEitherOrder() {
+        let playback = PlaybackController()
+        let root = StudioCompositionRoot(playback: playback, library: MediaLibraryStore(playback: playback),
+                                         project: EditingProject(), captions: CaptionStore())
+        root.canvas("first", active: true)
+        XCTAssertFalse(playback.player.allowsExternalPlayback)
+        playback.updateRoute(video: false, audio: true, mirrored: false)
+        XCTAssertTrue(playback.player.allowsExternalPlayback)
+        XCTAssertNil(playback.route.canvasID)
+        root.canvas("first", active: false)
+        playback.prepareNativeRoute()
+        playback.updateRoute(video: false, audio: false, mirrored: false)
+        root.canvas("second", active: true)
+        XCTAssertNil(playback.route.canvasID)
+        root.toggleCanvas()
+        XCTAssertEqual(playback.route.canvasID, "second")
+        playback.updateRoute(video: false, audio: false, mirrored: true)
+        XCTAssertTrue(playback.player.allowsExternalPlayback)
+        XCTAssertNil(playback.route.canvasID)
     }
 
     func testSourceAndOutputUseOnePlayerAndSelectionSwapsItems() {

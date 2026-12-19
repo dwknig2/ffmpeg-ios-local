@@ -34,11 +34,11 @@ struct NativeRoutePicker: UIViewRepresentable {
     final class Coordinator: NSObject, AVRoutePickerViewDelegate {
         let playback: PlaybackController
         init(_ playback: PlaybackController) { self.playback = playback }
-        @MainActor func routePickerViewWillBeginPresentingRoutes(_ routePickerView: AVRoutePickerView) {
-            playback.prepareNativeRoute()
+        func routePickerViewWillBeginPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+            Task { @MainActor [playback] in playback.prepareNativeRoute() }
         }
-        @MainActor func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) {
-            playback.refresh()
+        func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+            Task { @MainActor [playback] in playback.refresh() }
         }
     }
     func makeCoordinator() -> Coordinator { Coordinator(playback) }

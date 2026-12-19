@@ -144,6 +144,9 @@ struct RenderActivity: View {
                     HStack {
                         if renderer.cancellationRequested { Text(renderer.stage.rawValue) }
                         Text(renderer.stageStarted, style: .timer).monospacedDigit()
+                        if renderer.scanBytes > 0 && !renderer.cancellationRequested {
+                            Text("Report " + ByteCountFormatter.string(fromByteCount: Int64(renderer.scanBytes), countStyle: .file))
+                        }
                     }.font(.caption)
                 }
                 Spacer()

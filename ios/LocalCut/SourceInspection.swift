@@ -54,9 +54,14 @@ extension SourceInspection {
     static func analyzeFrames(_ url: URL, timeline: TimelinePass? = nil) async throws -> [Int: CadenceEvidence] {
         let report = FileManager.default.temporaryDirectory.appendingPathComponent("lcut-frames-\(UUID().uuidString).txt")
         defer { try? FileManager.default.removeItem(at: report) }
+        let scan = RenderTrace.current?.monitorScan(report)
+        defer { scan?.cancel() }
         let service = FFmpegService(runner: NativeFFmpegRunner(.scan))
         try await service.execute(["-v", "error", "-protocol_whitelist", "file", "-i", url.path,
             "-show_frames", "-show_entries", "frame=stream_index,pts,pkt_dts,duration,color_transfer,color_primaries,color_space,color_range,pix_fmt:frame_side_data=side_data_type,red_x,red_y,green_x,green_y,blue_x,blue_y,white_point_x,white_point_y,min_luminance,max_luminance,max_content,max_average", "-of", "compact=p=0:nk=0", "-o", report.path])
+        scan?.cancel()
+        try Task.checkCancellation()
+        RenderTrace.current?.native("Parsing decoded frame records")
         let parsing = Task.detached(priority: .utility) { try parseFrames(report, timeline: timeline) }
         return try await withTaskCancellationHandler { try await parsing.value } onCancel: { parsing.cancel() }
     }

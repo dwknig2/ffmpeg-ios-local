@@ -72,16 +72,24 @@ final class ExecutionOwnershipTests: XCTestCase {
     func testActiveProbeInterruptsBeforeEndOfFiniteInputAndReleasesWorker() async throws {
         let report = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: report) }
+        // Exercise the production compact report shape. A PTS-only CSV can
+        // buffer thousands of frames before the first observable write.
         let service = FFmpegService(runner: NativeFFmpegRunner(.scan))
         let task = Task {
             try await service.execute(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=60:duration=1800",
-                                       "-show_frames", "-show_entries", "frame=pts", "-of", "csv=p=0", "-o", report.path])
+                                       "-show_frames", "-show_entries", "frame=stream_index,pts,pkt_dts,duration,color_transfer,color_primaries,color_space,color_range,pix_fmt",
+                                       "-of", "compact=p=0:nk=0", "-o", report.path])
         }
         do {
-            try await until { ((try? report.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 0 }
+            try await until {
+                let attributes = try? FileManager.default.attributesOfItem(atPath: report.path)
+                return ((attributes?[.size] as? NSNumber)?.intValue ?? 0) > 0
+            }
         } catch {
             task.cancel()
-            _ = try? await task.value
+            do { try await task.value }
+            catch is CancellationError {}
+            catch { throw error }
             throw error
         }
         task.cancel()

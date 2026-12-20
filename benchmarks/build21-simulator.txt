@@ -1,0 +1,3 @@
+LCUT008B mode=dup seconds=0.102897750000011 changedAnchors=0 digest=d39ae34f1a9a32dca1422b5c88f55248479498b681f1eab74ba1b8d726b07b6a
+LCUT008B mode=blend seconds=0.10113520833334633 changedAnchors=0 digest=ca775d0ec23739681058e84c8efa8522c38a0fdf5f8c5c75e4befffaf6c96f69
+LCUT008B mode=mci seconds=0.20472174999997605 changedAnchors=0 digest=d4d7becaf5cec6f69eef59700538c469979f5cfe63053387aa725ec36675bb0a

@@ -1,5 +1,14 @@
 # Local Cut — rebuild handoff
 
+## Build 21 · Photos input and LCUT-008 feasibility
+
+[CI 50615502145](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50615502145) passed 142 unit and 5 UI tests at bff6df2472081a23f4fa2c9b963374d7d3d50540. [Unsigned IPA 17362128540](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50615502145/artifacts/17362128540) · [test results 17362287905](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50615502145/artifacts/17362287905).
+
+- ZIP SHA-256 `16818f4043c2d76c9cfcf2e27f041885fccc683a6177b8b5c635b5fc74f8c1bf`
+- IPA SHA-256 `94609966b037bde8830bb611cd9def3b6064741eaf9d76cde467b6045b64f780`
+
+Choose Import from Photos or Files at launch or use + in the editor. Build 19 qualified the 008A baseline. Build 20 qualified separate picker presentations and file transfer. Build 21 confirmed the bundled interpolation modes in tests. Motion compensation led the synthetic matrix, with high CPU and memory costs at 1080p. 008C remains closed pending real recordings and sustained device measurements. No production interpolation or new acceleration. Build 18 remains the physically validated development rollback. LCUT-011 captured clean rebuild inputs. Historical binary correspondence, application licensing and durable distribution arrangements remain open. Keep PR #6 draft and preserve its base. See [benchmarks](docs/LCUT-008.md) and [source evidence](docs/LCUT-011.md).
+
 ## Build 18 · LCUT-006D · physical retest passed 13/13
 
 Build 17 failed the engine-only switch on device. Build 18 moves engine selection to the editing workspace and evaluates proposed changes through the execution planner. Apple requires explicit CFR for variable timing. FFmpeg preservation remains available for qualified sources. Each engine retains its settings. Source evidence is cached for the selected recording and verified again at export.

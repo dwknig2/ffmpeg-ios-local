@@ -31,10 +31,10 @@ Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven
 | LCUT-013 | Artifact validation | Implemented; automated gate passed at 7d32591 in run 49518023592 (86 unit + 1 UI); [evidence and limits](LCUT-013-VERIFICATION.md). HDR/color preservation remains LCUT-007 |
 | LCUT-007 | HDR/rational timing | A/B/C automated gates passed, Builds 8–10. Final suite 110 unit + 1 UI. [Evidence](LCUT-007-VERIFICATION.md) |
 | LCUT-006 | Typed operations/planner | Builds 11–13 passed sequential automated gates. [Evidence and limits](LCUT-006-VERIFICATION.md) |
-| LCUT-008 | Performance and interpolation | 008A measures the existing pipeline. 008B evaluates feasibility. 008C requires independent quality and resource evidence |
+| LCUT-008 | Performance and interpolation | [008A and 008B](LCUT-008.md) automated studies complete. 008C withheld pending camera and device qualification |
 | LCUT-009 | Metal qualification | Unqualified and inactive |
 | LCUT-010 | MPS/Core ML restoration | Unqualified and inactive |
-| LCUT-011 | Dependency/security/license governance | [Partial inventory and open release checks](DEPENDENCY-LEDGER.md) cover corresponding source, CI permissions and expert arguments |
+| LCUT-011 | Dependency/security/license governance | [Source capture and isolated CI permissions](LCUT-011.md) implemented. Distribution approval and historical source correspondence remain open |
 
 ## Verification
 
@@ -69,3 +69,9 @@ The primary workspace owns engine selection. EditingProject saves an active prof
 EditorCapabilities retains one source descriptor and bounded decoded summaries for the current selection generation and file revision. Source replacement or mutation invalidates evidence. Only relevant paths wait for codec-specific VideoToolbox evidence. EditorChoices evaluates candidate changes through OperationGraph and ExecutionPlan.build using those summaries. Apple also requires a playable original and an available MP4 preset. Editor projections never authorize writing.
 
 RenderCoordinator checks the captured recipe and revision again. RenderPolicy independently inspects the original and resolves the immutable plan with job-owned URLs. Full artifact validation, streaming digest, cancellation and exclusive publication remain required. See [Build 18 verification](LCUT-006D-VERIFICATION.md).
+
+## LCUT-008 · Measurement and synthesis boundary
+
+Build 18 closed the engine compatibility, routing and cancellation remediation gate on the 13 reported checks. Subsequent device coverage remains build-specific. Both Photos and Files imports enter the same owned library and selection lifecycle. Photos requests a video file in the current representation. Only the temporary app copy moves to library storage.
+
+Render traces retain bounded performance summaries without paths or frame data. The measurements do not relax validation, source ownership or publication. Input reinterpretation, drop/duplicate CFR conversion and frame synthesis are distinct policies. Only the test harness exercises synthesis. Any production proposal must bind output ticks to original source PTS, identify repeated and synthesized samples, enforce cut and tail handling and qualify resource limits before enabling a graph node, planner adapter or editor option.

@@ -52,3 +52,7 @@ Qualification source 4741305908d9933337276a60b57ee1afb9caa539 adds ios/enable_pr
 ## Build 18 — LCUT-006D
 
 [Run 50550932489](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50550932489) retained the existing promoted dependency. Independent inspection of artifact 17335791167 matched all eight framework binaries to the CycloneDX v3 SHA-256 inventory and verified the bundled notices. See [Build 18 package evidence](LCUT-006D-VERIFICATION.md). LCUT-011 licensing and corresponding-source obligations remain open.
+
+## LCUT-011 independent follow-up
+
+The [source capture, clean rebuild and distribution assessment](LCUT-011.md) and [both-slice inventory](LCUT-011-INVENTORY.json) supersede the earlier workflow permission and native inventory notes. Action pins, isolated publication permissions, actual checkout verification and archive capture are implemented. The historical binary correspondence and licensing gates remain open. The application still uses the package with SHA-256 bec7735684c0ca2a0b145b9808f86ecd6e3fb239ca5e8c71f5f98706838827a7.

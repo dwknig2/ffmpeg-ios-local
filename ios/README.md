@@ -10,7 +10,7 @@ The workflow generates the Xcode project with XcodeGen, runs simulator geometry/
 
 ## Included
 
-- Files import with security-scoped, coordinated copying; persistent local library.
+- Choose Import from Photos or Import from Files on launch. In the editor, tap + and select Photos or Files. Photos offers one video at a time, preferring the current representation. The app copies the selected file into its own library for local processing. An iCloud-only video may need a download.
 - AVPlayer playback and source dimensions/duration.
 - Start/end trim controls and playhead marks.
 - Original, landscape, portrait and square crops; vertical crop positioning; orientation-aware, even-pixel export sizing.

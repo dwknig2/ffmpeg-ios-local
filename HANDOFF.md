@@ -1,6 +1,6 @@
 # Local Cut — rebuild handoff
 
-## Build 18 · LCUT-006D · physical retest pending
+## Build 18 · LCUT-006D · physical retest passed 13/13
 
 Build 17 failed the engine-only switch on device. Build 18 moves engine selection to the editing workspace and evaluates proposed changes through the execution planner. Apple requires explicit CFR for variable timing. FFmpeg preservation remains available for qualified sources. Each engine retains its settings. Source evidence is cached for the selected recording and verified again at export.
 
@@ -9,7 +9,7 @@ Build 17 failed the engine-only switch on device. Build 18 moves engine selectio
 - ZIP SHA-256 `755340b3b73c01a5544aac400b2624bac3eebb6fefdc013afb4d79e897a93056`
 - IPA SHA-256 `92c17eabd3e16f01ff530c3be773f634a5583a8b2ff9a19c4b5ae0174aa41732`
 
-Repeat the engine-only change on the original recording and complete the route, cancellation and retry checklist. Production optical flow and new acceleration work stay suspended. LCUT-011 remains open. Keep PR #6 draft with its existing nonmergeable base. See [verification](docs/LCUT-006D-VERIFICATION.md) and [device checklist](docs/DEVICE-VALIDATION.md).
+The owner passed all 13 checks on device, including both engines on the original Android recording, FFmpeg settings restoration, AirPlay without mirroring, cancellation and retry. No observations were recorded. This closes the reported remediation gate. LCUT-011 remains open. Keep PR #6 draft with its existing nonmergeable base. See [verification](docs/LCUT-006D-VERIFICATION.md) and [device results](docs/DEVICE-VALIDATION.md).
 
 ## Build 17 automated checkpoint — 2026-12-19
 

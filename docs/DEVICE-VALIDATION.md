@@ -32,7 +32,31 @@ Automated remediation candidate 390acb5cb0ba73d24f2600cb5f222aa780168860, run 50
 
 The owner changed FFmpeg to Apple with the other settings at their defaults and rendering failed. The recording's timing, color tags, codec, device model, OS and error log were unavailable. The editor allowed a combination without resolving the source and target together. The specific rejected criterion on that device remains unknown. Build 17 source 918a55049a714347114d6378d0d99a904f099b71 passed automated run 50428295488.
 
-## Local Cut 0.3.0 Build 18 — physical qualification pending
+## Local Cut 0.3.0 Build 18 — physical retest passed 13/13
+
+The project owner reported all 13 checks passed. No additional observations were recorded. Device model, OS version and receiver were unspecified.
+
+Build 18 reference · ae3fbaa6f4d6dd4c724b6d62440579e544bc54d1 · [CI 50550932489](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50550932489) · [unsigned IPA artifact 17335791167](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50550932489/artifacts/17335791167). The unsigned IPA SHA-256 is `92c17eabd3e16f01ff530c3be773f634a5583a8b2ff9a19c4b5ae0174aa41732`. The installed copy was identified by build number.
+
+| Area | Owner-reported check | Result |
+| --- | --- | --- |
+| Engine | Engine selection appears in the primary editor | PASS |
+| Engine | Original problematic Android recording imports | PASS |
+| Engine | FFmpeg renders with compatible defaults | PASS |
+| Engine | Switching to Apple disables incompatible settings or explicitly resolves them | PASS |
+| Engine | Apple renders with compatible settings | PASS |
+| Engine | Switching back restores previous FFmpeg settings | PASS |
+| Playback | AirPlay carries audio and video without Screen Mirroring | PASS |
+| Playback | Local playback controls remain available during AirPlay | PASS |
+| Playback | Disconnecting AirPlay restores local playback | PASS |
+| Rendering | Source inspection cancels successfully | PASS |
+| Rendering | Active render cancels successfully | PASS |
+| Rendering | Cancelled render retries successfully | PASS |
+| Rendering | Previously hanging operations complete or report actionable errors | PASS |
+
+### Extended checklist for future regression testing
+
+The pass covers the 13 results above. Retain the wider checklist for additional coverage, including PiP, independent displays, HDR and long-clip performance.
 
 1. Repeat the engine-only change on the original recording. Record device, OS, source properties, preset, any displayed conflict and final outcome. With a supported uniform 8-bit limited Rec.709 H.264 fixture, switch directly to Apple, test render, export, play and share.
 2. With a variable-rate Android recording, verify FFmpeg preservation. Apple must require an explicit compatible clock. Check duration and cadence, then switch back and confirm the original FFmpeg timing.

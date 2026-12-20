@@ -35,7 +35,7 @@ The planner tests use synthetic stream descriptors and decoded timestamp sequenc
 - 7c3fbb041fb9e35e3aab34febb719b4693377b1e added conflict resolutions, revision handling and end-to-end regressions. [Run 50549769554](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50549769554) failed with one failure in 139 unit tests. All four UI tests passed including the engine-only switch. The active probe cancellation test timed out awaiting the first observable report write. Test bundle 17335102049. This run did not produce a candidate.
 - ae3fbaa6f4d6dd4c724b6d62440579e544bc54d1 changed only that test. PTS-only CSV can buffer many frames before the first filesystem write. The test now uses compact frame fields like the production scan and checks file attributes directly. It reports worker errors on timeout. The exact scheduling and buffering on the failed runner are unknown. The five-second guard, 108,000-frame workload, active cancellation, partial output bounds and real worker retry remain in place.
 
-## Build 18 · LCUT-006D · physical retest pending
+## Build 18 · LCUT-006D · physical retest passed 13/13
 
 Build 17 failed the engine-only switch on device. Build 18 moves engine selection to the editing workspace and evaluates proposed changes through the execution planner. Apple requires explicit CFR for variable timing. FFmpeg preservation remains available for qualified sources. Each engine retains its settings. Source evidence is cached for the selected recording and verified again at export.
 
@@ -44,12 +44,12 @@ Build 17 failed the engine-only switch on device. Build 18 moves engine selectio
 - ZIP SHA-256 `755340b3b73c01a5544aac400b2624bac3eebb6fefdc013afb4d79e897a93056`
 - IPA SHA-256 `92c17eabd3e16f01ff530c3be773f634a5583a8b2ff9a19c4b5ae0174aa41732`
 
-Repeat the engine-only change on the original recording and complete the route, cancellation and retry checklist. Production optical flow and new acceleration work stay suspended. LCUT-011 remains open. Keep PR #6 draft with its existing nonmergeable base.
+The owner passed all 13 checks on device, including both engines on the original Android recording, FFmpeg settings restoration, AirPlay without mirroring, cancellation and retry. No observations were recorded. This closes the reported remediation gate. LCUT-011 remains open. Keep PR #6 draft with its existing nonmergeable base.
 
-Job 155979704932 completed the debug simulator tests, unsigned iPhoneOS build and packaging. The active probe test passed in 0.323 s. The UI engine switch test passed on a synthetic uniform source. The original failing recording was unavailable. Test results ZIP SHA-256 dc58e588b4e5e368d7a80f4754778ac83fd1a8654f3de19091231557d03a5f35.
+Job 155979704932 completed the debug simulator tests, unsigned iPhoneOS build and packaging. The active probe test passed in 0.323 s. The UI engine switch test passed on a synthetic uniform source. The original failing recording was unavailable to CI. Test results ZIP SHA-256 dc58e588b4e5e368d7a80f4754778ac83fd1a8654f3de19091231557d03a5f35.
 
 Both successful runs were independently downloaded and checked for ZIP digest, CRC, IPA integrity, version 0.3.0 Build 18, ARM64, primary and external scene delegates, notices and exact executable hashes of the eight embedded frameworks. Neither app contained an embedded provisioning profile, app signature resources or simulator fixture flags.
 
 ## Open gates
 
-Follow the [physical checklist](DEVICE-VALIDATION.md). Build 4 of v0.2.1 remains the accepted rollback. LCUT-008, LCUT-009, LCUT-010, production optical flow and new acceleration work remain suspended. LCUT-011 licensing and corresponding-source work remains open.
+See the [device results and extended checklist](DEVICE-VALIDATION.md). Build 4 of v0.2.1 remains the accepted rollback. The device retest clears the reported defect prerequisite for subsequent work. Production optical flow and new acceleration still require separate qualification. LCUT-011 licensing and corresponding-source work remains open.

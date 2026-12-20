@@ -1,0 +1,177 @@
+import AVFoundation
+import CoreVideo
+
+/// The route is fixed from immutable input evidence. A native failure never
+/// starts a second validator or authorizes a compatibility retry.
+@MainActor
+struct NativeArtifactValidator: ArtifactValidating {
+    static func supports(_ job: RenderJob) -> Bool {
+        guard job.backend == .apple, job.recipe.codec == "H.264", job.policy?.appleRate != nil,
+              let source = job.descriptor, source.isNative, let v = source.video,
+              v.codec.value == "h264", v.bitDepth.value == 8, v.range.value == "tv",
+              v.primaries.value == "bt709", v.transfer.value == "bt709", v.matrix.value == "bt709",
+              v.sideData.value == nil, v.decoded?.firstPTS == 0,
+              source.audio == nil || source.audio?.codec.value == "aac" else { return false }
+        return true
+    }
+
+    func validate(_ job: RenderJob) async throws -> RenderArtifact {
+        try Task.checkCancellation()
+        try job.verifySource()
+        guard Self.supports(job), let source = job.descriptor, let policy = job.policy,
+              let rate = policy.appleRate, job.encoderDigest != nil else {
+            throw StudioError.message("Missing native validation contract or writer digest.")
+        }
+        let trace = RenderTrace.current
+        try trace?.begin(.outputFrames)
+        let output = try await NativeInspection.read(job.stagedURL, selection: job.selection, validating: rate) {
+            trace?.report($0, during: .outputFrames)
+        }
+        try trace?.begin(.integrity)
+        var report = ArtifactValidator.evaluate(job: job, source: source, output: output)
+        try policy.validateColor(output.video, report: &report)
+        guard let video = output.video, let decoded = video.decoded, let clock = video.timeBase.value,
+              let first = decoded.firstPTS, let last = video.scanProfile?.endPTS else {
+            throw StudioError.message("Incomplete decoded video evidence.")
+        }
+        let expected = try TimelinePass.nanos(job.recipe.renderTicks(test: job.test), MediaRatio(1, 1_000_000)!)
+        let period = try TimelinePass.nanos(1, rate.frameDuration)
+        let tick = try TimelinePass.nanos(1, clock)
+        let coverage = try TimelinePass.nanos(decoded.count, rate.frameDuration)
+        let end = try TimelinePass.nanos(last, clock)
+        let valid = first == 0 && decoded.classification != .malformed &&
+            decoded.count == video.timing.count && decoded.count == video.scanProfile?.decodedUnits &&
+            video.timing.missingPTS == 0 && video.timing.discontinuities == 0 &&
+            abs(coverage - expected) <= period + 1000 && abs(end - expected) <= tick + 1_000_000
+        report.record("decoded timeline", valid ? .passed : .failed, required: true,
+            "Compressed/decoded \(video.timing.count)/\(decoded.count), start \(first), end \(end) ns vs \(expected), grid \(rate)")
+        let tags = video.decodedColor
+        let observed = tags?["primaries"] == "bt709" && tags?["transfer"] == "bt709" && tags?["matrix"] == "bt709"
+        report.record("decoded format", observed && video.decodedPixelFormat == "420v" && video.sideData.value == nil
+            ? .passed : .indeterminate, required: true, "Expected 420v Rec.709, got \(video.decodedPixelFormat ?? "unknown") \(tags ?? [:])")
+        report.record("display transform", video.displayTransform == [1,0,0,1,0,0] ? .passed : .failed,
+            required: true, "Output pixels must have identity display transform")
+        report.record("audio presence", (source.audio == nil) == (output.audio == nil) ? .passed : .failed,
+            required: true, "Match original audio presence")
+        if let audio = output.audio {
+            guard let audioClock = audio.timeBase.value, let hz = audio.sampleRate.value,
+                  let channels = audio.channels.value, let start = audio.decoded?.firstPTS,
+                  let tail = audio.scanProfile?.endPTS, let units = audio.scanProfile?.decodedUnits,
+                  let pcmBase = MediaRatio(1, Int64(hz)) else {
+                throw StudioError.message("Missing PCM coverage.")
+            }
+            let a = try TimelinePass.nanos(start, audioClock)
+            let b = try TimelinePass.nanos(tail, audioClock)
+            let span = try TimelinePass.nanos(units, pcmBase)
+            let padding = try TimelinePass.nanos(2048, pcmBase)
+            let ok = audio.codec.value == "aac" && channels > 0 && audio.decoded?.classification != .malformed &&
+                abs(b - expected) <= padding && abs(b - a - span) <= padding
+            report.record("PCM coverage", ok ? .passed : .failed, required: true,
+                "AAC \(hz) Hz, \(channels) channels, PCM \(units) samples, \(a)...\(b) ns, expected end \(expected)")
+        }
+        try policy.validateOffset(job, source: source, output: output, sourceFrames: policy.sourceFrames,
+                                  frames: output.decodedFrames, report: &report)
+        report.record("decode integrity", .passed, required: true, "All compressed and decoded readers completed with sample data")
+        report.record("decoder concealment", .indeterminate,
+            "AVAssetReader cannot certify absence of concealed errors. Check framing, coverage and writer digest separately.")
+        return try await ArtifactValidator.finish(job, source: source, output: output, report: report,
+            provider: "AVAssetReader / Core Media / Core Video")
+    }
+}
+
+extension NativeInspection {
+    static func checkPosition(_ pts: Int64?, duration: Int64?, scale: Int32, rate: MediaRatio,
+                              timing: CadenceEvidence, previousEnd: Int64?, video: Bool) throws {
+        guard let pts, let duration, duration > 0, let clock = MediaRatio(1, Int64(scale)) else {
+            throw StudioError.message("Missing decoded position or duration.")
+        }
+        let actual = try TimelinePass.nanos(pts, clock)
+        let tick = try TimelinePass.nanos(1, clock)
+        if video {
+            let grid = try TimelinePass.nanos(timing.count, rate.frameDuration)
+            guard abs(actual - grid) <= tick + 1 else {
+                throw StudioError.message("Frame \(timing.count) off grid: \(actual) vs \(grid) ns.")
+            }
+        }
+        if let previousEnd {
+            let previous = try TimelinePass.nanos(previousEnd, clock)
+            guard abs(actual - previous) <= tick + 1 else {
+                throw StudioError.message("Decoded \(video ? "video" : "audio") discontinuity: \(actual) vs \(previous) ns.")
+            }
+        }
+    }
+
+    static func validatePayload(_ sample: CMSampleBuffer, decoded: Bool, video: Bool, info: TrackInfo) throws {
+        if decoded && video {
+            guard let image = CMSampleBufferGetImageBuffer(sample),
+                  CVPixelBufferGetWidth(image) == info.width.value, CVPixelBufferGetHeight(image) == info.height.value,
+                  CVPixelBufferGetPlaneCount(image) == 2, CMSampleBufferGetNumSamples(sample) == 1 else {
+                throw StudioError.message("Missing or inconsistent decoded video planes.")
+            }
+            return
+        }
+        guard let data = CMSampleBufferGetDataBuffer(sample), CMBlockBufferGetDataLength(data) > 0 else {
+            throw StudioError.message("Missing media payload.")
+        }
+        if !video {
+            if decoded {
+                guard let format = CMSampleBufferGetFormatDescription(sample),
+                      let pcm = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
+                      pcm.mFormatID == kAudioFormatLinearPCM, pcm.mBytesPerFrame > 0,
+                      Int(exactly: pcm.mSampleRate) == info.sampleRate.value,
+                      Int(pcm.mChannelsPerFrame) == info.channels.value,
+                      CMBlockBufferGetDataLength(data) / Int(pcm.mBytesPerFrame) >= CMSampleBufferGetNumSamples(sample)
+                else { throw StudioError.message("Incomplete decoded PCM payload.") }
+            }
+            return
+        }
+        guard let length = info.nalLength, [1,2,4].contains(length), CMSampleBufferGetNumSamples(sample) == 1 else {
+            throw StudioError.message("Unknown AVC sample framing.")
+        }
+        let size = CMBlockBufferGetDataLength(data)
+        var offset = 0, slice = false
+        var header = [UInt8](repeating: 0, count: length + 1)
+        while offset < size {
+            try Task.checkCancellation()
+            guard size - offset > length, header.withUnsafeMutableBytes({ bytes in
+                CMBlockBufferCopyDataBytes(data, atOffset: offset, dataLength: length + 1, destination: bytes.baseAddress!)
+            }) == noErr else { throw StudioError.message("Truncated AVC header.") }
+            let bytes = header.prefix(length).reduce(0) { ($0 << 8) | Int($1) }
+            let type = header[length] & 31
+            guard bytes > 0, bytes <= size - offset - length, header[length] & 128 == 0,
+                  [1,5,6,7,8,9,12].contains(type) else { throw StudioError.message("Invalid AVC unit.") }
+            if type == 1 || type == 5 {
+                guard bytes > 1 else { throw StudioError.message("Empty AVC slice.") }
+                slice = true
+            }
+            offset += length + bytes
+        }
+        guard slice else { throw StudioError.message("AVC picture has no coded slice.") }
+    }
+
+    static func validateContainer(_ url: URL, container: MovieBoxes) throws {
+        guard container.format.value != nil else { throw StudioError.message("Missing MP4 file type.") }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        let end = try file.seekToEnd()
+        var offset: UInt64 = 0
+        var movies = 0, media = 0
+        while offset < end {
+            try Task.checkCancellation()
+            try file.seek(toOffset: offset)
+            guard let head = try file.read(upToCount: 8), head.count == 8 else { throw StudioError.message("Short MP4 header.") }
+            let type = String(decoding: head.suffix(4), as: UTF8.self)
+            var size = head.prefix(4).reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+            if size == 1 {
+                guard let more = try file.read(upToCount: 8), more.count == 8 else { throw StudioError.message("Short large MP4 box.") }
+                size = more.reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+                guard size >= 16 else { throw StudioError.message("Invalid large MP4 box.") }
+            }
+            guard size >= 8, size <= end - offset, type != "moof" else { throw StudioError.message("Invalid or truncated MP4 box.") }
+            if type == "moov" { movies += 1 }
+            if type == "mdat" { media += 1 }
+            offset += size
+        }
+        guard movies == 1, media > 0 else { throw StudioError.message("Missing media or ambiguous movie header.") }
+    }
+}

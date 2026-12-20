@@ -123,6 +123,11 @@ struct ArtifactValidator: ArtifactValidating {
     nonisolated init() {}
     func validate(_ job: RenderJob) async throws -> RenderArtifact {
         try Task.checkCancellation()
+        if NativeArtifactValidator.supports(job) { return try await NativeArtifactValidator().validate(job) }
+        return try await validateCompatibility(job)
+    }
+
+    func validateCompatibility(_ job: RenderJob) async throws -> RenderArtifact {
         // Inspect the original even if its background descriptor was not ready at capture.
         let source = try await SourceInspection.read(job.source, selection: job.selection)
         guard source.revision == job.revision else { throw StudioError.message("Source revision changed.") }
@@ -157,6 +162,15 @@ struct ArtifactValidator: ArtifactValidating {
                 trace?.report(elapsed / job.recipe.renderDuration(test: job.test), during: .integrity)
             })
         report.record("decode integrity", .passed, required: true, "Complete A/V decode without reported errors; not a fidelity comparison")
+        return try await Self.finish(job, source: source, output: output, report: report,
+            provider: "FFprobe/FFmpeg " + FFmpegService.version)
+    }
+
+    static func finish(_ job: RenderJob, source: SourceDescriptor, output: SourceDescriptor,
+                       report initial: ArtifactValidationReport, provider: String) async throws -> RenderArtifact {
+        let trace = RenderTrace.current
+        var report = initial
+        guard report.accepted else { throw ArtifactValidationError(report: report) }
         try trace?.begin(.hashing)
         let hashing = Task.detached(priority: .utility) {
             try ArtifactStorage.digest(job.stagedURL) { portion in
@@ -167,10 +181,19 @@ struct ArtifactValidator: ArtifactValidating {
             try await hashing.value
         } onCancel: { hashing.cancel() }
         try Task.checkCancellation()
+        try job.verifySource()
+        guard try RenderJob.Revision(source: job.stagedURL) == output.revision else {
+            throw StudioError.message("Staged output changed during validation.")
+        }
+        if let digest = job.encoderDigest {
+            report.record("encoder bytes", digest == hash ? .passed : .failed, required: true,
+                "Compare SHA-256 at writer completion and after decoding")
+            guard report.accepted else { throw ArtifactValidationError(report: report) }
+        }
         report.record("file and SHA-256", .passed, required: true, "Nonempty regular file; streaming SHA-256")
         let artifact = RenderArtifact(job: job, source: source, output: output, report: report, bytes: bytes, sha256: hash,
             applicationVersion: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "unknown") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") ?? "unknown"))",
-            processingEngineVersion: "\(job.backend.rawValue); inspection \(job.descriptor?.isNative == true ? "AVAssetReader" : "FFprobe"); validation FFprobe/FFmpeg; OS \(ProcessInfo.processInfo.operatingSystemVersionString); FFmpeg \(FFmpegService.version)")
+            processingEngineVersion: "\(job.backend.rawValue); inspection \(job.descriptor?.isNative == true ? "AVAssetReader" : "FFprobe"); validation \(provider); OS \(ProcessInfo.processInfo.operatingSystemVersionString)")
         try trace?.begin(.sealing)
         try await Task.detached(priority: .utility) { try ArtifactStorage.seal(artifact) }.value
         try Task.checkCancellation()

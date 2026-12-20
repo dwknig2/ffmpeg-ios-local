@@ -31,6 +31,15 @@ struct RenderJob: Identifiable, Sendable, Codable {
     let backend: Backend
     let test: Bool
     let destination: URL
+    private(set) var encoderDigest: String?
+
+    /// Capture the finished writer's bytes before handing staging to the validator.
+    func recordingEncoderDigest() async throws -> Self {
+        try Task.checkCancellation()
+        var copy = self
+        copy.encoderDigest = try ArtifactStorage.digest(stagedURL).1
+        return copy
+    }
 
     init(selection: MediaSelection, source: URL, proxyDuration: Double?,
          recipe: Recipe, test: Bool, folder: URL, descriptor: SourceDescriptor? = nil, id: UUID = UUID(), policy: RenderPolicy? = nil) throws {

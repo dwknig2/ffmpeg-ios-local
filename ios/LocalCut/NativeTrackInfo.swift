@@ -75,6 +75,7 @@ extension NativeInspection {
         var sampleRate: Evidence<Int> = .unknown
         var channels: Evidence<Int> = .unknown
         var layout: Evidence<String> = .unknown
+        var nalLength: Int?
         var side: [String] = []
 
         init(_ format: CMFormatDescription, container: MovieBoxes, transform: CGAffineTransform?) throws {
@@ -137,6 +138,7 @@ extension NativeInspection {
                     }
                 }
             } else if codec == "h264", config.count >= 4, config[0] == 1 {
+                if config.count > 4 { nalLength = Int(config[4] & 3) + 1 }
                 let id = Int(config[1])
                 let names = [66:"Baseline",77:"Main",88:"Extended",100:"High"]
                 profile = .observed(names[id] ?? "AVC profile \(id)")

@@ -71,6 +71,7 @@ struct SourceDescriptor: Sendable, Codable {
     struct Stream: Sendable, Codable {
         // Optional for existing persisted descriptors. The decoder's output
         // format is never used as proof of the encoded source depth or tags.
+        var scanProfile: NativeInspection.Profile?
         var decoded: CadenceEvidence?
         var decodedPixelFormat: String?
         var decodedColor: [String: String]?

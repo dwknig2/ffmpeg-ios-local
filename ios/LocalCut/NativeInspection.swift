@@ -6,7 +6,7 @@ import Foundation
 enum NativeInspection {
     typealias Progress = @MainActor @Sendable (Double) -> Void
 
-    static func read(_ url: URL, selection: MediaSelection,
+    static func read(_ url: URL, selection: MediaSelection, validating rate: MediaRatio? = nil,
                      progress: @escaping Progress = { _ in }) async throws -> SourceDescriptor {
         try Task.checkCancellation()
         guard url.isFileURL else { throw StudioError.message("Expected a local recording.") }
@@ -21,6 +21,7 @@ enum NativeInspection {
         }
         let selected = video + audio
         let container = try MovieBoxes.inspect(url)
+        if rate != nil { try validateContainer(url, container: container) }
         var streams: [SourceDescriptor.Stream] = []
         for (index, track) in selected.enumerated() {
             try Task.checkCancellation()
@@ -45,16 +46,20 @@ enum NativeInspection {
             let transform = track.mediaType == .video ? try await track.load(.preferredTransform) : nil
             let info = try TrackInfo(format, container: container, transform: transform)
             let total = Double(selected.count * 2)
-            let compressed = try await scan(asset, track, decoded: false,
+            let compressed = try await scan(asset, track, decoded: false, rate: rate,
                 scale: scale, range: range, info: info) { fraction in
                 progress((Double(index * 2) + fraction) / total)
             }
             var stream = SourceDescriptor.Stream(native: info, index: index, trackID: track.trackID,
                 scale: scale, range: range, samples: compressed.timing)
-            let decoded = try await scan(asset, track, decoded: true,
+            let decoded = try await scan(asset, track, decoded: true, rate: rate,
                 scale: scale, range: range, info: info) { fraction in
                 progress((Double(index * 2 + 1) + fraction) / total)
             }
+            stream.scanProfile = Profile(compressed: compressed.elapsed,
+                video: index == 0 ? decoded.elapsed - decoded.attachments : 0,
+                pcm: index == 0 ? 0 : decoded.elapsed, attachments: decoded.attachments,
+                decodedUnits: decoded.units, endPTS: decoded.end)
             stream.decoded = decoded.timing
             stream.decodedPixelFormat = decoded.pixel
             stream.decodedColor = decoded.color
@@ -89,16 +94,27 @@ enum NativeInspection {
         func cancel() { reader.cancelReading() }
     }
 
+    struct Profile: Codable, Sendable {
+        let compressed, video, pcm, attachments: Double
+        let decodedUnits: Int64
+        let endPTS: Int64?
+    }
+
     private struct Scan {
+        var elapsed = 0.0
+        var attachments = 0.0
+        var units: Int64 = 0
+        var end: Int64?
         var timing: CadenceEvidence
         var pixel: String?
         var color: [String: String]?
     }
 
     private static func scan(_ asset: AVAsset, _ track: AVAssetTrack,
-                             decoded: Bool, scale: Int32, range: CMTimeRange, info: TrackInfo,
+                             decoded: Bool, rate: MediaRatio?, scale: Int32, range: CMTimeRange, info: TrackInfo,
                              progress: @escaping Progress) async throws -> Scan {
         try Task.checkCancellation()
+        let started = ProcessInfo.processInfo.systemUptime
         let reader = try AVAssetReader(asset: asset)
         let interrupt = Interrupt(reader)
         let video = track.mediaType == .video
@@ -129,11 +145,16 @@ enum NativeInspection {
                     guard let sample = output.copyNextSampleBuffer() else { return false }
                     if CMSampleBufferGetNumSamples(sample) == 0 { return true }
                     guard CMSampleBufferDataIsReady(sample) else { throw StudioError.message("Sample data unavailable.") }
+                    if rate != nil {
+                        try validatePayload(sample, decoded: decoded, video: video, info: info)
+                    }
+                    if decoded { result.units += Int64(CMSampleBufferGetNumSamples(sample)) }
                     if decoded && video {
                         guard let image = CMSampleBufferGetImageBuffer(sample) else {
                             throw StudioError.message("Missing decoded image.")
                         }
                         let pixel = fourCC(CVPixelBufferGetPixelFormatType(image))
+                        let before = ProcessInfo.processInfo.systemUptime
                         let tags = colorTags { key in
                             CVBufferCopyAttachment(image, key, nil) as? String
                         }
@@ -147,6 +168,7 @@ enum NativeInspection {
                         }
                         result.pixel = pixel
                         result.color = tags
+                        result.attachments += ProcessInfo.processInfo.systemUptime - before
                     }
                     // PCM is delivered in buffers. Encoded packets may share one
                     // CMSampleBuffer, so visit each timing entry individually.
@@ -177,6 +199,17 @@ enum NativeInspection {
                             || (timing.duration.isNumeric && duration == nil) {
                             throw StudioError.message("Track clock cannot exactly express decode time or duration.")
                         }
+                        if decoded {
+                            if let rate {
+                                try checkPosition(pts, duration: duration, scale: scale, rate: rate,
+                                    timing: result.timing, previousEnd: result.end, video: video)
+                            }
+                            if let pts, let duration {
+                                let sum = pts.addingReportingOverflow(duration)
+                                guard !sum.overflow else { throw StudioError.message("Invalid sample end.") }
+                                result.end = sum.partialValue
+                            }
+                        }
                         result.timing.consume(pts: pts, dts: dts, duration: duration)
                     }
                     return true
@@ -195,6 +228,7 @@ enum NativeInspection {
             guard reader.status == .completed, result.timing.count > 0 else {
                 throw reader.error ?? StudioError.message("Incomplete native scan.")
             }
+            result.elapsed = ProcessInfo.processInfo.systemUptime - started
             await progress(1)
             try Task.checkCancellation()
             return result

@@ -23,8 +23,14 @@ struct RenderPolicy: Codable, Sendable {
         let source: SourceDescriptor
         let trace = RenderTrace.current
         if target == .apple && request.descriptor?.isNative != false {
-            source = try await NativeInspection.read(request.source, selection: request.selection) {
-                trace?.report($0, during: .sourceInspection)
+            try request.verifySource()
+            if let cached = request.descriptor, cached.selection == request.selection,
+               cached.revision == request.revision, cached.streams.allSatisfy({ $0.scanProfile != nil && $0.decoded?.scope == .decodedWholeStream }) {
+                source = cached
+            } else {
+                source = try await NativeInspection.read(request.source, selection: request.selection) {
+                    trace?.report($0, during: .sourceInspection)
+                }
             }
         } else {
             source = try await SourceInspection.read(request.source, selection: request.selection)
@@ -199,6 +205,12 @@ extension RenderPolicy {
         report.record("decoded timeline", timing == nil ? .notApplicable : (video == nil ? .indeterminate :
             (video?.classification == .malformed ? .failed : .passed)), required: timing != nil,
             "\(video?.count ?? 0) frames. Source inspection \(inspectionSeconds)s, output scan \(elapsed)s. One output tick plus 1 ns rounding.")
+        try validateOffset(job, source: source, output: output, sourceFrames: sourceFrames, frames: frames, report: &report)
+    }
+
+    func validateOffset(_ job: RenderJob, source: SourceDescriptor, output: SourceDescriptor,
+                        sourceFrames: [Int: CadenceEvidence], frames: [Int: CadenceEvidence],
+                        report: inout ArtifactValidationReport) throws {
         guard timing != nil, let audio = output.audio, let original = source.audio else {
             report.record("decoded A/V offset", .notApplicable, "No standard A/V pair")
             return

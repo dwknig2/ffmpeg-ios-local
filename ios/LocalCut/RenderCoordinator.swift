@@ -168,14 +168,16 @@ final class RenderCoordinator {
         try checkOwnership(job)
         try RenderTrace.current?.begin(.validation)
         status = "Validating output…"
-        let artifact = try await validator.validate(job)
+        let finished = NativeArtifactValidator.supports(job) ? try await job.recordingEncoderDigest() : job
+        try checkOwnership(finished)
+        let artifact = try await validator.validate(finished)
         try RenderTrace.current?.begin(.publication)
         // No suspension from final ownership check through rename and UI commit.
         try checkOwnership(job)
         guard artifact.job.id == job.id else { throw StudioError.message("Validation belongs to another job.") }
         try ArtifactStorage.publish(artifact)
         completedArtifact = artifact
-        completedJob = job
+        completedJob = artifact.job
         result = job.destination
         progress = 1
     }

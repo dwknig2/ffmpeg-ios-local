@@ -169,6 +169,8 @@ final class LivePreviewCoordinator {
     }
 
     static func makeComposition(asset: AVAsset, settings: LivePreviewSettings, color: ColorExecution? = nil) async throws -> AVMutableVideoComposition {
+        let measurementStart = ProcessInfo.processInfo.systemUptime
+        defer { PerformanceSample.logDuration("preview composition", from: measurementStart) }
         let tracks = try await asset.loadTracks(withMediaType: .video)
         guard let track = tracks.first else { throw StudioError.message("No video track for live preview.") }
         let naturalSize = try await track.load(.naturalSize)

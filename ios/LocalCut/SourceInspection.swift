@@ -10,6 +10,8 @@ enum SourceInspection {
 
     @MainActor
     static func read(_ url: URL, selection: MediaSelection) async throws -> SourceDescriptor {
+        let measurementStart = ProcessInfo.processInfo.systemUptime
+        defer { PerformanceSample.logDuration("source metadata", from: measurementStart) }
         guard url.isFileURL else { throw StudioError.message("Expected a local import.") }
         let revision = try RenderJob.Revision(source: url)
         let runner = NativeFFmpegRunner(.probe)
@@ -62,7 +64,15 @@ extension SourceInspection {
         scan?.cancel()
         try Task.checkCancellation()
         RenderTrace.current?.native("Parsing decoded frame records")
-        let parsing = Task.detached(priority: .utility) { try parseFrames(report, timeline: timeline, inspecting: inspecting) }
+        let trace = RenderTrace.current
+        let parsing = Task.detached(priority: .utility) {
+            let result = try parseFrames(report, timeline: timeline, inspecting: inspecting)
+            if let trace {
+                let bytes = PerformanceSample.temporaryBytes(timeline?.job.stagingDirectory, report: report)
+                await trace.observeStorage(bytes)
+            }
+            return result
+        }
         return try await withTaskCancellationHandler { try await parsing.value } onCancel: { parsing.cancel() }
     }
 

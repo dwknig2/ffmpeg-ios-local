@@ -557,6 +557,8 @@ final class RenderCoordinatorTests: XCTestCase {
                 }
             }
             let result = await renderer.export(test: true)
+            let latency = try XCTUnwrap(renderer.lastPerformance?.cancellationToCleanup)
+            print("LCUT008A cancel=\(target.rawValue) seconds=\(latency)")
             let job = try XCTUnwrap(transaction, "Did not reach \(target) · \(renderer.status)")
             XCTAssertNil(result)
             XCTAssertTrue(cleaned)
@@ -612,7 +614,43 @@ final class RenderCoordinatorTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
     }
 
-    private func makeEditor(variable: Bool = false, pq: Bool = false, markers: Bool = false, validator: any ArtifactValidating = ArtifactValidator(), capture: ((MediaLibraryStore) -> Void)? = nil) async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
+    func testShortAndLongRenderPerformanceBaseline() async throws {
+        for seconds in [3, 120] {
+            var selected: MediaLibraryStore?
+            let (renderer, project, _, source) = try await makeEditor(seconds: seconds, capture: { selected = $0 })
+            defer { try? FileManager.default.removeItem(at: source) }
+            let library = try XCTUnwrap(selected)
+            let asset = try XCTUnwrap(library.asset)
+            let editor = EditorCapabilities(library: library, project: project)
+            let start = ProcessInfo.processInfo.systemUptime
+            editor.refresh()
+            await editor.waitForChecks()
+            let checked = ProcessInfo.processInfo.systemUptime
+            XCTAssertTrue(editor.choices.canRender, editor.choices.conflict ?? "")
+            project.codec = "H.264"
+            project.ffmpeg.brightness = 0.05
+            let settings = LivePreviewSettings(crop: project.crop, cropPosition: project.cropPosition,
+                exportEngine: project.exportEngine, options: project.ffmpeg)
+            _ = try await LivePreviewCoordinator.makeComposition(asset: asset, settings: settings)
+            let preview = ProcessInfo.processInfo.systemUptime - checked
+            let result = await renderer.export(test: false)
+            let file = try XCTUnwrap(result, renderer.status)
+            defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            XCTAssertEqual(renderer.lastOutcome, .published)
+            let sample = try XCTUnwrap(renderer.lastPerformance)
+            for stage in RenderTrace.Stage.allCases where stage != .queue {
+                XCTAssertNotNil(sample.stages[stage.rawValue], stage.rawValue)
+            }
+            XCTAssertGreaterThan(sample.peakResidentBytes, 0)
+            XCTAssertGreaterThan(sample.peakTemporaryBytes, 0)
+            XCTAssertGreaterThan(sample.heartbeatCount, 2)
+            XCTAssertNil(sample.cancellationToCleanup)
+            let json = try JSONEncoder().encode(sample)
+            print("LCUT008A seconds=\(seconds) preflight=\(checked - start) preview=\(preview) \(String(decoding: json, as: UTF8.self))")
+        }
+    }
+
+    private func makeEditor(seconds: Int = 2, variable: Bool = false, pq: Bool = false, markers: Bool = false, validator: any ArtifactValidating = ArtifactValidator(), capture: ((MediaLibraryStore) -> Void)? = nil) async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
         let playback = PlaybackController()
         let library = MediaLibraryStore(playback: playback)
         let project = EditingProject()
@@ -630,7 +668,7 @@ final class RenderCoordinatorTests: XCTestCase {
             try await FFmpegService().execute([
                 "-y", "-f", "lavfi", "-i", markers ? "color=black:size=64x96:rate=12,drawbox=color=white:t=fill:enable='eq(n,6)'" : "testsrc2=size=64x96:rate=12",
                 "-f", "lavfi", "-i", markers ? "sine=frequency=1000:sample_rate=48000,adelay=625:all=1" : "sine=frequency=440:sample_rate=48000",
-                "-t", "2", "-vf", variable ? reference + ",select='not(eq(mod(n,5),2))'" : reference, "-fps_mode", "passthrough"] + encoding + [
+                "-t", String(seconds), "-vf", variable ? reference + ",select='not(eq(mod(n,5),2))'" : reference, "-fps_mode", "passthrough"] + encoding + [
                 "-color_range", "tv", "-c:a", "aac", source.path
             ])
             let item = MediaItem(id: UUID(), filename: filename, title: filename, imported: Date())

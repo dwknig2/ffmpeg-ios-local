@@ -300,6 +300,8 @@ final class MediaLibraryStore {
     }
 
     private func makePreviewProxy(from source: URL, service: FFmpegService) async throws -> URL {
+        let measurementStart = ProcessInfo.processInfo.systemUptime
+        defer { PerformanceSample.logDuration("preview proxy", from: measurementStart) }
         let folder = storage.appendingPathComponent("Previews", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let proxy = folder.appendingPathComponent("preview-\(UUID().uuidString).mp4")

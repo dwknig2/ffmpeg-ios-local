@@ -31,6 +31,7 @@ final class RenderCoordinator {
     private(set) var stage: RenderTrace.Stage = .staging
     private(set) var stageStarted = Date()
     private(set) var scanBytes = 0
+    @ObservationIgnored private(set) var lastPerformance: PerformanceSample?
     @ObservationIgnored private var activeTrace: RenderTrace?
 
     func reportScan(_ bytes: Int) { scanBytes = bytes }
@@ -113,6 +114,7 @@ final class RenderCoordinator {
     }
 
     private func run(_ job: RenderJob, trace: RenderTrace) async -> URL? {
+        trace.measure(job)
         let output: URL?
         do {
             try trace.begin(.staging)
@@ -151,6 +153,7 @@ final class RenderCoordinator {
         trace.transition(.cleanup)
         await Task.detached(priority: .utility) { ArtifactStorage.cleanup(job) }.value
         trace.finish()
+        lastPerformance = trace.complete()
         return output
     }
 
@@ -186,6 +189,7 @@ final class RenderCoordinator {
         guard activeJob?.id == jobID, !cancellationRequested, stage != .cleanup, completedArtifact?.job.id != jobID else { return }
         cancellationRequested = true
         status = "Cancelling… Waiting for the current stage to stop."
+        activeTrace?.cancelRequested()
         activeTrace?.native("Cancellation requested")
         execution?.cancel()
         if let exporter {

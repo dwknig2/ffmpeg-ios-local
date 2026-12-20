@@ -231,6 +231,8 @@ final class EditorCapabilities {
                 if token == current { checking = false; task = nil }
             }
             do {
+                let measurementStart = ProcessInfo.processInfo.systemUptime
+                defer { PerformanceSample.logDuration("editor preflight", from: measurementStart) }
                 await library.waitForInspection()
                 try Task.checkCancellation()
                 let revision = try RenderJob.Revision(source: url)

@@ -26,6 +26,64 @@ final class RenderTrace {
     private let log = Logger(subsystem: "com.dwknig2.LocalCut", category: "Render")
     private let id: String
     private weak var owner: RenderCoordinator?
+    private var sample = PerformanceSample()
+    private var heartbeat: Task<Void, Never>?
+    private var storage: Task<Void, Never>?
+    private var directory: URL?
+    private var origin = 0.0
+    private var lastTick = 0.0
+    private var cancelledAt: Double?
+
+    func measure(_ job: RenderJob) {
+        let folder = job.stagingDirectory
+        directory = folder
+        origin = ProcessInfo.processInfo.systemUptime
+        lastTick = origin
+        tick()
+        heartbeat = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                guard let self else { return }
+                self.tick()
+            }
+        }
+        storage = Task.detached(priority: .utility) { [weak self] in
+            while !Task.isCancelled {
+                let size = PerformanceSample.temporaryBytes(folder, report: nil)
+                guard let self else { return }
+                await self.observeStorage(size)
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+    }
+
+    private func tick() {
+        let now = ProcessInfo.processInfo.systemUptime
+        sample.longestMainActorGap = max(sample.longestMainActorGap, now - lastTick)
+        lastTick = now
+        sample.heartbeatCount += 1
+        sample.peakResidentBytes = max(sample.peakResidentBytes, PerformanceSample.residentBytes())
+    }
+
+    func cancelRequested() { cancelledAt = ProcessInfo.processInfo.systemUptime }
+
+    func observeStorage(_ bytes: Int64) {
+        sample.peakTemporaryBytes = max(sample.peakTemporaryBytes, bytes)
+    }
+
+    func complete() -> PerformanceSample {
+        heartbeat?.cancel()
+        storage?.cancel()
+        tick()
+        sample.seconds = lastTick - origin
+        sample.cancellationToCleanup = cancelledAt.map { lastTick - $0 }
+        if let bytes = try? JSONEncoder().encode(sample) {
+            let summary = String(decoding: bytes, as: UTF8.self)
+            log.info("\(self.id, privacy: .public) performance \(summary, privacy: .public)")
+        }
+        return sample
+    }
+
     private var stage = Stage.staging
     private var interrupted: Stage?
     private var started: TimeInterval?
@@ -74,6 +132,8 @@ final class RenderTrace {
         }
         guard let started else { return }
         let elapsed = ProcessInfo.processInfo.systemUptime - started
+        sample.stages[stage.rawValue, default: 0] += elapsed
+        self.started = nil
         log.info("\(self.id, privacy: .public) end \(self.stage.rawValue, privacy: .public) seconds=\(elapsed)")
     }
 
@@ -83,8 +143,10 @@ final class RenderTrace {
 
     func monitorScan(_ report: URL) -> Task<Void, Never> {
         let expected = stage
+        let folder = directory
         return Task.detached(priority: .utility) {
             while !Task.isCancelled {
+                await self.observeStorage(PerformanceSample.temporaryBytes(folder, report: report))
                 if let bytes = try? report.resourceValues(forKeys: [.fileSizeKey]).fileSize {
                     await self.updateScan(bytes, expected: expected)
                 }

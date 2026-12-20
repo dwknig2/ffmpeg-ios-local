@@ -31,14 +31,14 @@ Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven
 | LCUT-013 | Artifact validation | Implemented; automated gate passed at 7d32591 in run 49518023592 (86 unit + 1 UI); [evidence and limits](LCUT-013-VERIFICATION.md). HDR/color preservation remains LCUT-007 |
 | LCUT-007 | HDR/rational timing | A/B/C automated gates passed, Builds 8–10. Final suite 110 unit + 1 UI. [Evidence](LCUT-007-VERIFICATION.md) |
 | LCUT-006 | Typed operations/planner | Builds 11–13 passed sequential automated gates. [Evidence and limits](LCUT-006-VERIFICATION.md) |
-| LCUT-008 | Preview/persistence optimization | Suspended pending device remediation |
-| LCUT-009 | Metal qualification | Suspended pending device remediation |
-| LCUT-010 | MPS/Core ML restoration | Suspended pending device remediation |
+| LCUT-008 | Performance and interpolation | 008A measures the existing pipeline. 008B evaluates feasibility. 008C requires independent quality and resource evidence |
+| LCUT-009 | Metal qualification | Unqualified and inactive |
+| LCUT-010 | MPS/Core ML restoration | Unqualified and inactive |
 | LCUT-011 | Dependency/security/license governance | [Partial inventory and open release checks](DEPENDENCY-LEDGER.md) cover corresponding source, CI permissions and expert arguments |
 
 ## Verification
 
-No new tests, CI or physical-device results are claimed by this document. Existing 49/49 device acceptance applies only to v0.2.1 build 4. Verify new source against simulator suite, unsigned build and package checks before device testing; preserve exact commit and IPA digest. Test A→B→A, stale proxy success/failure and original metadata, caption generation invalidation, FFmpeg queued/running cancellation, callback ownership, retry and no leaks. A proxy duration remains a playback approximation until source timing mapping is implemented. Reconcile release documentation without changing the release tag. No release until the applicable gates pass and licensing obligations are resolved.
+The [Build 18 device retest](DEVICE-VALIDATION.md) passed all 13 owner checks at the e74ccec documentation checkpoint. The remediation gate is closed. Build 18 remains the development rollback candidate. Existing 49/49 device acceptance applies only to v0.2.1 build 4. Verify new source against simulator suite, unsigned build and package checks before device testing; preserve exact commit and IPA digest. Test A→B→A, stale proxy success/failure and original metadata, caption generation invalidation, FFmpeg queued/running cancellation, callback ownership, retry and no leaks. A proxy duration remains a playback approximation until source timing mapping is implemented. Reconcile release documentation without changing the release tag. No release until the applicable gates pass and licensing obligations are resolved.
 
 ## LCUT-013 build 7 implementation (automated gate passed)
 

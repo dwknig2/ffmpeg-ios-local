@@ -170,7 +170,7 @@ struct ArtifactValidator: ArtifactValidating {
         report.record("file and SHA-256", .passed, required: true, "Nonempty regular file; streaming SHA-256")
         let artifact = RenderArtifact(job: job, source: source, output: output, report: report, bytes: bytes, sha256: hash,
             applicationVersion: "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "unknown") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") ?? "unknown"))",
-            processingEngineVersion: "\(job.backend.rawValue); OS \(ProcessInfo.processInfo.operatingSystemVersionString); FFmpeg \(FFmpegService.version)")
+            processingEngineVersion: "\(job.backend.rawValue); inspection \(job.descriptor?.isNative == true ? "AVAssetReader" : "FFprobe"); validation FFprobe/FFmpeg; OS \(ProcessInfo.processInfo.operatingSystemVersionString); FFmpeg \(FFmpegService.version)")
         try trace?.begin(.sealing)
         try await Task.detached(priority: .utility) { try ArtifactStorage.seal(artifact) }.value
         try Task.checkCancellation()

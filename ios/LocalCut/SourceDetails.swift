@@ -23,11 +23,16 @@ struct SourceDetails: View {
                             LabeledContent("Start (ticks)", value: stream.startPTS.label)
                             LabeledContent("Duration (ticks)", value: stream.durationTicks.label)
                             if let decoded = stream.decoded {
+                                if let id = stream.trackID { LabeledContent("Track ID", value: String(id)) }
+                                LabeledContent("First compressed DTS", value: stream.timing.firstDTS.map { String($0) } ?? "Unknown")
                                 LabeledContent("Compressed samples", value: String(stream.timing.count))
                                 LabeledContent("Decoded buffers", value: String(decoded.count))
                                 LabeledContent("First decoded PTS", value: decoded.firstPTS.map { String($0) } ?? "Unknown")
                                 if let pixel = stream.decodedPixelFormat {
                                     LabeledContent("Decoder output", value: pixel)
+                                    if let tags = stream.decodedColor {
+                                        LabeledContent("Decoded tags", value: tags.keys.sorted().compactMap { tags[$0] }.joined(separator: " · "))
+                                    }
                                     LabeledContent("Rotation (°)", value: stream.rotation.label)
                                 }
                             }

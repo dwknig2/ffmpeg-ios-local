@@ -45,6 +45,13 @@ struct SourceDescriptor: Sendable, Codable {
     let streams: [Stream]
 
     var isNative: Bool { video?.timing.scope == .compressedWholeStream }
+    var needsAdditionalEvidence: Bool {
+        guard isNative, let video else { return false }
+        return video.sideData.value != nil || video.bitDepth.value == nil ||
+            video.pixelFormat.value == nil || video.color.classification == .unknown ||
+            video.range.value == nil || video.primaries.value == nil || video.matrix.value == nil
+    }
+
     var decodedFrames: [Int: CadenceEvidence] {
         Dictionary(uniqueKeysWithValues: streams.compactMap { stream in
             stream.decoded.map { (stream.index, $0) }
@@ -73,9 +80,10 @@ struct SourceDescriptor: Sendable, Codable {
         let index: Int
         let kind, codec, profile, pixelFormat: Evidence<String>
         let width, height, bitDepth: Evidence<Int>
-        var averageRate, nominalRate, timeBase: Evidence<MediaRatio>
+        private(set) var averageRate: Evidence<MediaRatio>
+        let nominalRate, timeBase: Evidence<MediaRatio>
         let startPTS, durationTicks: Evidence<Int64>
-        var cadence: Evidence<String>
+        private(set) var cadence: Evidence<String>
         let timing: CadenceEvidence
         let primaries, transfer, matrix, range, hdr: Evidence<String>
         let sideData: Evidence<[String]>

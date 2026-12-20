@@ -107,8 +107,12 @@ struct CapabilityNotice: View {
                     }
                 } else {
                     let fixes = capabilities.choices.resolutions
-                    if !fixes.isEmpty {
+                    let additional = capabilities.evidence?.source.needsAdditionalEvidence == true
+                    if additional || !fixes.isEmpty {
                         Menu("Resolve") {
+                            if additional {
+                                Button("Inspect missing details with FFprobe") { capabilities.retry(compatibility: true) }
+                            }
                             ForEach(fixes.indices, id: \.self) { index in
                                 Button(fixes[index].0) {
                                     let next = fixes[index].1

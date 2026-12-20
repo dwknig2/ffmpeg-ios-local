@@ -132,6 +132,9 @@ struct ExecutionPlan: Codable, Sendable {
               evidence.scope == .decodedWholeStream, evidence.count > 0, video.timeBase.value != nil else {
             throw StudioError.message("Missing current whole-stream evidence or video clock. Reinspect the source.")
         }
+        if source.isNative, video.sideData.value != nil {
+            throw StudioError.message("Additional HDR metadata requires explicit compatibility inspection.")
+        }
         let mappings = try map(graph, target: target, hasAudio: source.audio != nil)
         let options = recipe.options
         let custom = target == .expert

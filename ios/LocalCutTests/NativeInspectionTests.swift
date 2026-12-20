@@ -1,3 +1,4 @@
+import CoreMedia
 import XCTest
 @testable import LocalCut
 
@@ -41,6 +42,33 @@ final class NativeInspectionTests: XCTestCase {
         XCTAssertEqual(retry.video?.decoded?.count, 30)
     }
 
+    func testSignedClocksAndMalformedEvidence() {
+        XCTAssertEqual(NativeInspection.ticks(CMTime(value: -1001, timescale: 30000), scale: 60000), -2002)
+        XCTAssertNil(NativeInspection.ticks(.invalid, scale: 24000))
+        XCTAssertNil(NativeInspection.ticks(CMTime(value: 1, timescale: 3), scale: 1000))
+        var observations = CadenceEvidence(scope: .decodedWholeStream)
+        for tick: Int64? in [0, 0, nil, 2002, 1001] { observations.consume(pts: tick, dts: nil) }
+        XCTAssertEqual(observations.classification, .malformed)
+        XCTAssertEqual(observations.duplicates, 1)
+        XCTAssertEqual(observations.missingPTS, 1)
+        XCTAssertEqual(observations.discontinuities, 1)
+    }
+
+    func testUnavailableOriginalNeverStartsProxyAutomatically() async throws {
+        #if DEBUG
+        NativeFFmpegRunner.didStart = { XCTFail("Unexpected legacy worker \($0)") }
+        defer { NativeFFmpegRunner.didStart = nil }
+        #endif
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = MediaLibraryStore(playback: PlaybackController(), storage: root)
+        let item = MediaItem(id: UUID(), filename: "missing.mov", title: "Unavailable", imported: Date())
+        await store.select(item)
+        XCTAssertFalse(store.isLoaded)
+        XCTAssertEqual(store.pendingCompatibility?.id, item.id)
+        XCTAssertNil(store.sourceDescriptor)
+    }
+
     func testFractionalAndReorderedVideo() async throws {
         let source = try await inspect("fractional")
         let video = try XCTUnwrap(source.video)
@@ -70,10 +98,12 @@ final class NativeInspectionTests: XCTestCase {
         let audio = try XCTUnwrap(delayed.audio)
         XCTAssertEqual(audio.channels.value, 1)
         XCTAssertEqual(audio.sampleRate.value, 48000)
-        XCTAssertEqual(audio.decoded?.firstPTS, 12000)
+        XCTAssertEqual(audio.startPTS.value, 12000)
+        XCTAssertEqual(audio.decoded?.firstPTS, 12000, String(describing: audio))
         XCTAssertEqual(delayed.video?.decoded?.firstPTS, 0)
         let shifted = try await inspect("nonzero")
-        XCTAssertEqual(shifted.video?.decoded?.firstPTS, 6000)
+        XCTAssertEqual(shifted.video?.startPTS.value, 6000)
+        XCTAssertEqual(shifted.video?.decoded?.firstPTS, 6000, String(describing: shifted.video))
     }
 
     func testHDRAndMissingTags() async throws {
@@ -119,6 +149,13 @@ final class NativeInspectionTests: XCTestCase {
         let prepared = try await RenderPolicy.prepare(request)
         XCTAssertTrue(prepared.descriptor?.isNative == true)
         XCTAssertEqual(prepared.policy?.appleRate, MediaRatio(30000,1001))
+        try ArtifactStorage.prepare(prepared)
+        defer { ArtifactStorage.cleanup(prepared) }
+        try FileManager.default.copyItem(at: original, to: prepared.stagedURL)
+        let staged = try await NativeInspection.read(prepared.stagedURL, selection: selection)
+        XCTAssertEqual(staged.video?.decoded?.count, 30)
+        XCTAssertEqual(staged.revision, try RenderJob.Revision(source: prepared.stagedURL))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: prepared.destination.path))
         let first = library.currentSelection
         let item = try XCTUnwrap(library.items.first)
         capabilities.invalidate()

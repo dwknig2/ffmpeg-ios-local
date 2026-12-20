@@ -9,6 +9,7 @@ enum NativeInspection {
     static func read(_ url: URL, selection: MediaSelection,
                      progress: @escaping Progress = { _ in }) async throws -> SourceDescriptor {
         try Task.checkCancellation()
+        guard url.isFileURL else { throw StudioError.message("Expected a local recording.") }
         let revision = try RenderJob.Revision(source: url)
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let duration = try await asset.load(.duration)
@@ -29,17 +30,28 @@ enum NativeInspection {
             }
             let scale = try await track.load(.naturalTimeScale)
             guard scale > 0 else { throw StudioError.message("Missing track clock.") }
-            let range = try await track.load(.timeRange)
+            let trackRange = try await track.load(.timeRange)
+            // An empty leading edit is not recorded content. Reading the entire
+            // movie can synthesize silence or hold the first picture from zero.
+            let segments = try await track.load(.segments)
+            let media = segments.lazy.filter { !$0.isEmpty }
+            guard media.dropFirst().first == nil else {
+                throw StudioError.message("Multiple presentation edits require compatibility inspection.")
+            }
+            let range = media.first?.timeMapping.target ?? trackRange
+            guard range.start.isNumeric, range.duration.isNumeric, range.duration > .zero else {
+                throw StudioError.message("Unknown track presentation range.")
+            }
             let transform = track.mediaType == .video ? try await track.load(.preferredTransform) : nil
             let info = try TrackInfo(format, container: container, transform: transform)
             let total = Double(selected.count * 2)
-            let compressed = try await scan(asset, track, format: format, decoded: false,
+            let compressed = try await scan(asset, track, decoded: false,
                 scale: scale, range: range, info: info) { fraction in
                 progress((Double(index * 2) + fraction) / total)
             }
             var stream = SourceDescriptor.Stream(native: info, index: index, trackID: track.trackID,
                 scale: scale, range: range, samples: compressed.timing)
-            let decoded = try await scan(asset, track, format: format, decoded: true,
+            let decoded = try await scan(asset, track, decoded: true,
                 scale: scale, range: range, info: info) { fraction in
                 progress((Double(index * 2 + 1) + fraction) / total)
             }
@@ -83,7 +95,7 @@ enum NativeInspection {
         var color: [String: String]?
     }
 
-    private static func scan(_ asset: AVAsset, _ track: AVAssetTrack, format: CMFormatDescription,
+    private static func scan(_ asset: AVAsset, _ track: AVAssetTrack,
                              decoded: Bool, scale: Int32, range: CMTimeRange, info: TrackInfo,
                              progress: @escaping Progress) async throws -> Scan {
         try Task.checkCancellation()
@@ -104,6 +116,7 @@ enum NativeInspection {
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw StudioError.message("Native track reader unavailable.") }
         reader.add(output)
+        if range.start > .zero { reader.timeRange = range }
         guard reader.startReading() else { throw reader.error ?? StudioError.message("Cannot start native reader.") }
         return try await withTaskCancellationHandler {
             defer { if reader.status == .reading { reader.cancelReading() } }
@@ -124,6 +137,11 @@ enum NativeInspection {
                         let tags = colorTags { key in
                             CVBufferCopyAttachment(image, key, nil) as? String
                         }
+                        for (field, encoded) in info.tags {
+                            if let observed = tags[field], observed != encoded, !encoded.hasPrefix("code-") {
+                                throw StudioError.message("Decoded color contradicts the encoded " + field + ".")
+                            }
+                        }
                         if let previous = result.pixel, previous != pixel || result.color != tags {
                             throw StudioError.message("Decoded pixel format or color attachments changed.")
                         }
@@ -143,12 +161,23 @@ enum NativeInspection {
                                 throw StudioError.message("Cannot read packet timing.")
                             }
                         }
+                        // Output PTS includes the presentation trim of a decoded
+                        // buffer. Compressed evidence retains original sample timing.
+                        if decoded {
+                            timing.presentationTimeStamp = CMSampleBufferGetOutputPresentationTimeStamp(sample)
+                            timing.duration = CMSampleBufferGetOutputDuration(sample)
+                        }
                         let pts = ticks(timing.presentationTimeStamp, scale: scale)
                         guard pts != nil || !timing.presentationTimeStamp.isNumeric else {
                             throw StudioError.message("Track clock cannot exactly express sample time.")
                         }
                         let dts = decoded ? nil : ticks(timing.decodeTimeStamp, scale: scale)
-                        result.timing.consume(pts: pts, dts: dts, duration: ticks(timing.duration, scale: scale))
+                        let duration = ticks(timing.duration, scale: scale)
+                        if (!decoded && timing.decodeTimeStamp.isNumeric && dts == nil)
+                            || (timing.duration.isNumeric && duration == nil) {
+                            throw StudioError.message("Track clock cannot exactly express decode time or duration.")
+                        }
+                        result.timing.consume(pts: pts, dts: dts, duration: duration)
                     }
                     return true
                 }

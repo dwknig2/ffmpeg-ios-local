@@ -56,3 +56,7 @@ Qualification source 4741305908d9933337276a60b57ee1afb9caa539 adds ios/enable_pr
 ## LCUT-011 independent follow-up
 
 The [source capture, clean rebuild and distribution assessment](LCUT-011.md) and [both-slice inventory](LCUT-011-INVENTORY.json) supersede the earlier workflow permission and native inventory notes. Action pins, isolated publication permissions, actual checkout verification and archive capture are implemented. The historical binary correspondence and licensing gates remain open. The application still uses the package with SHA-256 bec7735684c0ca2a0b145b9808f86ecd6e3fb239ca5e8c71f5f98706838827a7.
+
+## Build 22 · native inspection
+
+[Qualification record](NATIVE-INSPECTION.md) confirms first-party inspection with AVFoundation, Core Media and Core Video. No new dependency or promotion. The downloaded ARM64 IPA retains all eight previously inventoried executables with matching hashes. Final integrity checks and compatibility features still require the package. Preserve all notices and [LCUT-011](LCUT-011.md) obligations.

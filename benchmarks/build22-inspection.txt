@@ -1,0 +1,6 @@
+LCUT22 native=false length=3 elapsed=0.3121858333333307 initial=255967232 peak=255967232 report=12836
+LCUT22 native=true length=3 elapsed=0.09071912499996415 initial=255557632 peak=256000000 report=0
+LCUT22 native=false length=120 elapsed=0.606982749999986 initial=255639552 peak=255885312 report=530939
+LCUT22 native=false cancelToReturn=0.10282837500000142
+LCUT22 native=true length=120 elapsed=3.488525916666674 initial=255885312 peak=256114688 report=0
+LCUT22 native=true cancelToReturn=0.000833041666680856

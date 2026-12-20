@@ -51,7 +51,7 @@ The AirPlay button in the phone transport supports normal media streaming when n
 
 ## Native-first media stack and format fallback
 
-[Architecture Baseline 1.1](../docs/ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) freezes FFmpeg expansion. New media enhancements must use qualified Apple frameworks. The current Apple exporter uses AVFoundation and Core Image. Shared inspection, timeline checks, complete decode validation and the existing VideoToolbox probe still rely on the bundled FFmpeg stack. Build 21 requires all eight frameworks. Keep the package until replacement and removal gates pass.
+[Architecture Baseline 1.1](../docs/ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) freezes FFmpeg expansion. New media enhancements must use qualified Apple frameworks. The current Apple exporter uses AVFoundation and Core Image. [Build 22](../docs/NATIVE-INSPECTION.md) inspects supported originals and checks Apple presets without legacy workers. See Stream details for source and decoder evidence. If native inspection fails, Retry offers explicit FFprobe inspection. Unsupported preview and FFmpeg VideoToolbox checks require separate choices. Every export still uses FFprobe for timeline checks and FFmpeg for full decode validation. Build 22 requires all eight frameworks. Keep the package until replacement and removal gates pass.
 
 When AVFoundation rejects an imported video, Local Cut now attempts a temporary FFmpeg H.264/AAC proxy for AVPlayer preview while retaining the imported original path for FFmpeg export. Apple export is unavailable for that item. This fallback requires enough time and storage to transcode the source; it is not a universal in-place decoder.
 

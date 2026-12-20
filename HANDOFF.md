@@ -4,7 +4,11 @@
 
 [Architecture Baseline 1.1](docs/ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) governs new work. FFmpeg expansion is frozen immediately. Keep existing compatibility and regression paths. Add no FFmpeg dependencies, filters, processing paths or FFprobe requirements. New enhancements must use qualified Apple frameworks. The target is independent iOS operation without a bundled FFmpeg stack.
 
-**Next checkpoint — LCUT-008 native inspection.** Produce original and staged descriptors and decoded timeline evidence with AVFoundation and Core Media. Test Apple preflight with legacy calls disabled, including speculative codec probes. Then qualify independent full-decode artifact validation before extending native encoding and effects. Keep the same planner, immutable jobs, cancellation and publication gates. See the [dependency map](docs/ARCHITECTURE-BASELINE-1.1.md#build-21-dependency-map) and [retirement phases](docs/ARCHITECTURE-BASELINE-1.1.md#phased-retirement).
+## Build 22 · LCUT-008 native inspection
+
+[CI 50629750232](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50629750232) passed 150 unit and 5 UI tests at `c90d5955e8d2ced5f12489f52f108f464e8fef55`. [Unsigned IPA 17368355818](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50629750232/artifacts/17368355818) · [qualification, hashes, capability limits and timings](docs/NATIVE-INSPECTION.md). Native selection and Apple preflight passed with legacy workers forbidden. Inspection of staged media alone cannot authorize publication. Build 22 awaits physical testing. PR #6 stays draft and nonmergeable on its existing base.
+
+**Next checkpoint** is Phase 2 shadow validation against full A/V decode, corruption, offsets and publication failures. Profile the 120-second simulator slowdown and repeat with Android VFR on device. Keep current validation active and retain the [retirement gates](docs/ARCHITECTURE-BASELINE-1.1.md#phased-retirement).
 
 LCUT-009 targets measured native bottlenecks with Metal. LCUT-010 targets intelligent restoration through Apple frameworks. Existing interpolation studies are historical comparisons only. The Build 18 development rollback, Build 4 release rollback and [LCUT-011 obligations](docs/LCUT-011.md) remain in force. The checkpoints below describe the builds as delivered.
 

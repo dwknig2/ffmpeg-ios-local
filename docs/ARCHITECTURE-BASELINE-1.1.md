@@ -32,9 +32,13 @@ Effective immediately by owner directive. This amendment to Baseline 1.1 superse
 4. Keep expensive work bounded, cancellable and off the main actor. Acknowledge cancellation promptly, suppress stale callbacks and hold execution ownership until safe termination and cleanup. Retain one terminal outcome per job, retry and narrowly scoped recovery. Keep the existing serialized legacy worker while it is present.
 5. Preserve same-filesystem job-owned staging, full A/V decode integrity, streaming SHA-256, provenance and exclusive atomic publication. Record actual inspection, processing and validation providers and versions. Required criteria must pass. Unknown evidence stays indeterminate. Recheck cancellation, job ownership, selection and revision at the commit point. Only a committed artifact may become a playback or sharing result. Prior exports survive every failure.
 
+## Build 22 native inspection boundary
+
+[Phase 1 evidence](NATIVE-INSPECTION.md) qualifies the tested AVC and HEVC tracks with one continuous media segment, optional leading empty edit and optional single audio track on simulator. AVAssetReader supplies separate compressed and decoded summaries for originals and staged files. Apple preflight and native preparation have no FFprobe or speculative FFmpeg capability probe. Compatibility inspection, proxy creation and the FFmpeg VideoToolbox check require explicit action. Final validation still uses the existing FFprobe and FFmpeg checks for every engine. Phase 2 must prove independent integrity before any removal. Long-clip throughput and physical-device behavior remain open.
+
 ## Build 21 dependency map
 
-Audit reference [bff6df2](https://github.com/dwknig2/ffmpeg-ios-local/tree/bff6df2472081a23f4fa2c9b963374d7d3d50540/ios/LocalCut). The following are current dependencies. Proposed Apple replacements below remain subject to proof.
+Audit reference [bff6df2](https://github.com/dwknig2/ffmpeg-ios-local/tree/bff6df2472081a23f4fa2c9b963374d7d3d50540/ios/LocalCut). The following dependencies describe Build 21. Proposed Apple replacements below remain subject to proof.
 
 | Execution boundary | Existing dependency and reach | Retirement phase |
 | --- | --- | --- |

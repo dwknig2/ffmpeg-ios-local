@@ -9,11 +9,36 @@ final class NativeInspectionTests: XCTestCase {
     }
 
     private func inspect(_ name: String) async throws -> SourceDescriptor {
+        #if DEBUG
+        NativeFFmpegRunner.didStart = { XCTFail("Unexpected legacy worker \($0)") }
+        defer { NativeFFmpegRunner.didStart = nil }
+        #endif
         let selection = MediaSelection(mediaID: UUID(), generation: UUID())
         let descriptor = try await NativeInspection.read(fixture(name), selection: selection)
         XCTAssertTrue(descriptor.isNative)
         XCTAssertEqual(descriptor.selection, selection)
         return descriptor
+    }
+
+    func testCancelDuringDecodeAndRetry() async throws {
+        #if DEBUG
+        NativeFFmpegRunner.didStart = { XCTFail("Unexpected legacy worker \($0)") }
+        defer { NativeFFmpegRunner.didStart = nil }
+        #endif
+        let selection = MediaSelection(mediaID: UUID(), generation: UUID())
+        let url = try fixture("fractional")
+        let task = Task {
+            try await NativeInspection.read(url, selection: selection) { value in
+                if value >= 0.5 { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        do { _ = try await task.value; XCTFail("Cancelled scan returned evidence") }
+        catch is CancellationError {}
+        var progress = [Double]()
+        let retry = try await NativeInspection.read(url, selection: selection) { progress.append($0) }
+        XCTAssertEqual(progress, progress.sorted())
+        XCTAssertEqual(progress.last, 1)
+        XCTAssertEqual(retry.video?.decoded?.count, 30)
     }
 
     func testFractionalAndReorderedVideo() async throws {
@@ -87,6 +112,13 @@ final class NativeInspectionTests: XCTestCase {
         XCTAssertTrue(capabilities.choices.canRender, capabilities.choices.conflict ?? "")
         XCTAssertTrue(capabilities.evidence?.hardware.isEmpty == true)
         XCTAssertEqual(project.exportEngine, "Apple")
+        let original = try XCTUnwrap(library.sourceURL)
+        let selection = try XCTUnwrap(library.currentSelection)
+        let request = try RenderJob(selection: selection, source: original, proxyDuration: nil,
+            recipe: .init(project: project), test: false, folder: root, descriptor: library.sourceDescriptor)
+        let prepared = try await RenderPolicy.prepare(request)
+        XCTAssertTrue(prepared.descriptor?.isNative == true)
+        XCTAssertEqual(prepared.policy?.appleRate, MediaRatio(30000,1001))
         let first = library.currentSelection
         let item = try XCTUnwrap(library.items.first)
         capabilities.invalidate()

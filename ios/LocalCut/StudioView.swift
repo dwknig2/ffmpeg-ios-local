@@ -35,6 +35,12 @@ struct StudioView: View {
                     LibraryLandingView(store: composition.libraryStore,
                                        photo: $photo,
                                        onImport: { showImporter = true },
+                                       onCompatibility: { item in
+                                           Task {
+                                               guard composition.libraryStore.pendingCompatibility?.id == item.id else { return }
+                                               await composition.select(item, allowCompatibility: true)
+                                           }
+                                       },
                                        onBrowse: { showLibrary = true })
                 }
             }

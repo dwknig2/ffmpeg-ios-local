@@ -20,16 +20,24 @@ struct RenderPolicy: Codable, Sendable {
         let graph = try OperationGraph(recipe: request.recipe, test: request.test)
         let target = try ExecutionPlan.select(request.recipe)
         try RenderTrace.current?.begin(.sourceInspection)
-        let source = try await SourceInspection.read(request.source, selection: request.selection)
+        let source: SourceDescriptor
+        let trace = RenderTrace.current
+        if target == .apple && request.descriptor?.isNative != false {
+            source = try await NativeInspection.read(request.source, selection: request.selection) {
+                trace?.report($0, during: .sourceInspection)
+            }
+        } else {
+            source = try await SourceInspection.read(request.source, selection: request.selection)
+        }
         guard source.revision == request.revision, let video = source.video else {
             throw StudioError.message("Original video is missing or changed.")
         }
-        // Reject unsupported operations before committing to a full scan or an encoder probe.
+        // Reject unsupported operations before any legacy encoder probe.
         _ = try ExecutionPlan.map(graph, target: target, hasAudio: source.audio != nil)
         try RenderTrace.current?.begin(.capability)
         let hardware = target == .videoToolbox ? try await VideoToolboxEvidence.probe(codec: request.recipe.codec) : nil
         try RenderTrace.current?.begin(.sourceFrames)
-        let frames = try await SourceInspection.analyzeFrames(request.source, timeline: TimelinePass(job: request, descriptor: source, output: false))
+        let frames = source.isNative ? source.decodedFrames : try await SourceInspection.analyzeFrames(request.source, timeline: TimelinePass(job: request, descriptor: source, output: false))
         try RenderTrace.current?.begin(.planning)
         let plan = try ExecutionPlan.resolve(request, graph: graph, source: source, frames: frames, hardware: hardware)
         let policy = Self(sourceColor: video.color, sourceFrames: frames, plan: plan, hardware: hardware,
@@ -173,7 +181,9 @@ extension RenderPolicy {
     }
 
     func validateFrames(_ job: RenderJob, source: SourceDescriptor, output: SourceDescriptor,
+                        validationSourceFrames: [Int: CadenceEvidence]? = nil,
                         report: inout ArtifactValidationReport) async throws {
+        let sourceFrames = validationSourceFrames ?? self.sourceFrames
         let start = ProcessInfo.processInfo.systemUptime
         let pass = TimelinePass(job: job, descriptor: output, output: true)
         let frames: [Int: CadenceEvidence]

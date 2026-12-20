@@ -69,9 +69,9 @@ final class StudioCompositionRoot {
     }
 
     @discardableResult
-    func select(_ item: MediaItem) async -> Bool {
+    func select(_ item: MediaItem, allowCompatibility: Bool = false) async -> Bool {
         guard !renderCoordinator.isExporting && !renderCoordinator.isInspecting && !libraryStore.isImporting else { return false }
-        let current = await libraryStore.select(item, onBegin: beginSelection, onCommit: commitSelection)
+        let current = await libraryStore.select(item, allowCompatibility: allowCompatibility, onBegin: beginSelection, onCommit: commitSelection)
         if current { renderCoordinator.status = libraryStore.status }
         return current
     }

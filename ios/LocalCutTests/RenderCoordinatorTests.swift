@@ -690,6 +690,80 @@ final class RenderCoordinatorTests: XCTestCase {
         }
     }
 
+    /// Same source, process and worker versions. Fixture generation and playback setup
+    /// precede the timed region. This comparison intentionally exercises the old path.
+    func testInspectionCostAgainstBuild21() async throws {
+        for seconds in [3, 120] {
+            let (_, _, _, url) = try await makeEditor(seconds: seconds)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let selection = MediaSelection(mediaID: UUID(), generation: UUID())
+            for native in [false, true] {
+                let initial = PerformanceSample.residentBytes()
+                let monitor = Task.detached { () -> (UInt64, Int64) in
+                    var peak = initial
+                    var bytes: Int64 = 0
+                    repeat {
+                        peak = max(peak, PerformanceSample.residentBytes())
+                        let files = try? FileManager.default.contentsOfDirectory(at: FileManager.default.temporaryDirectory,
+                            includingPropertiesForKeys: nil)
+                        for file in files ?? [] where file.lastPathComponent.hasPrefix("lcut-frames-") {
+                            bytes = max(bytes, PerformanceSample.temporaryBytes(nil, report: file))
+                        }
+                        try? await Task.sleep(for: .milliseconds(5))
+                    } while !Task.isCancelled
+                    return (peak, bytes)
+                }
+                defer { monitor.cancel() }
+                let start = ProcessInfo.processInfo.systemUptime
+                let descriptor: SourceDescriptor
+                let frames: [Int:CadenceEvidence]
+                if native {
+                    descriptor = try await NativeInspection.read(url, selection: selection)
+                    frames = descriptor.decodedFrames
+                } else {
+                    descriptor = try await SourceInspection.read(url, selection: selection)
+                    frames = try await SourceInspection.analyzeFrames(url, inspecting: descriptor)
+                }
+                let elapsed = ProcessInfo.processInfo.systemUptime - start
+                monitor.cancel()
+                let (peak, bytes) = await monitor.value
+                let index = try XCTUnwrap(descriptor.video?.index)
+                XCTAssertEqual(frames[index]?.count, Int64(12 * seconds))
+                if native { XCTAssertEqual(bytes, 0) }
+                print("LCUT22 native=\(native) length=\(seconds) elapsed=\(elapsed) initial=\(initial) peak=\(peak) report=\(bytes)")
+                guard seconds == 120 else { continue }
+                #if DEBUG
+                var requested: Double?
+                let scan = Task { @MainActor in
+                    if native {
+                        _ = try await NativeInspection.read(url, selection: selection) { progress in
+                            if progress >= 0.25 && progress < 0.5 && requested == nil {
+                                requested = ProcessInfo.processInfo.systemUptime
+                                withUnsafeCurrentTask { $0?.cancel() }
+                            }
+                        }
+                    } else {
+                        _ = try await SourceInspection.analyzeFrames(url, inspecting: descriptor)
+                    }
+                }
+                NativeFFmpegRunner.didStart = { mode in
+                    guard !native, mode == .scan else { return XCTFail("Unexpected worker") }
+                    Task { @MainActor in
+                        requested = ProcessInfo.processInfo.systemUptime
+                        scan.cancel()
+                    }
+                }
+                defer { NativeFFmpegRunner.didStart = nil }
+                do { try await scan.value; XCTFail("Scan did not cancel") }
+                catch is CancellationError {}
+                let end = ProcessInfo.processInfo.systemUptime
+                let cancelled = try XCTUnwrap(requested)
+                print("LCUT22 native=\(native) cancelToReturn=\(end - cancelled)")
+                #endif
+            }
+        }
+    }
+
     private func makeEditor(seconds: Int = 2, variable: Bool = false, pq: Bool = false, markers: Bool = false, validator: any ArtifactValidating = ArtifactValidator(), capture: ((MediaLibraryStore) -> Void)? = nil) async throws -> (RenderCoordinator, EditingProject, PlaybackController, URL) {
         let playback = PlaybackController()
         let library = MediaLibraryStore(playback: playback)

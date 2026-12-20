@@ -5,6 +5,7 @@ struct LibraryLandingView: View {
     @Bindable var store: MediaLibraryStore
     @Binding var photo: PhotosPickerItem?
     let onImport: () -> Void
+    let onCompatibility: (MediaItem) -> Void
     let onBrowse: () -> Void
 
     var body: some View {
@@ -14,6 +15,9 @@ struct LibraryLandingView: View {
             Text("FFmpeg \(FFmpegService.version) · native editing ready")
                 .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("ffmpegVersion")
             Text(store.status).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            if let item = store.pendingCompatibility {
+                Button("Preview with FFmpeg and inspect with FFprobe") { onCompatibility(item) }
+            }
             PhotosPicker(selection: $photo, matching: .videos, preferredItemEncoding: .current) {
                 Label("Import from Photos", systemImage: "photo.on.rectangle")
                     .fontWeight(.semibold)

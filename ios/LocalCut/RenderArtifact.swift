@@ -132,7 +132,19 @@ struct ArtifactValidator: ArtifactValidating {
             try policy.validateColor(output.video, report: &report)
             guard report.accepted else { throw ArtifactValidationError(report: report) }
             try RenderTrace.current?.begin(.outputFrames)
-            try await policy.validateFrames(job, source: source, output: output, report: &report)
+            var validationFrames = policy.sourceFrames
+            if job.descriptor?.isNative == true {
+                // Phase 1 keeps both validation timelines in the same legacy clock domain.
+                validationFrames = try await SourceInspection.analyzeFrames(job.source,
+                    timeline: TimelinePass(job: job, descriptor: source, output: false))
+                let checked = try ExecutionPlan.resolve(job, graph: policy.plan.graph, source: source,
+                    frames: validationFrames, hardware: policy.hardware)
+                guard checked.appleRate == policy.appleRate, checked.color == policy.color else {
+                    throw StudioError.message("Validation disagrees with native timing or color evidence.")
+                }
+            }
+            try await policy.validateFrames(job, source: source, output: output,
+                validationSourceFrames: validationFrames, report: &report)
         }
         guard report.accepted else { throw ArtifactValidationError(report: report) }
         // Decode every mapped A/V stream to a null sink. Metadata alone cannot detect

@@ -6,7 +6,7 @@ import Foundation
 enum NativeInspection {
     typealias Progress = @MainActor @Sendable (Double) -> Void
 
-    static func read(_ url: URL, selection: MediaSelection, timeline: RenderJob? = nil,
+    static func read(_ url: URL, selection: MediaSelection,
                      progress: @escaping Progress = { _ in }) async throws -> SourceDescriptor {
         try Task.checkCancellation()
         let revision = try RenderJob.Revision(source: url)
@@ -34,25 +34,15 @@ enum NativeInspection {
             let info = try TrackInfo(format, container: container, transform: transform)
             let total = Double(selected.count * 2)
             let compressed = try await scan(asset, track, format: format, decoded: false,
-                scale: scale, range: range, info: info, cursor: nil) { fraction in
+                scale: scale, range: range, info: info) { fraction in
                 progress((Double(index * 2) + fraction) / total)
             }
             var stream = SourceDescriptor.Stream(native: info, index: index, trackID: track.trackID,
                 scale: scale, range: range, samples: compressed.timing)
-            var cursor: TimelinePass.Cursor?
-            if let timeline, index == 0 {
-                guard timeline.selection == selection, timeline.revision == revision else {
-                    throw StudioError.message("Native timeline belongs to a different source.")
-                }
-                let interim = SourceDescriptor(selection: selection, revision: revision, format: container.format,
-                    duration: .unknown, start: .unknown, streams: [stream])
-                cursor = try TimelinePass.Cursor(TimelinePass(job: timeline, descriptor: interim, output: false))
-            }
             let decoded = try await scan(asset, track, format: format, decoded: true,
-                scale: scale, range: range, info: info, cursor: cursor) { fraction in
+                scale: scale, range: range, info: info) { fraction in
                 progress((Double(index * 2 + 1) + fraction) / total)
             }
-            try cursor?.finish()
             stream.decoded = decoded.timing
             stream.decodedPixelFormat = decoded.pixel
             stream.decodedColor = decoded.color
@@ -95,7 +85,7 @@ enum NativeInspection {
 
     private static func scan(_ asset: AVAsset, _ track: AVAssetTrack, format: CMFormatDescription,
                              decoded: Bool, scale: Int32, range: CMTimeRange, info: TrackInfo,
-                             cursor: TimelinePass.Cursor?, progress: @escaping Progress) async throws -> Scan {
+                             progress: @escaping Progress) async throws -> Scan {
         try Task.checkCancellation()
         let reader = try AVAssetReader(asset: asset)
         let interrupt = Interrupt(reader)
@@ -124,6 +114,7 @@ enum NativeInspection {
                 try Task.checkCancellation()
                 let more: Bool = try autoreleasepool {
                     guard let sample = output.copyNextSampleBuffer() else { return false }
+                    if CMSampleBufferGetNumSamples(sample) == 0 { return true }
                     guard CMSampleBufferDataIsReady(sample) else { throw StudioError.message("Sample data unavailable.") }
                     if decoded && video {
                         guard let image = CMSampleBufferGetImageBuffer(sample) else {
@@ -158,7 +149,6 @@ enum NativeInspection {
                         }
                         let dts = decoded ? nil : ticks(timing.decodeTimeStamp, scale: scale)
                         result.timing.consume(pts: pts, dts: dts, duration: ticks(timing.duration, scale: scale))
-                        if let pts { try cursor?.consume(pts) }
                     }
                     return true
                 }
@@ -177,6 +167,7 @@ enum NativeInspection {
                 throw reader.error ?? StudioError.message("Incomplete native scan.")
             }
             await progress(1)
+            try Task.checkCancellation()
             return result
         } onCancel: { interrupt.cancel() }
     }

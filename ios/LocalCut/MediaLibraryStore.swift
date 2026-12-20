@@ -86,6 +86,7 @@ final class MediaLibraryStore {
     private(set) var proxyDescriptor: PlaybackProxyDescriptor?
     private(set) var currentSelection: MediaSelection?
     private(set) var sourceDescriptor: SourceDescriptor?
+    private(set) var pendingCompatibility: MediaItem?
     private(set) var inspectionStatus = "No recording selected."
     @ObservationIgnored private var inspection: Task<Void, Never>?
 
@@ -262,12 +263,13 @@ final class MediaLibraryStore {
     }
 
     @discardableResult
-    func select(_ item: MediaItem,
+    func select(_ item: MediaItem, allowCompatibility: Bool = false,
                 onBegin: (MediaSelection) -> Void = { _ in },
                 onCommit: (MediaSelection) -> Void = { _ in }) async -> Bool {
         let selection = MediaSelection(mediaID: item.id, generation: UUID())
         cancelInspection()
         sourceDescriptor = nil
+        pendingCompatibility = nil
         inspectionStatus = "Waiting for recording…"
         currentSelection = selection
         selectedID = item.id
@@ -319,6 +321,11 @@ final class MediaLibraryStore {
                 status = "Selection cancelled."
                 return true
             }
+            guard allowCompatibility || proxyEncoder != nil else {
+                pendingCompatibility = item
+                status = "Apple could not open this recording. You can create a compatibility preview."
+                return true
+            }
             status = "Preparing an FFmpeg preview copy…"
             let service = FFmpegService()
             proxyService = service
@@ -348,7 +355,7 @@ final class MediaLibraryStore {
                 playback.setSource(AVPlayerItem(asset: previewAsset))
                 status = "\(descriptor.timingNote) FFmpeg export reads the original file."
                 isLoaded = true
-                inspectOriginal(source, selection: selection)
+                inspectOriginal(source, selection: selection, compatibility: allowCompatibility)
                 onCommit(selection)
                 return true
             } catch {

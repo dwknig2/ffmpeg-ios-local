@@ -194,7 +194,7 @@ final class EditorCapabilities {
     }
 
     var choices: EditorChoices {
-        let current = evidence?.source.selection == library.currentSelection ? evidence : nil
+        let current = !checking && evidence?.source.selection == library.currentSelection ? evidence : nil
         return EditorChoices(project: project, evidence: current, pending: checking && library.inspectionProgress != nil ? library.inspectionStatus : status)
     }
 
@@ -269,6 +269,7 @@ final class EditorCapabilities {
                     throw StudioError.message("Original changed during inspection. Select it again.")
                 }
                 evidence = EditorEvidence(source: source, frames: frames, originalPlayable: original, appleCodecs: available)
+                checking = false
                 if !project.hasSavedRecipe {
                     project.activate(choices.defaults(for: project.exportEngine))
                 }
@@ -283,6 +284,7 @@ final class EditorCapabilities {
 
     func checkLegacyEncoder() {
         guard !checking, project.exportEngine == "FFmpeg", evidence != nil else { return }
+        status = "Checking encoder with FFmpeg and FFprobe…"
         let codec = project.codec
         let current = token
         checking = true
@@ -299,6 +301,7 @@ final class EditorCapabilities {
     }
 
     func originalChanged() {
+        library.cancelInspection()
         invalidate()
         needsReselection = true
         status = "Recording changed. Reselect it in the library to refresh timing and playback."

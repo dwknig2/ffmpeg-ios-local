@@ -74,7 +74,7 @@ enum OutputColorPolicy: String, Codable, Sendable, CaseIterable {
     case hdrHLG = "BT.2020 HLG · HEVC Main10"
 }
 
-struct ColorExecution: Codable, Sendable {
+struct ColorExecution: Codable, Sendable, Equatable {
     let policy: OutputColorPolicy
     let inputRange: String
     let pixelFormat: String

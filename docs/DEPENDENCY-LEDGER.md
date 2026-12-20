@@ -60,3 +60,7 @@ The [source capture, clean rebuild and distribution assessment](LCUT-011.md) and
 ## Build 22 · native inspection
 
 [Qualification record](NATIVE-INSPECTION.md) confirms first-party inspection with AVFoundation, Core Media and Core Video. No new dependency or promotion. The downloaded ARM64 IPA retains all eight previously inventoried executables with matching hashes. Final integrity checks and compatibility features still require the package. Preserve all notices and [LCUT-011](LCUT-011.md) obligations.
+
+## Build 23 · native validation
+
+[Phase 2 evidence](NATIVE-VALIDATION.md) records a qualified simulator path with no legacy calls from selection to publication. The unsigned IPA still embeds the same eight pinned framework executables. Independent package verification matched every hash. Existing compatibility functions, associated notices and LCUT-011 remain in force. No dependency or signing change.

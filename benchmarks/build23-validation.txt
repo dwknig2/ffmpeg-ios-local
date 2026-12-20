@@ -1,0 +1,12 @@
+LCUT23 case=VFR native=false legacy=false reason=Frame 1 off grid: 41666667 vs 33366667 ns.
+LCUT23 case=forbidden-bit native=false legacy=false reason=Invalid AVC unit.
+LCUT23 case=malformed native=false legacy=false reason=Cannot Open
+LCUT23 case=missing-tags native=false legacy=true reason=Output validation failed: primaries: Expected bt709, observed unknown; transfer: Expected bt709, observed unknown; matrix: Expected bt709, observed unknown
+LCUT23 case=oversize-NAL native=false legacy=false reason=Invalid AVC unit.
+LCUT23 case=post-write native=false legacy=true reason=Output validation failed: encoder bytes: Compare SHA-256 at writer completion and after decoding
+LCUT23 case=rotation native=false legacy=false reason=Output validation failed: orientation: Standard pipeline bakes display rotation into pixels; container rotation must be zero. Pixel content is not compared; display transform: Output pixels must have identity display transform
+LCUT23 case=tags native=false legacy=false reason=Output validation failed: transfer: Expected bt709, observed smpte2084; decoded format: Expected 420v Rec.709, got 420v ["primaries": "bt709", "transfer": "smpte2084", "matrix": "bt709"]
+LCUT23 case=truncated native=false legacy=true reason=Cannot Open
+LCUT23 case=valid native=true legacy=true reason=
+LCUT23 length=120 packets=0.07539374999998927 video=0.5480783333340469 pcm=0.13626354166666488 attachments=0.015641166666000572 rss=267829248 temporary=3630442 total=14.767773083333338
+LCUT23 length=3 packets=0.009324208333339357 video=0.023448083333335035 pcm=0.04465991666666014 attachments=0.0003794583333274204 rss=263405568 temporary=67752 total=0.9362527916666181

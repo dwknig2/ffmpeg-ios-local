@@ -4,11 +4,17 @@
 
 [Architecture Baseline 1.1](docs/ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) governs new work. FFmpeg expansion is frozen immediately. Keep existing compatibility and regression paths. Add no FFmpeg dependencies, filters, processing paths or FFprobe requirements. New enhancements must use qualified Apple frameworks. The target is independent iOS operation without a bundled FFmpeg stack.
 
+## Build 23 · Phase 2 native validation
+
+[CI 50684290529](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50684290529) passed 155 unit and 5 UI tests at `cb8f7b0a3b8bafc03943bb6ae681163732247dc8`. [Unsigned IPA 17389943294](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50684290529/artifacts/17389943294) · [qualification, profiles and hashes](docs/NATIVE-VALIDATION.md). The tested Apple H.264 limited Rec.709 path runs from selection through publication with no legacy commands. Native matched 10/10 fixture expectations. Other combinations still use compatibility validation. No automatic fallback on native failure.
+
+Next, retest on physical devices and stress decoder concealment and sustained performance before expanding the gate. Build 18 remains the device-tested development rollback. Preserve LCUT-011, signing and the existing nonmergeable draft PR #6 base.
+
 ## Build 22 · LCUT-008 native inspection
 
 [CI 50629750232](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50629750232) passed 150 unit and 5 UI tests at `c90d5955e8d2ced5f12489f52f108f464e8fef55`. [Unsigned IPA 17368355818](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50629750232/artifacts/17368355818) · [qualification, hashes, capability limits and timings](docs/NATIVE-INSPECTION.md). Native selection and Apple preflight passed with legacy workers forbidden. Inspection of staged media alone cannot authorize publication. Build 22 awaits physical testing. PR #6 stays draft and nonmergeable on its existing base.
 
-**Next checkpoint** is Phase 2 shadow validation against full A/V decode, corruption, offsets and publication failures. Profile the 120-second simulator slowdown and repeat with Android VFR on device. Keep current validation active and retain the [retirement gates](docs/ARCHITECTURE-BASELINE-1.1.md#phased-retirement).
+**Build 22 checkpoint** was Phase 2 shadow validation against full A/V decode, corruption, offsets and publication failures. Profile the 120-second simulator slowdown and repeat with Android VFR on device. Keep current validation active and retain the [retirement gates](docs/ARCHITECTURE-BASELINE-1.1.md#phased-retirement).
 
 LCUT-009 targets measured native bottlenecks with Metal. LCUT-010 targets intelligent restoration through Apple frameworks. Existing interpolation studies are historical comparisons only. The Build 18 development rollback, Build 4 release rollback and [LCUT-011 obligations](docs/LCUT-011.md) remain in force. The checkpoints below describe the builds as delivered.
 

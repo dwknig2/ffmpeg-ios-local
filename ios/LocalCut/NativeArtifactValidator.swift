@@ -45,6 +45,27 @@ struct NativeArtifactValidator: ArtifactValidating {
             abs(coverage - expected) <= period + 1000 && abs(end - expected) <= tick + 1_000_000
         report.record("decoded timeline", valid ? .passed : .failed, required: true,
             "Compressed/decoded \(video.timing.count)/\(decoded.count), start \(first), end \(end) ns vs \(expected), grid \(rate)")
+        if policy.timing == .preserve {
+            guard let original = source.video?.decoded, original.minimumDelta == original.maximumDelta,
+                  original.classification == .uniformWithinOneTick, let trim = job.recipe.trimStart else {
+                throw StudioError.message("Missing constant source cadence.")
+            }
+            // First source frame at or after a half-open trim boundary. Reuse the
+            // verified uniform source clock instead of building a second timeline.
+            func lowerBound(_ time: Int64) throws -> Int64 {
+                var low: Int64 = 0, high = original.count
+                while low < high {
+                    let mid = low + (high - low) / 2
+                    if try TimelinePass.nanos(mid, rate.frameDuration) < time { low = mid + 1 }
+                    else { high = mid }
+                }
+                return low
+            }
+            let start = try TimelinePass.nanos(trim.ticks, trim.timeBase)
+            let count = try lowerBound(start + expected) - lowerBound(start)
+            report.record("selected frames", decoded.count == count ? .passed : .failed, required: true,
+                "Expected \(count) source presentations, decoded \(decoded.count)")
+        }
         let tags = video.decodedColor
         let observed = tags?["primaries"] == "bt709" && tags?["transfer"] == "bt709" && tags?["matrix"] == "bt709"
         report.record("decoded format", observed && video.decodedPixelFormat == "420v" && video.sideData.value == nil

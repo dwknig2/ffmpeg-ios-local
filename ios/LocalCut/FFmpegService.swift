@@ -110,7 +110,15 @@ final class FFmpegService {
         return Self.waiters.contains { $0.id == jobID }
     }
 
-    static var version: String { LCFFmpeg.version() }
+    #if DEBUG
+    static var didReadVersion: (() -> Void)?
+    #endif
+    static var version: String {
+        #if DEBUG
+        didReadVersion?()
+        #endif
+        return LCFFmpeg.version()
+    }
 
     func cancel() {
         guard let jobID else { return }

@@ -690,6 +690,30 @@ final class RenderCoordinatorTests: XCTestCase {
         }
     }
 
+    func testNativeValidationStageCosts() async throws {
+        for seconds in [3, 120] {
+            let (renderer, project, _, source) = try await makeEditor(seconds: seconds)
+            defer { try? FileManager.default.removeItem(at: source) }
+            project.exportEngine = "Apple"
+            project.codec = "H.264"
+            #if DEBUG
+            NativeFFmpegRunner.didStart = { XCTFail("Unexpected worker \($0)") }
+            defer { NativeFFmpegRunner.didStart = nil }
+            #endif
+            let result = await renderer.export(test: false)
+            let url = try XCTUnwrap(result, renderer.status)
+            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            let artifact = try XCTUnwrap(renderer.completedArtifact)
+            let video = try XCTUnwrap(artifact.output.video?.scanProfile)
+            let audio = try XCTUnwrap(artifact.output.audio?.scanProfile)
+            XCTAssertEqual(video.decodedUnits, Int64(seconds * 12))
+            XCTAssertGreaterThan(audio.decodedUnits, 0)
+            XCTAssertEqual(artifact.job.encoderDigest, artifact.sha256)
+            let sample = try XCTUnwrap(renderer.lastPerformance)
+            print("LCUT23 length=\(seconds) packets=\(video.compressed + audio.compressed) video=\(video.video) pcm=\(audio.pcm) attachments=\(video.attachments) rss=\(sample.peakResidentBytes) temporary=\(sample.peakTemporaryBytes) total=\(sample.seconds)")
+        }
+    }
+
     /// Same source, process and worker versions. Fixture generation and playback setup
     /// precede the timed region. This comparison intentionally exercises the old path.
     func testInspectionCostAgainstBuild21() async throws {

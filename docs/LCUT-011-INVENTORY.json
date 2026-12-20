@@ -1,0 +1,324 @@
+{
+  "binaries": {
+    "ios-arm64-simulator/ffmpegkit": {
+      "linked": [
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/Foundation.framework/Foundation",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libobjc.A.dylib",
+        "@rpath/libavcodec.framework/libavcodec",
+        "@rpath/libavdevice.framework/libavdevice",
+        "@rpath/libavfilter.framework/libavfilter",
+        "@rpath/libavformat.framework/libavformat",
+        "@rpath/libavutil.framework/libavutil",
+        "@rpath/libswresample.framework/libswresample",
+        "@rpath/libswscale.framework/libswscale"
+      ],
+      "sha256": "a4fbc6d9644b7d363184c9286da5cefea0db9139f25efdb4c76f9433963510e8"
+    },
+    "ios-arm64-simulator/libavcodec": {
+      "linked": [
+        "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox",
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libz.1.dylib",
+        "@rpath/libavutil.framework/libavutil",
+        "@rpath/libswresample.framework/libswresample"
+      ],
+      "sha256": "9e9ff1ce1d0472eb46640910a641d1e3610ef838e032969d02cbb6e9ae3b1f2d"
+    },
+    "ios-arm64-simulator/libavdevice": {
+      "linked": [
+        "/System/Library/Frameworks/AVFoundation.framework/AVFoundation",
+        "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox",
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/Foundation.framework/Foundation",
+        "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libobjc.A.dylib",
+        "/usr/lib/libz.1.dylib",
+        "@rpath/libavcodec.framework/libavcodec",
+        "@rpath/libavfilter.framework/libavfilter",
+        "@rpath/libavformat.framework/libavformat",
+        "@rpath/libavutil.framework/libavutil",
+        "@rpath/libswresample.framework/libswresample",
+        "@rpath/libswscale.framework/libswscale"
+      ],
+      "sha256": "1536a9a23df8585113980b981a9afb28858532a03ed5a258d661e2947166c3a7"
+    },
+    "ios-arm64-simulator/libavfilter": {
+      "linked": [
+        "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox",
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libz.1.dylib",
+        "@rpath/libavcodec.framework/libavcodec",
+        "@rpath/libavformat.framework/libavformat",
+        "@rpath/libavutil.framework/libavutil",
+        "@rpath/libswresample.framework/libswresample",
+        "@rpath/libswscale.framework/libswscale"
+      ],
+      "sha256": "33607e675382b549e29be23818aae5f8dbb6796d7b9cd73e5ff88a97cb88195c"
+    },
+    "ios-arm64-simulator/libavformat": {
+      "linked": [
+        "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox",
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libz.1.dylib",
+        "@rpath/libavcodec.framework/libavcodec",
+        "@rpath/libavutil.framework/libavutil",
+        "@rpath/libswresample.framework/libswresample"
+      ],
+      "sha256": "5acb8646905789bd892ce64eaaa66e04afdebdc8536618bb0536f92fa5ccbdb2"
+    },
+    "ios-arm64-simulator/libavutil": {
+      "linked": [
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libz.1.dylib"
+      ],
+      "sha256": "1ddcf8f0bf1eac96b507d181c8e0361550ad6e44d21201b360d4fda1a102e9bf"
+    },
+    "ios-arm64-simulator/libswresample": {
+      "linked": [
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libz.1.dylib",
+        "@rpath/libavutil.framework/libavutil"
+      ],
+      "sha256": "278e7a52775bfb71233fd5576154dc9bbe190e30db2d67a3d5a536142a34a2a6"
+    },
+    "ios-arm64-simulator/libswscale": {
+      "linked": [
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libz.1.dylib",
+        "@rpath/libavutil.framework/libavutil"
+      ],
+      "sha256": "ff9e2c7bf2c20a6b5c0bd57bcbe5446332152c5c6ab3c018b44a2de2d8737f44"
+    },
+    "ios-arm64/ffmpegkit": {
+      "linked": [
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/Foundation.framework/Foundation",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libobjc.A.dylib",
+        "@rpath/libavcodec.framework/libavcodec",
+        "@rpath/libavdevice.framework/libavdevice",
+        "@rpath/libavfilter.framework/libavfilter",
+        "@rpath/libavformat.framework/libavformat",
+        "@rpath/libavutil.framework/libavutil",
+        "@rpath/libswresample.framework/libswresample",
+        "@rpath/libswscale.framework/libswscale"
+      ],
+      "sha256": "4c917b1a799c601bb525b888c041a0075effdccf3887f6144f20836ae6caa893"
+    },
+    "ios-arm64/libavcodec": {
+      "linked": [
+        "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox",
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libz.1.dylib",
+        "@rpath/libavutil.framework/libavutil",
+        "@rpath/libswresample.framework/libswresample"
+      ],
+      "sha256": "5a1727df34f9cef84be8f52064adde034a5e0fd567af291250011db65e67d24a"
+    },
+    "ios-arm64/libavdevice": {
+      "linked": [
+        "/System/Library/Frameworks/AVFoundation.framework/AVFoundation",
+        "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox",
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/Foundation.framework/Foundation",
+        "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libobjc.A.dylib",
+        "/usr/lib/libz.1.dylib",
+        "@rpath/libavcodec.framework/libavcodec",
+        "@rpath/libavfilter.framework/libavfilter",
+        "@rpath/libavformat.framework/libavformat",
+        "@rpath/libavutil.framework/libavutil",
+        "@rpath/libswresample.framework/libswresample",
+        "@rpath/libswscale.framework/libswscale"
+      ],
+      "sha256": "11edff10bb1f34ce6f57e9b4fb062547adc37c7b78c0d31e4e2eea25e2201b82"
+    },
+    "ios-arm64/libavfilter": {
+      "linked": [
+        "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox",
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libz.1.dylib",
+        "@rpath/libavcodec.framework/libavcodec",
+        "@rpath/libavformat.framework/libavformat",
+        "@rpath/libavutil.framework/libavutil",
+        "@rpath/libswresample.framework/libswresample",
+        "@rpath/libswscale.framework/libswscale"
+      ],
+      "sha256": "f7fb22a8822fd734952dcfc19f0024c7aa0b4e086ee64d9001bc0281c0aba9a9"
+    },
+    "ios-arm64/libavformat": {
+      "linked": [
+        "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox",
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libz.1.dylib",
+        "@rpath/libavcodec.framework/libavcodec",
+        "@rpath/libavutil.framework/libavutil",
+        "@rpath/libswresample.framework/libswresample"
+      ],
+      "sha256": "605670e30caef6dd95a172bd48842ee5123e3dda32d4269e716aa6a3ad914318"
+    },
+    "ios-arm64/libavutil": {
+      "linked": [
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libz.1.dylib"
+      ],
+      "sha256": "0058c777934db4038db1d82bf763db115ad9ac5434f21c79fc13deff594ca43e"
+    },
+    "ios-arm64/libswresample": {
+      "linked": [
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libz.1.dylib",
+        "@rpath/libavutil.framework/libavutil"
+      ],
+      "sha256": "2a67fcdf161dd6822943f3c00dc7c1755532f1414541b290b4054b703ab8741d"
+    },
+    "ios-arm64/libswscale": {
+      "linked": [
+        "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+        "/System/Library/Frameworks/CoreMedia.framework/CoreMedia",
+        "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+        "/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox",
+        "/usr/lib/libSystem.B.dylib",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libz.1.dylib",
+        "@rpath/libavutil.framework/libavutil"
+      ],
+      "sha256": "7dd3bba6c59ffdafe20789f7df6ff01bd7a0a8d20bb9e05b5527d0d3afd65ff8"
+    }
+  },
+  "enabled": {
+    "ios-arm64": [
+      "--enable-asm",
+      "--enable-audiotoolbox",
+      "--enable-avfoundation",
+      "--enable-cross-compile",
+      "--enable-gpl",
+      "--enable-inline-asm",
+      "--enable-libx264",
+      "--enable-libx265",
+      "--enable-neon",
+      "--enable-optimizations",
+      "--enable-pic",
+      "--enable-pthreads",
+      "--enable-shared",
+      "--enable-small",
+      "--enable-swscale",
+      "--enable-version3",
+      "--enable-videotoolbox",
+      "--enable-zlib"
+    ],
+    "ios-arm64-simulator": [
+      "--enable-asm",
+      "--enable-audiotoolbox",
+      "--enable-avfoundation",
+      "--enable-cross-compile",
+      "--enable-gpl",
+      "--enable-inline-asm",
+      "--enable-libx264",
+      "--enable-libx265",
+      "--enable-neon",
+      "--enable-optimizations",
+      "--enable-pic",
+      "--enable-pthreads",
+      "--enable-shared",
+      "--enable-small",
+      "--enable-swscale",
+      "--enable-version3",
+      "--enable-videotoolbox",
+      "--enable-zlib"
+    ]
+  },
+  "licenses": {
+    "ios-arm64-simulator/ffmpegkit.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64-simulator/libavcodec.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64-simulator/libavcodec.framework/LICENSE.X264": "32b1062f7da84967e7019d01ab805935caa7ab7321a7ced0e30ebe75e5df1670",
+    "ios-arm64-simulator/libavcodec.framework/LICENSE.X265": "d8afb1bcc7a2cfc603683b168d6987ef0a48e59e0da3693bf55c5d33b67e2b49",
+    "ios-arm64-simulator/libavdevice.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64-simulator/libavfilter.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64-simulator/libavformat.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64-simulator/libavutil.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64-simulator/libswresample.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64-simulator/libswscale.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64/ffmpegkit.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64/libavcodec.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64/libavcodec.framework/LICENSE.X264": "32b1062f7da84967e7019d01ab805935caa7ab7321a7ced0e30ebe75e5df1670",
+    "ios-arm64/libavcodec.framework/LICENSE.X265": "d8afb1bcc7a2cfc603683b168d6987ef0a48e59e0da3693bf55c5d33b67e2b49",
+    "ios-arm64/libavdevice.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64/libavfilter.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64/libavformat.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64/libavutil.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64/libswresample.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "ios-arm64/libswscale.framework/LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+  }
+}

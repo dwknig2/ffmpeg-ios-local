@@ -13,3 +13,11 @@ Run the exact nix-ios.sh invocation in ios-ipa.yml. Copy the eight generated XCF
 ## Distribution checks
 
 The wrapper and FFmpeg build use GPL options. The static x264 and x265 libraries are part of libavcodec. Review the actual license texts and applicable terms, including version compatibility, patent obligations, application source rights, installation information and distribution channel restrictions with the rights holder before release. Preserve notices. The presence of unrelated legacy license files does not establish linkage. Nothing in this kit grants additional rights to application or third-party code.
+
+## Installed package audit
+
+Run `python3 tools/native_inventory.py ios/Dependencies/*.tar.gz` to reproduce [the native inventory](LCUT-011-INVENTORY.json). The promoted archive contains 16 ARM64 framework binaries across device and simulator and 20 framework license files. All observed dynamic dependencies resolve to system paths or the seven bundled libav frameworks. Embedded configuration strings enable GPL, version3, x264, x265, zlib, AudioToolbox, AVFoundation and VideoToolbox. These are build capabilities. This audit cannot prove absence of statically linked code from load commands alone.
+
+Both reviewed encoder sources (x264/encoder/encoder.c and x265/source/encoder/encoder.cpp) carry GPL version 2 or later headers. The retained GPL 2 texts alone do not describe the full combined build. The application repository lacks a top-level license grant. The maintainer must decide application licensing and approve a distribution mechanism. Neither the CI upload nor this engineering review establishes legal clearance.
+
+CI now defaults to contents read. Only the existing main-branch publication path has write permission in a separate dependent job. It downloads the packaged IPA without checking out repository code. Action references are pinned to full revisions. No publication is enabled for development, PRs or dependency qualification. The restricted FFmpeg argument grammar and its negative regression cases remain in force.

@@ -614,6 +614,46 @@ final class RenderCoordinatorTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
     }
 
+    func testPhotoTransferOwnsCopyAndUsesOriginalInspection() async throws {
+        let (_, _, _, source) = try await makeEditor(variable: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {
+            try? FileManager.default.removeItem(at: source)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let library = MediaLibraryStore(playback: PlaybackController(), storage: folder)
+        let original = try ArtifactStorage.digest(source).1
+        var transfer: URL?
+        var committed: MediaSelection?
+        await library.importPhoto(load: {
+            XCTAssertTrue(library.isImporting)
+            let movie = try PhotosMovie(copying: source)
+            transfer = movie.url
+            return movie
+        }, onCommit: { committed = $0 })
+        await library.waitForInspection()
+        XCTAssertTrue(library.isLoaded, library.status)
+        let selection = try XCTUnwrap(committed)
+        XCTAssertEqual(library.sourceDescriptor?.selection, selection)
+        let imported = try XCTUnwrap(library.sourceURL)
+        XCTAssertNotEqual(imported, source)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(transfer).path))
+        XCTAssertEqual(try ArtifactStorage.digest(imported).1, original)
+        XCTAssertEqual(try ArtifactStorage.digest(source).1, original)
+        XCTAssertEqual(library.items.first?.title, source.lastPathComponent)
+        await library.importPhoto(load: { throw CancellationError() })
+        XCTAssertFalse(library.isImporting)
+        XCTAssertEqual(library.currentSelection, selection)
+        await library.importPhoto(load: { nil })
+        XCTAssertEqual(library.items.count, 1)
+        XCTAssertEqual(library.currentSelection, selection)
+        XCTAssertTrue(library.status.contains("unavailable"))
+        let empty = folder.appendingPathComponent("empty.mov")
+        try Data().write(to: empty)
+        XCTAssertThrowsError(try PhotosMovie(copying: empty))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: empty.path))
+    }
+
     func testShortAndLongRenderPerformanceBaseline() async throws {
         for seconds in [3, 120] {
             var selected: MediaLibraryStore?

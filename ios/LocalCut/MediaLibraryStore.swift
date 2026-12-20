@@ -170,7 +170,44 @@ final class MediaLibraryStore {
                 if let error = coordinationError ?? (copyError as NSError?) { throw error }
             }.value
 
-            let item = MediaItem(id: UUID(), filename: filename, title: url.lastPathComponent, imported: Date())
+            await registerImport(destination, title: url.lastPathComponent, onBegin: onBegin, onCommit: onCommit)
+        } catch {
+            status = "Import failed: \(error.localizedDescription)"
+        }
+    }
+
+    func importPhoto(load: () async throws -> PhotosMovie?,
+                     onBegin: (MediaSelection) -> Void = { _ in },
+                     onCommit: (MediaSelection) -> Void = { _ in }) async {
+        guard !isImporting, !isLoading else { return }
+        isImporting = true
+        defer { isImporting = false }
+        status = "Loading video from Photos…"
+        do {
+            guard let movie = try await load() else {
+                throw StudioError.message("Video unavailable. Download it in Photos and try again.")
+            }
+            try Task.checkCancellation()
+            let destination = storage.appendingPathComponent(UUID().uuidString).appendingPathExtension(movie.url.pathExtension)
+            try await Task.detached(priority: .userInitiated) {
+                try FileManager.default.moveItem(at: movie.url, to: destination)
+            }.value
+            if Task.isCancelled {
+                try? FileManager.default.removeItem(at: destination)
+                throw CancellationError()
+            }
+            await registerImport(destination, title: movie.title, onBegin: onBegin, onCommit: onCommit)
+        } catch is CancellationError {
+            status = "Photos import cancelled."
+        } catch {
+            status = "Photos import failed: \(error.localizedDescription)"
+        }
+    }
+
+    private func registerImport(_ destination: URL, title: String,
+                                onBegin: (MediaSelection) -> Void, onCommit: (MediaSelection) -> Void) async {
+        do {
+            let item = MediaItem(id: UUID(), filename: destination.lastPathComponent, title: title, imported: Date())
             var updated = items
             updated.insert(item, at: 0)
             do { try persist(updated) }

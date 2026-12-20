@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LibraryLandingView: View {
     @Bindable var store: MediaLibraryStore
+    let onPhotos: () -> Void
     let onImport: () -> Void
     let onBrowse: () -> Void
 
@@ -12,6 +13,10 @@ struct LibraryLandingView: View {
             Text("FFmpeg \(FFmpegService.version) · native editing ready")
                 .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("ffmpegVersion")
             Text(store.status).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button(action: onPhotos) {
+                Label("Import from Photos", systemImage: "photo.on.rectangle")
+                    .fontWeight(.semibold)
+            }
             Button(action: onImport) {
                 Label("Import from Files", systemImage: "plus.rectangle.on.folder")
                     .fontWeight(.semibold).padding(.horizontal, 20).padding(.vertical, 12)
@@ -21,6 +26,7 @@ struct LibraryLandingView: View {
                 Button("Browse library", action: onBrowse).foregroundStyle(.mint)
             }
         }
+        .disabled(store.isImporting || store.isLoading)
         .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

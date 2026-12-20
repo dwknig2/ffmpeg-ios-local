@@ -64,6 +64,9 @@ final class LaunchTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         XCTAssertTrue(app.staticTexts["ffmpegVersion"].waitForExistence(timeout: 15), "Bundled native FFmpeg version must be visible")
+        let photos = app.buttons["Import from Photos"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 10))
+        XCTAssertTrue(photos.isHittable)
         let importButton = app.buttons["Import from Files"]
         XCTAssertTrue(importButton.waitForExistence(timeout: 15), "Studio must render, not a blank window")
         XCTAssertTrue(importButton.isHittable)

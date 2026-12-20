@@ -56,6 +56,12 @@ final class StudioCompositionRoot {
         self.livePreview = livePreview
     }
 
+    func importPhoto(load: () async throws -> PhotosMovie?) async {
+        guard !renderCoordinator.isExporting, !renderCoordinator.isInspecting else { return }
+        await libraryStore.importPhoto(load: load, onBegin: beginSelection, onCommit: commitSelection)
+        renderCoordinator.status = libraryStore.status
+    }
+
     func importFile(_ url: URL) async {
         guard !renderCoordinator.isExporting && !libraryStore.isImporting && !libraryStore.isLoading && !renderCoordinator.isInspecting else { return }
         await libraryStore.importFile(url, onBegin: beginSelection, onCommit: commitSelection)

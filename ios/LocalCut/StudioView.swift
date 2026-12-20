@@ -1,3 +1,4 @@
+import PhotosUI
 import AVKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -14,6 +15,10 @@ struct StudioView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Bindable var composition: StudioCompositionRoot
+    @State private var photoError: String?
+    @State private var showPhotos = false
+    @State private var photo: PhotosPickerItem?
+    @State private var photoTask: Task<Void, Never>?
     @State private var showImporter = false
     @State private var showLibrary = false
     @State private var showFullscreen = false
@@ -21,7 +26,7 @@ struct StudioView: View {
     @State private var showingResetConfirmation = false
 
     private var choices: EditorChoices { composition.capabilities.choices }
-    private var busy: Bool { composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting }
+    private var busy: Bool { composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting || composition.libraryStore.isImporting || composition.libraryStore.isLoading }
 
     var body: some View {
         NavigationStack {
@@ -29,13 +34,22 @@ struct StudioView: View {
                 if composition.libraryStore.isLoaded { editor }
                 else {
                     LibraryLandingView(store: composition.libraryStore,
+                                       onPhotos: { showPhotos = true },
                                        onImport: { showImporter = true },
                                        onBrowse: { showLibrary = true })
                 }
             }
             .background(Color.black)
             .safeAreaInset(edge: .top) {
-                if composition.libraryStore.isLoaded && !busy {
+                if photoTask != nil {
+                    HStack {
+                        ProgressView()
+                        Text(composition.libraryStore.status).font(.caption)
+                        if !composition.libraryStore.isLoading {
+                            Button("Cancel import") { photoTask?.cancel() }
+                        }
+                    }.padding(8)
+                } else if composition.libraryStore.isLoaded && !busy {
                     CapabilityNotice(capabilities: composition.capabilities)
                 }
             }
@@ -59,7 +73,11 @@ struct StudioView: View {
                         Button { panel = .assistant } label: { Image(systemName: "sparkles") }
                             .accessibilityLabel("Edit assistant")
                             .disabled(!composition.libraryStore.isLoaded || busy || choices.expert || composition.editProject.exportEngine != "FFmpeg" || choices.evidence == nil)
-                        Button { showImporter = true } label: { Image(systemName: "plus") }
+                        Menu {
+                            Button("Import from Photos", systemImage: "photo.on.rectangle") { showPhotos = true }
+                            Button("Import from Files", systemImage: "folder") { showImporter = true }
+                        } label: { Image(systemName: "plus") }
+                            .disabled(busy)
                             .accessibilityLabel("Import video")
                     }
                 }
@@ -79,6 +97,25 @@ struct StudioView: View {
             }
             .sheet(item: $panel) { selected in panelSheet(selected) }
             .fullScreenCover(isPresented: $showFullscreen) { fullscreenPlayer }
+            .photosPicker(isPresented: $showPhotos, selection: $photo, matching: .videos,
+                          preferredItemEncoding: .current)
+            .onChange(of: photo) { _, item in
+                guard let item, photoTask == nil else { return }
+                photo = nil
+                photoTask = Task { @MainActor in
+                    defer { photoTask = nil }
+                    let previous = composition.libraryStore.currentSelection
+                    await composition.importPhoto { try await item.loadTransferable(type: PhotosMovie.self) }
+                    if !Task.isCancelled, composition.libraryStore.currentSelection == previous {
+                        photoError = composition.libraryStore.status
+                    }
+                }
+            }
+            .alert("Couldn’t import video", isPresented: Binding(
+                get: { photoError != nil }, set: { if !$0 { photoError = nil } }
+            )) {
+                Button("OK") { photoError = nil }
+            } message: { Text(photoError ?? "") }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
                 switch result {
                 case .success(let urls): if let url = urls.first { Task { await composition.importFile(url) } }

@@ -101,7 +101,7 @@ extension NativeInspection {
             let size = CMVideoFormatDescriptionGetDimensions(format)
             if size.width > 0 { width = .observed(Int(size.width)) }
             if size.height > 0 { height = .observed(Int(size.height)) }
-            let ext = CMFormatDescriptionGetExtensions(format) as NSDictionary
+            let ext = CMFormatDescriptionGetExtensions(format) as NSDictionary? ?? [:]
             tags = colorTags { ext[$0] as? String }
             if let full = ext[kCMFormatDescriptionExtension_FullRangeVideo] as? Bool {
                 range = .observed(full ? "pc" : "tv")

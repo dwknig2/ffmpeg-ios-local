@@ -17,6 +17,9 @@ extension FFmpegRunning {
 @MainActor
 final class NativeFFmpegRunner: FFmpegRunning {
     enum Mode { case encode, probe, scan }
+    #if DEBUG
+    static var didStart: ((Mode) -> Void)?
+    #endif
     let mode: Mode
     init(_ mode: Mode = .encode) { self.mode = mode }
     private var worker: LCFFmpeg?
@@ -32,6 +35,9 @@ final class NativeFFmpegRunner: FFmpegRunning {
         self.progress = progress
         tail = ""
         data = nil
+        #if DEBUG
+        Self.didStart?(mode)
+        #endif
         let worker = LCFFmpeg(arguments: arguments, probe: mode == .probe, scan: mode == .scan)
         self.worker = worker
         return worker.identifier

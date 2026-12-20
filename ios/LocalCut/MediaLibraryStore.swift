@@ -89,14 +89,56 @@ final class MediaLibraryStore {
     private(set) var inspectionStatus = "No recording selected."
     @ObservationIgnored private var inspection: Task<Void, Never>?
 
-    private func inspectOriginal(_ url: URL, selection: MediaSelection) {
-        inspectionStatus = "Inspecting original streams…"
+    private(set) var inspectionProgress: Double?
+    private var inspectionID = UUID()
+
+    func cancelInspection() {
+        inspectionID = UUID()
+        inspection?.cancel()
+        inspection = nil
+        inspectionProgress = nil
+    }
+
+    func retryInspection(compatibility: Bool = false) {
+        guard let url = sourceURL, let selection = currentSelection, isLoaded else { return }
+        inspectOriginal(url, selection: selection, compatibility: compatibility)
+    }
+
+    private func inspectOriginal(_ url: URL, selection: MediaSelection, compatibility: Bool = false) {
+        cancelInspection()
+        let id = inspectionID
+        sourceDescriptor = nil
+        inspectionProgress = 0
+        inspectionStatus = compatibility ? "Inspecting original with FFprobe…" : "Inspecting original with Apple…"
         inspection = Task { [weak self] in
-            let descriptor = try? await SourceInspection.read(url, selection: selection)
-            guard let self, !Task.isCancelled, self.currentSelection == selection else { return }
-            self.sourceDescriptor = descriptor
-            self.inspectionStatus = descriptor == nil ? "Original stream information unavailable." : "Original recording"
-            self.inspection = nil
+            defer {
+                if self?.inspectionID == id {
+                    self?.inspectionProgress = nil
+                    self?.inspection = nil
+                }
+            }
+            do {
+                let descriptor: SourceDescriptor
+                if compatibility {
+                    descriptor = try await SourceInspection.read(url, selection: selection)
+                } else {
+                    descriptor = try await NativeInspection.read(url, selection: selection) { [weak self] value in
+                        guard let self, self.inspectionID == id, self.currentSelection == selection else { return }
+                        self.inspectionProgress = value
+                        self.inspectionStatus = "Apple inspection · " + value.formatted(.percent.precision(.fractionLength(0)))
+                    }
+                }
+                try Task.checkCancellation()
+                guard let self, self.currentSelection == selection, self.inspectionID == id else { return }
+                guard descriptor.revision == (try RenderJob.Revision(source: url)) else {
+                    throw StudioError.message("Recording changed. Select it again.")
+                }
+                self.sourceDescriptor = descriptor
+                self.inspectionStatus = compatibility ? "FFprobe compatibility inspection" : "Apple inspection complete"
+            } catch {
+                guard let self, self.inspectionID == id, self.currentSelection == selection else { return }
+                self.inspectionStatus = error.localizedDescription
+            }
         }
     }
 
@@ -224,8 +266,7 @@ final class MediaLibraryStore {
                 onBegin: (MediaSelection) -> Void = { _ in },
                 onCommit: (MediaSelection) -> Void = { _ in }) async -> Bool {
         let selection = MediaSelection(mediaID: item.id, generation: UUID())
-        inspection?.cancel()
-        inspection = nil
+        cancelInspection()
         sourceDescriptor = nil
         inspectionStatus = "Waiting for recording…"
         currentSelection = selection

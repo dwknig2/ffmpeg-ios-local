@@ -12,7 +12,7 @@ struct SourceDetails: View {
                         LabeledContent("Container", value: source.format.label)
                         LabeledContent("Duration (s)", value: source.duration.label)
                         LabeledContent("Start (s)", value: source.start.label)
-                        Text("Rates are reported by FFprobe. Cadence uses up to 512 packets across all streams. Missing tags remain unknown.")
+                        Text(source.isNative ? "Apple inspection · compressed samples and decoded presentation timing. Missing tags stay unknown." : "Rates are reported by FFprobe. Cadence uses up to 512 packets across all streams. Missing tags remain unknown.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     ForEach(source.streams, id: \.index) { stream in
@@ -22,6 +22,15 @@ struct SourceDetails: View {
                             LabeledContent("Time base", value: stream.timeBase.label)
                             LabeledContent("Start (ticks)", value: stream.startPTS.label)
                             LabeledContent("Duration (ticks)", value: stream.durationTicks.label)
+                            if let decoded = stream.decoded {
+                                LabeledContent("Compressed samples", value: String(stream.timing.count))
+                                LabeledContent("Decoded buffers", value: String(decoded.count))
+                                LabeledContent("First decoded PTS", value: decoded.firstPTS.map { String($0) } ?? "Unknown")
+                                if let pixel = stream.decodedPixelFormat {
+                                    LabeledContent("Decoder output", value: pixel)
+                                    LabeledContent("Rotation (°)", value: stream.rotation.label)
+                                }
+                            }
                             if stream.kind.value == "video" {
                                 video(stream)
                             } else if stream.kind.value == "audio" {

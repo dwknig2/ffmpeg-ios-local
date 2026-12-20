@@ -41,7 +41,7 @@ struct EditorEvidence {
             }
         }
         if target == .videoToolbox && hardware[recipe.codec] == nil {
-            throw StudioError.message("Checking VideoToolbox for \(recipe.codec)… Wait or select Software.")
+            throw StudioError.message("Check VideoToolbox in FFmpeg Export or select Software.")
         }
         return try ExecutionPlan.build(recipe: recipe, test: test, graph: graph, source: source,
             frames: frames, hardware: hardware[recipe.codec],
@@ -185,7 +185,8 @@ final class EditorCapabilities {
     @ObservationIgnored private var token = UUID()
 
     init(library: MediaLibraryStore, project: EditingProject, scan: @escaping Scan = {
-        try await SourceInspection.analyzeFrames($0, inspecting: $1)
+        if $1.isNative { return $1.decodedFrames }
+        return try await SourceInspection.analyzeFrames($0, inspecting: $1)
     }) {
         self.scan = scan
         self.library = library
@@ -194,7 +195,7 @@ final class EditorCapabilities {
 
     var choices: EditorChoices {
         let current = evidence?.source.selection == library.currentSelection ? evidence : nil
-        return EditorChoices(project: project, evidence: current, pending: status)
+        return EditorChoices(project: project, evidence: current, pending: checking && library.inspectionProgress != nil ? library.inspectionStatus : status)
     }
 
     func invalidate() {
@@ -210,8 +211,16 @@ final class EditorCapabilities {
     }
 
     func stop() {
+        library.cancelInspection()
         invalidate()
         status = "Source checks stopped. Retry to enable rendering."
+    }
+
+    func retry(compatibility: Bool = false) {
+        guard !checking, !needsReselection else { return }
+        invalidate()
+        library.retryInspection(compatibility: compatibility)
+        refresh()
     }
 
     func refresh() {
@@ -240,7 +249,7 @@ final class EditorCapabilities {
                 if let cached = library.sourceDescriptor, cached.selection == selection, cached.revision == revision {
                     source = cached
                 } else {
-                    source = try await SourceInspection.read(url, selection: selection)
+                    throw StudioError.message(library.inspectionStatus)
                 }
                 guard source.video != nil else { throw StudioError.message("No video stream. Select a video recording.") }
                 status = "Checking source timing and color…"
@@ -263,22 +272,29 @@ final class EditorCapabilities {
                 if !project.hasSavedRecipe {
                     project.activate(choices.defaults(for: project.exportEngine))
                 }
-                // Software and Apple plans do not depend on a hardware probe.
-                for codec in ["H.264", "HEVC"] {
-                    status = "Checking VideoToolbox · " + codec
-                    let result: VideoToolboxEvidence
-                    do { result = try await VideoToolboxEvidence.probe(codec: codec) }
-                    catch is CancellationError { throw CancellationError() }
-                    catch { result = VideoToolboxEvidence(codec: codec, decodedLuma: nil, diagnostic: error.localizedDescription) }
-                    try Task.checkCancellation()
-                    guard token == current, selection == library.currentSelection else { return }
-                    evidence?.hardware[codec] = result
-                }
+                // Hardware via FFmpeg requires an explicit compatibility check.
                 status = "Source checks complete."
             } catch {
                 guard token == current else { return }
                 status = error.localizedDescription
             }
+        }
+    }
+
+    func checkLegacyEncoder() {
+        guard !checking, project.exportEngine == "FFmpeg", evidence != nil else { return }
+        let codec = project.codec
+        let current = token
+        checking = true
+        task = Task { [weak self] in
+            guard let self else { return }
+            defer { if token == current { checking = false; task = nil } }
+            let result: VideoToolboxEvidence
+            do { result = try await VideoToolboxEvidence.probe(codec: codec) }
+            catch is CancellationError { return }
+            catch { result = VideoToolboxEvidence(codec: codec, decodedLuma: nil, diagnostic: error.localizedDescription) }
+            guard !Task.isCancelled, token == current, evidence?.source.selection == library.currentSelection else { return }
+            evidence?.hardware[codec] = result
         }
     }
 

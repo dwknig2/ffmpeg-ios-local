@@ -1,3 +1,4 @@
+import CoreMedia
 import Foundation
 
 enum Evidence<Value: Sendable & Codable>: Sendable, Codable {
@@ -43,13 +44,38 @@ struct SourceDescriptor: Sendable, Codable {
     let start: Evidence<Double>
     let streams: [Stream]
 
+    var isNative: Bool { video?.timing.scope == .compressedWholeStream }
+    var decodedFrames: [Int: CadenceEvidence] {
+        Dictionary(uniqueKeysWithValues: streams.compactMap { stream in
+            stream.decoded.map { (stream.index, $0) }
+        })
+    }
+
+    init(selection: MediaSelection, revision: RenderJob.Revision, format: Evidence<String>,
+         duration: Evidence<Double>, start: Evidence<Double>, streams: [Stream]) {
+        self.selection = selection
+        self.revision = revision
+        self.format = format
+        self.duration = duration
+        self.start = start
+        self.streams = streams
+    }
+
     struct Stream: Sendable, Codable {
+        // Optional for existing persisted descriptors. The decoder's output
+        // format is never used as proof of the encoded source depth or tags.
+        var decoded: CadenceEvidence?
+        var decodedPixelFormat: String?
+        var decodedColor: [String: String]?
+        var trackID: Int32?
+        var displayTransform: [Double]?
+
         let index: Int
         let kind, codec, profile, pixelFormat: Evidence<String>
         let width, height, bitDepth: Evidence<Int>
-        let averageRate, nominalRate, timeBase: Evidence<MediaRatio>
+        var averageRate, nominalRate, timeBase: Evidence<MediaRatio>
         let startPTS, durationTicks: Evidence<Int64>
-        let cadence: Evidence<String>
+        var cadence: Evidence<String>
         let timing: CadenceEvidence
         let primaries, transfer, matrix, range, hdr: Evidence<String>
         let sideData: Evidence<[String]>
@@ -179,4 +205,56 @@ struct SourceDescriptor: Sendable, Codable {
 
 extension SourceDescriptor.Stream {
     var color: MediaColor { MediaColor(stream: self) }
+}
+
+extension SourceDescriptor.Stream {
+    init(native info: NativeInspection.TrackInfo, index: Int, trackID: Int32, scale: Int32,
+         range span: CMTimeRange, samples: CadenceEvidence) {
+        self.index = index
+        self.trackID = trackID
+        kind = .observed(info.transform == nil ? "audio" : "video")
+        codec = .observed(info.codec)
+        profile = info.profile
+        width = info.width
+        height = info.height
+        bitDepth = info.depth
+        pixelFormat = info.pixel
+        timing = samples
+        timeBase = MediaRatio(1, Int64(scale)).map(Evidence.observed) ?? .unknown
+        startPTS = NativeInspection.ticks(span.start, scale: scale).map(Evidence.observed) ?? .unknown
+        durationTicks = NativeInspection.ticks(span.duration, scale: scale).map(Evidence.observed) ?? .unknown
+        averageRate = .unknown
+        nominalRate = .unknown
+        cadence = .unknown
+        primaries = info.tags["primaries"].map(Evidence.observed) ?? .unknown
+        transfer = info.tags["transfer"].map(Evidence.observed) ?? .unknown
+        matrix = info.tags["matrix"].map(Evidence.observed) ?? .unknown
+        range = info.range
+        switch transfer.value {
+        case "smpte2084": hdr = .inferred("PQ")
+        case "arib-std-b67": hdr = .inferred("HLG")
+        default: hdr = .unknown
+        }
+        sideData = info.side.isEmpty ? .unknown : .observed(info.side)
+        if let t = info.transform {
+            displayTransform = [t.a,t.b,t.c,t.d,t.tx,t.ty].map { Double($0) }
+            let angle = atan2(t.b, t.a) * 180 / CGFloat.pi
+            rotation = angle.isFinite && (t.a != 0 || t.b != 0) ? .inferred(Double(angle)) : .unknown
+        } else { rotation = .unknown }
+        channels = info.channels
+        sampleRate = info.sampleRate
+        layout = info.layout
+    }
+
+    mutating func describeCadence() {
+        guard kind.value == "video", let decoded else { return }
+        cadence = .observed(decoded.classification.rawValue)
+        guard let base = timeBase.value, let first = decoded.firstPTS, let last = decoded.lastPTS,
+              decoded.count > 1, decoded.classification != .malformed else { return }
+        let span = last.subtractingReportingOverflow(first)
+        if !span.overflow, let period = MediaRatio(span.partialValue, decoded.count - 1),
+           let interval = try? base.multiplied(by: period) {
+            averageRate = .inferred(interval.frameDuration)
+        }
+    }
 }

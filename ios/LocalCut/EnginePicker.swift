@@ -100,7 +100,10 @@ struct CapabilityNotice: View {
                     if capabilities.checking {
                         Button("Stop") { capabilities.stop() }
                     } else if !capabilities.needsReselection {
-                        Button("Retry") { capabilities.refresh() }
+                        Menu("Retry") {
+                            Button("Inspect with Apple") { capabilities.retry() }
+                            Button("Use FFprobe compatibility inspection") { capabilities.retry(compatibility: true) }
+                        }
                     }
                 } else {
                     let fixes = capabilities.choices.resolutions

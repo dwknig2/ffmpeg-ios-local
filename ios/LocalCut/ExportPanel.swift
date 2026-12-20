@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ExportPanel: View {
+    let capabilities: EditorCapabilities
     let project: EditingProject
     let choices: EditorChoices
     let ffmpegSettingsDisabled: Bool
@@ -12,6 +13,7 @@ struct ExportPanel: View {
 
     var body: some View {
         ExportSettings(
+            capabilities: capabilities,
             project: project,
             choices: choices,
             ffmpegSettingsDisabled: ffmpegSettingsDisabled
@@ -27,6 +29,7 @@ struct ExportPanel: View {
 }
 
 private struct ExportSettings: View {
+    let capabilities: EditorCapabilities
     @Bindable var project: EditingProject
     let choices: EditorChoices
     let ffmpegSettingsDisabled: Bool
@@ -86,10 +89,14 @@ private struct ExportSettings: View {
                 Text("Software x264 / x265").tag("Software").disabled(!choices.allows(\.encoder, "Software"))
                 Text("Apple VideoToolbox").tag("VideoToolbox").disabled(!choices.allows(\.encoder, "VideoToolbox"))
             }
-            if !choices.allows(\.encoder, "VideoToolbox") {
-                Text(choices.evidence?.hardware[project.codec] == nil
-                    ? "Checking hardware encoding…"
-                    : "VideoToolbox is unavailable for this source, codec or color policy. Use Software.")
+            if choices.evidence?.hardware[project.codec] == nil {
+                if capabilities.checking {
+                    Button("Stop hardware check") { capabilities.stop() }
+                } else {
+                    Button("Check VideoToolbox with FFmpeg and FFprobe") { capabilities.checkLegacyEncoder() }
+                }
+            } else if !choices.allows(\.encoder, "VideoToolbox") {
+                Text("VideoToolbox is unavailable for this source, codec or color policy. Use Software.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Picker("Rate control", selection: $project.ffmpeg.rateControl) {

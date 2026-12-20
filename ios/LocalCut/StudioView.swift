@@ -311,6 +311,7 @@ struct StudioView: View {
     private var exportPanel: some View {
         Form {
             ExportPanel(
+                capabilities: composition.capabilities,
                 project: composition.editProject,
                 choices: choices,
                 ffmpegSettingsDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting || composition.editProject.ffmpeg.useCustom,

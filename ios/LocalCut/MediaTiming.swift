@@ -82,7 +82,7 @@ enum TimingPolicy: Codable, Sendable, Equatable {
 }
 
 struct CadenceEvidence: Codable, Sendable {
-    enum Scope: String, Codable, Sendable { case packetSample, decodedWholeStream }
+    enum Scope: String, Codable, Sendable { case packetSample, compressedWholeStream, decodedWholeStream }
     enum Classification: String, Codable, Sendable { case insufficient, uniformWithinOneTick, irregular, malformed }
     let scope: Scope
     init(scope: Scope) { self.scope = scope }
@@ -98,6 +98,8 @@ struct CadenceEvidence: Codable, Sendable {
     private(set) var maximumFrameDuration: Int64?
     private(set) var firstPTS: Int64?
     private(set) var lastPTS: Int64?
+    private(set) var firstDTS: Int64?
+    private(set) var lastDTS: Int64?
     private var previousDTS: Int64?
     mutating func consume(pts: Int64?, dts: Int64?, duration: Int64? = nil) {
         if let duration, duration > 0 {
@@ -107,13 +109,15 @@ struct CadenceEvidence: Codable, Sendable {
         count += 1
         if dts == nil { missingDTS += 1 }
         if let dts, let previousDTS, dts < previousDTS { discontinuities += 1 }
+        if count == 1 { firstDTS = dts }
+        lastDTS = dts
         previousDTS = dts
         guard let pts else { missingPTS += 1; return }
         if let lastPTS {
             let (delta, overflow) = pts.subtractingReportingOverflow(lastPTS)
             if overflow { discontinuities += 1 }
             else if delta == 0 { duplicates += 1 }
-            else if delta < 0 { if scope == .packetSample { reordered += 1 } else { discontinuities += 1 } }
+            else if delta < 0 { if scope != .decodedWholeStream { reordered += 1 } else { discontinuities += 1 } }
             else {
                 minimumDelta = min(minimumDelta ?? delta, delta)
                 maximumDelta = max(maximumDelta ?? delta, delta)
@@ -125,7 +129,7 @@ struct CadenceEvidence: Codable, Sendable {
     var classification: Classification {
         if duplicates > 0 || missingPTS > 0 || discontinuities > 0 { return .malformed }
         guard count >= 3, let low = minimumDelta, let high = maximumDelta else { return .insufficient }
-        if scope == .packetSample && reordered > 0 { return .insufficient }
+        if scope != .decodedWholeStream && reordered > 0 { return .insufficient }
         return high - low <= 1 ? .uniformWithinOneTick : .irregular
     }
 }

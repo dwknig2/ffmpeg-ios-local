@@ -1,0 +1,14 @@
+LCUT008A cancel=Preparing staging seconds=0.11089916666668387
+LCUT008A cancel=Inspecting source seconds=0.0018556250000187902
+LCUT008A cancel=Checking capabilities seconds=0.0023438333333274386
+LCUT008A cancel=Scanning source frames seconds=0.0012693333333118062
+LCUT008A cancel=Resolving plan seconds=0.0019764999999551947
+LCUT008A cancel=Encoding seconds=0.14092116666665788
+LCUT008A cancel=Validating streams seconds=0.002401125000005777
+LCUT008A cancel=Checking output frames seconds=0.0020835833333308074
+LCUT008A cancel=Decoding full output seconds=0.0025025416666721867
+LCUT008A cancel=Computing SHA-256 seconds=0.0023223333333248775
+LCUT008A cancel=Writing provenance seconds=0.06118204166665464
+LCUT008A cancel=Publishing seconds=0.00525137500000028
+LCUT008A seconds=3 preflight=0.9363541666666606 preview=1.040578041666663 {"stages":{"Preparing staging":0.0025873333332810944,"Checking output frames":0.12364700000000539,"Scanning source frames":0.11176508333335278,"Writing provenance":0.003179208333335737,"Inspecting source":0.20919595833333915,"Decoding full output":0.1078040833333489,"Cleaning up":0.0010193749999984902,"Publishing":0.0019518333333508053,"Computing SHA-256":0.0020672083333579394,"Validating streams":0.41798158333330093,"Checking capabilities":0.00011333333333141127,"Encoding":0.10367887499995732,"Resolving plan":0.0004015000000094915},"longestMainActorGap":0.054153916666678015,"peakResidentBytes":253362176,"peakTemporaryBytes":73072,"heartbeatCount":22,"seconds":1.087308250000035}
+LCUT008A seconds=120 preflight=1.3793287500000133 preview=0.007493541666690362 {"stages":{"Preparing staging":0.002175291666674184,"Checking output frames":0.6260291250000023,"Scanning source frames":0.547325833333332,"Writing provenance":0.0033353750000060245,"Inspecting source":0.2158182499999839,"Decoding full output":0.3168768333333105,"Cleaning up":0.004495583333323339,"Publishing":0.004452666666679761,"Computing SHA-256":0.006875041666717152,"Validating streams":0.46029779166667595,"Checking capabilities":8.56666666777528e-05,"Encoding":2.8299724999999967,"Resolving plan":0.00130500000000211},"longestMainActorGap":0.05610991666668497,"peakResidentBytes":260112384,"peakTemporaryBytes":2976787,"heartbeatCount":96,"seconds":5.021541708333359}

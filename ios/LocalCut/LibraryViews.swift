@@ -1,8 +1,9 @@
+import PhotosUI
 import SwiftUI
 
 struct LibraryLandingView: View {
     @Bindable var store: MediaLibraryStore
-    let onPhotos: () -> Void
+    @Binding var photo: PhotosPickerItem?
     let onImport: () -> Void
     let onBrowse: () -> Void
 
@@ -13,7 +14,7 @@ struct LibraryLandingView: View {
             Text("FFmpeg \(FFmpegService.version) · native editing ready")
                 .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("ffmpegVersion")
             Text(store.status).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button(action: onPhotos) {
+            PhotosPicker(selection: $photo, matching: .videos, preferredItemEncoding: .current) {
                 Label("Import from Photos", systemImage: "photo.on.rectangle")
                     .fontWeight(.semibold)
             }

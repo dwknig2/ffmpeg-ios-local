@@ -16,7 +16,6 @@ struct StudioView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Bindable var composition: StudioCompositionRoot
     @State private var photoError: String?
-    @State private var showPhotos = false
     @State private var photo: PhotosPickerItem?
     @State private var photoTask: Task<Void, Never>?
     @State private var showImporter = false
@@ -34,7 +33,7 @@ struct StudioView: View {
                 if composition.libraryStore.isLoaded { editor }
                 else {
                     LibraryLandingView(store: composition.libraryStore,
-                                       onPhotos: { showPhotos = true },
+                                       photo: $photo,
                                        onImport: { showImporter = true },
                                        onBrowse: { showLibrary = true })
                 }
@@ -74,8 +73,10 @@ struct StudioView: View {
                             .accessibilityLabel("Edit assistant")
                             .disabled(!composition.libraryStore.isLoaded || busy || choices.expert || composition.editProject.exportEngine != "FFmpeg" || choices.evidence == nil)
                         Menu {
-                            Button("Import from Photos", systemImage: "photo.on.rectangle") { showPhotos = true }
-                            Button("Import from Files", systemImage: "folder") { showImporter = true }
+                            PhotosPicker(selection: $photo, matching: .videos, preferredItemEncoding: .current) {
+                                Label("Photos", systemImage: "photo.on.rectangle")
+                            }
+                            Button("Files", systemImage: "folder") { showImporter = true }
                         } label: { Image(systemName: "plus") }
                             .disabled(busy)
                             .accessibilityLabel("Import video")
@@ -97,8 +98,6 @@ struct StudioView: View {
             }
             .sheet(item: $panel) { selected in panelSheet(selected) }
             .fullScreenCover(isPresented: $showFullscreen) { fullscreenPlayer }
-            .photosPicker(isPresented: $showPhotos, selection: $photo, matching: .videos,
-                          preferredItemEncoding: .current)
             .onChange(of: photo) { _, item in
                 guard let item, photoTask == nil else { return }
                 photo = nil

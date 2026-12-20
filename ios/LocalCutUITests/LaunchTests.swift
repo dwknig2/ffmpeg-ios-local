@@ -60,6 +60,16 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(transport.isHittable)
     }
 
+    func testPhotosPickerOpens() {
+        let app = XCUIApplication()
+        app.launch()
+        let photos = app.buttons["Import from Photos"]
+        guard photos.waitForExistence(timeout: 15) else { return XCTFail("Photos entry missing") }
+        photos.tap()
+        let dismissButton = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "Close", "Dismiss"])).firstMatch
+        XCTAssertTrue(dismissButton.waitForExistence(timeout: 20), "System Photos picker should open")
+    }
+
     func testStudioAppearsAndImportOpens() {
         let app = XCUIApplication()
         app.launch()
@@ -78,6 +88,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(doneButton.waitForExistence(timeout: 5))
         doneButton.tap()
         XCTAssertTrue(importButton.waitForExistence(timeout: 5), "Dismissing the library must return to the landing screen")
+        XCTAssertTrue(importButton.isHittable)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Local Cut launch"
         screenshot.lifetime = .keepAlways

@@ -148,6 +148,18 @@ enum NativeInspection {
                     if rate != nil {
                         try validatePayload(sample, decoded: decoded, video: video, info: info)
                     }
+                    if decoded && !video && rate != nil && CMSampleBufferGetOutputDuration(sample) == .zero {
+                        // A fully trimmed AAC priming buffer contains no presented PCM.
+                        // Its payload was still required and decoded above.
+                        guard CMSampleBufferGetDuration(sample) > .zero,
+                              CMGetAttachment(sample, key: kCMSampleBufferAttachmentKey_TrimDurationAtStart,
+                                              attachmentModeOut: nil) != nil ||
+                              CMGetAttachment(sample, key: kCMSampleBufferAttachmentKey_TrimDurationAtEnd,
+                                              attachmentModeOut: nil) != nil else {
+                            throw StudioError.message("Zero duration PCM without trim evidence.")
+                        }
+                        return true
+                    }
                     if decoded { result.units += Int64(CMSampleBufferGetNumSamples(sample)) }
                     if decoded && video {
                         guard let image = CMSampleBufferGetImageBuffer(sample) else {
@@ -194,7 +206,15 @@ enum NativeInspection {
                             throw StudioError.message("Track clock cannot exactly express sample time.")
                         }
                         let dts = decoded ? nil : ticks(timing.decodeTimeStamp, scale: scale)
-                        let duration = ticks(timing.duration, scale: scale)
+                        var duration = ticks(timing.duration, scale: scale)
+                        if decoded && rate != nil && duration == nil {
+                            if video {
+                                duration = ticks(CMSampleBufferGetDuration(sample), scale: scale)
+                            } else if let hz = info.sampleRate.value, let sampleScale = Int32(exactly: hz) {
+                                duration = ticks(CMTime(value: Int64(CMSampleBufferGetNumSamples(sample)),
+                                                       timescale: sampleScale), scale: scale)
+                            }
+                        }
                         if (!decoded && timing.decodeTimeStamp.isNumeric && dts == nil)
                             || (timing.duration.isNumeric && duration == nil) {
                             throw StudioError.message("Track clock cannot exactly express decode time or duration.")
@@ -204,7 +224,8 @@ enum NativeInspection {
                                 try checkPosition(pts, duration: duration, scale: scale, rate: rate,
                                     timing: result.timing, previousEnd: result.end, video: video)
                             }
-                            if let pts, let duration {
+                            result.end = nil
+                            if let pts, let duration, duration > 0 {
                                 let sum = pts.addingReportingOverflow(duration)
                                 guard !sum.overflow else { throw StudioError.message("Invalid sample end.") }
                                 result.end = sum.partialValue

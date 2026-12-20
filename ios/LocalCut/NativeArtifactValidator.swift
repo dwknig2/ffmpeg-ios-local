@@ -23,23 +23,36 @@ struct NativeArtifactValidator: ArtifactValidating {
             throw StudioError.message("Missing native validation contract or writer digest.")
         }
         let trace = RenderTrace.current
+        #if DEBUG
+        defer { if Task.isCancelled { print("LCUT23 native validation cancelled") } }
+        #endif
         try trace?.begin(.outputFrames)
         let output = try await NativeInspection.read(job.stagedURL, selection: job.selection, validating: rate) {
             trace?.report($0, during: .outputFrames)
         }
         try trace?.begin(.integrity)
+        #if DEBUG
+        print("LCUT23 observed", output.streams)
+        #endif
         var report = ArtifactValidator.evaluate(job: job, source: source, output: output)
         try policy.validateColor(output.video, report: &report)
         guard let video = output.video, let decoded = video.decoded, let clock = video.timeBase.value,
-              let first = decoded.firstPTS, let last = video.scanProfile?.endPTS else {
+              let first = decoded.firstPTS, let finalPTS = decoded.lastPTS, let spanTicks = video.durationTicks.value,
+              video.startPTS.value == 0 else {
             throw StudioError.message("Incomplete decoded video evidence.")
         }
         let expected = try TimelinePass.nanos(job.recipe.renderTicks(test: job.test), MediaRatio(1, 1_000_000)!)
         let period = try TimelinePass.nanos(1, rate.frameDuration)
         let tick = try TimelinePass.nanos(1, clock)
         let coverage = try TimelinePass.nanos(decoded.count, rate.frameDuration)
-        let end = try TimelinePass.nanos(last, clock)
-        let valid = first == 0 && decoded.classification != .malformed &&
+        // Some decompressed video buffers have no duration. Observe each
+        // interval via its next PTS and close the last one at the media edit end.
+        let end = try TimelinePass.nanos(spanTicks, clock)
+        let finalStart = try TimelinePass.nanos(finalPTS, clock)
+        let finalEnd = try video.scanProfile?.endPTS.map { try TimelinePass.nanos($0, clock) }
+        let tailOK = end > finalStart && end - finalStart <= period + tick + 1_000_000 &&
+            (finalEnd.map { abs($0 - end) <= tick + 1_000_000 } ?? true)
+        let valid = tailOK && first == 0 && decoded.classification != .malformed &&
             decoded.count == video.timing.count && decoded.count == video.scanProfile?.decodedUnits &&
             video.timing.missingPTS == 0 && video.timing.discontinuities == 0 &&
             abs(coverage - expected) <= period + 1000 && abs(end - expected) <= tick + 1_000_000
@@ -66,6 +79,8 @@ struct NativeArtifactValidator: ArtifactValidating {
             report.record("selected frames", decoded.count == count ? .passed : .failed, required: true,
                 "Expected \(count) source presentations, decoded \(decoded.count)")
         }
+        report.record("last buffer duration", finalEnd == nil ? .indeterminate : .passed,
+            "Missing video durations use adjacent grid positions and the track end")
         let tags = video.decodedColor
         let observed = tags?["primaries"] == "bt709" && tags?["transfer"] == "bt709" && tags?["matrix"] == "bt709"
         report.record("decoded format", observed && video.decodedPixelFormat == "420v" && video.sideData.value == nil
@@ -103,8 +118,8 @@ struct NativeArtifactValidator: ArtifactValidating {
 extension NativeInspection {
     static func checkPosition(_ pts: Int64?, duration: Int64?, scale: Int32, rate: MediaRatio,
                               timing: CadenceEvidence, previousEnd: Int64?, video: Bool) throws {
-        guard let pts, let duration, duration > 0, let clock = MediaRatio(1, Int64(scale)) else {
-            throw StudioError.message("Missing decoded position or duration.")
+        guard let pts, video || (duration ?? 0) > 0, let clock = MediaRatio(1, Int64(scale)) else {
+            throw StudioError.message("Missing decoded \(video ? "video" : "PCM") position or duration at buffer \(timing.count).")
         }
         let actual = try TimelinePass.nanos(pts, clock)
         let tick = try TimelinePass.nanos(1, clock)

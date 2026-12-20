@@ -6,8 +6,12 @@ import CoreVideo
 @MainActor
 struct NativeArtifactValidator: ArtifactValidating {
     static func supports(_ job: RenderJob) -> Bool {
-        guard job.backend == .apple, job.recipe.codec == "H.264", job.policy?.appleRate != nil,
-              let source = job.descriptor, source.isNative, let v = source.video,
+        job.policy?.appleRate != nil && supports(source: job.descriptor, engine: job.recipe.engine, codec: job.recipe.codec)
+    }
+
+    static func supports(source: SourceDescriptor?, engine: String, codec: String) -> Bool {
+        guard engine == "Apple", codec == "H.264",
+              let source, source.isNative, let v = source.video,
               v.codec.value == "h264", v.bitDepth.value == 8, v.range.value == "tv",
               v.primaries.value == "bt709", v.transfer.value == "bt709", v.matrix.value == "bt709",
               v.sideData.value == nil, v.decoded?.firstPTS == 0,
@@ -23,17 +27,11 @@ struct NativeArtifactValidator: ArtifactValidating {
             throw StudioError.message("Missing native validation contract or writer digest.")
         }
         let trace = RenderTrace.current
-        #if DEBUG
-        defer { if Task.isCancelled { print("LCUT23 native validation cancelled") } }
-        #endif
         try trace?.begin(.outputFrames)
         let output = try await NativeInspection.read(job.stagedURL, selection: job.selection, validating: rate) {
             trace?.report($0, during: .outputFrames)
         }
         try trace?.begin(.integrity)
-        #if DEBUG
-        print("LCUT23 observed", output.streams)
-        #endif
         var report = ArtifactValidator.evaluate(job: job, source: source, output: output)
         try policy.validateColor(output.video, report: &report)
         guard let video = output.video, let decoded = video.decoded, let clock = video.timeBase.value,
@@ -54,7 +52,8 @@ struct NativeArtifactValidator: ArtifactValidating {
             (finalEnd.map { abs($0 - end) <= tick + 1_000_000 } ?? true)
         let valid = tailOK && first == 0 && decoded.classification != .malformed &&
             decoded.count == video.timing.count && decoded.count == video.scanProfile?.decodedUnits &&
-            video.timing.missingPTS == 0 && video.timing.discontinuities == 0 &&
+            video.timing.missingPTS == 0 && video.timing.discontinuities == 0 && video.timing.duplicates == 0 &&
+            video.timing.minimumFrameDuration != nil &&
             abs(coverage - expected) <= period + 1000 && abs(end - expected) <= tick + 1_000_000
         report.record("decoded timeline", valid ? .passed : .failed, required: true,
             "Compressed/decoded \(video.timing.count)/\(decoded.count), start \(first), end \(end) ns vs \(expected), grid \(rate)")
@@ -100,7 +99,10 @@ struct NativeArtifactValidator: ArtifactValidating {
             let b = try TimelinePass.nanos(tail, audioClock)
             let span = try TimelinePass.nanos(units, pcmBase)
             let padding = try TimelinePass.nanos(2048, pcmBase)
+            let packets = audio.timing
             let ok = audio.codec.value == "aac" && channels > 0 && audio.decoded?.classification != .malformed &&
+                packets.missingPTS == 0 && packets.duplicates == 0 && packets.discontinuities == 0 &&
+                packets.reordered == 0 && packets.minimumFrameDuration != nil &&
                 abs(b - expected) <= padding && abs(b - a - span) <= padding
             report.record("PCM coverage", ok ? .passed : .failed, required: true,
                 "AAC \(hz) Hz, \(channels) channels, PCM \(units) samples, \(a)...\(b) ns, expected end \(expected)")
@@ -118,7 +120,7 @@ struct NativeArtifactValidator: ArtifactValidating {
 extension NativeInspection {
     static func checkPosition(_ pts: Int64?, duration: Int64?, scale: Int32, rate: MediaRatio,
                               timing: CadenceEvidence, previousEnd: Int64?, video: Bool) throws {
-        guard let pts, video || (duration ?? 0) > 0, let clock = MediaRatio(1, Int64(scale)) else {
+        guard let pts, (video ? (duration ?? 0) >= 0 : (duration ?? 0) > 0), let clock = MediaRatio(1, Int64(scale)) else {
             throw StudioError.message("Missing decoded \(video ? "video" : "PCM") position or duration at buffer \(timing.count).")
         }
         let actual = try TimelinePass.nanos(pts, clock)
@@ -150,6 +152,14 @@ extension NativeInspection {
             throw StudioError.message("Missing media payload.")
         }
         if !video {
+            if !decoded {
+                for index in 0..<CMSampleBufferGetNumSamples(sample) {
+                    if index % 256 == 0 { try Task.checkCancellation() }
+                    guard CMSampleBufferGetSampleSize(sample, at: index) > 0 else {
+                        throw StudioError.message("Empty coded audio packet.")
+                    }
+                }
+            }
             if decoded {
                 guard let format = CMSampleBufferGetFormatDescription(sample),
                       let pcm = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,

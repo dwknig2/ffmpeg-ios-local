@@ -23,7 +23,11 @@ struct ExportPanel: View {
                 Button("Render and play 10-second test", action: onTestRender).disabled(!canRender)
                 Button("Export selected range", action: onExport).disabled(!canRender)
             }
-            Text("Apple validates supported H.264 SDR exports natively. Other combinations use FFprobe and FFmpeg.").font(.caption)
+            if let source = choices.evidence?.source {
+                let native = NativeArtifactValidator.supports(source: source, engine: project.exportEngine, codec: project.codec)
+                Text(native ? "Output validation uses Apple frameworks." : "Compatibility validation uses FFprobe and FFmpeg.")
+                    .font(.caption)
+            }
             Text(status).font(.caption).foregroundStyle(.secondary)
         }
     }

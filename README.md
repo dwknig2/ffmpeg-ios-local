@@ -1,5 +1,7 @@
 # Native iOS app
 
+[Architecture Baseline 1.1](docs/ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) directs new media processing toward Apple frameworks. FFmpeg feature expansion is frozen. The current iOS build still requires the bundled compatibility stack.
+
 The Swift app and unsigned IPA workflow are now in [`ios/`](ios/README.md). Use **Actions → Build iOS IPA** for your personal signing/sideloading workflow. The web studio below remains available.
 
 # Local Cut — FFmpeg on iPhone

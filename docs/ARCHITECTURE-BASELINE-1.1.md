@@ -4,6 +4,8 @@ Approved by the project owner on 2026-12-12 via the instruction to implement the
 
 ## Configuration authority
 
+The release references below identify historical lineage. The [Apple-native direction](#apple-native-direction) governs new development.
+
 - Repository: dwknig2/ffmpeg-ios-local
 - Accepted implementation: 4fe8a4d8c2741eed9c11eb4c16fc6044aa8cab35
 - Release tag v0.2.1: 98bcd7496efa7ec37338ab34ad157079ed9f00b1 (annotated tag a582c7ed0f5faabec438c0e8c517bfa0b44005b8)
@@ -12,9 +14,55 @@ Approved by the project owner on 2026-12-12 via the instruction to implement the
 - main at 18f432582c23d75dd676522e668ce21a028dedb0 is divergent; do not use as application baseline or automatically reconcile.
 - Development branch: development/v0.3.0. No tag movement, release replacement, signing, force push or main/work merge is authorized by implementation alone.
 
-## Adopted decisions
+## Apple-native direction
 
-Preserve existing native AVKit playback, shared AVPlayer, AirPlay, PiP, independent canvas, focused SwiftUI stores, captions, existing recipe persistence and both Apple/FFmpeg backends. Keep iOS 17 floor with capability gates. Originals immutable. Use an incremental backend-independent operation model, not a rewrite. Selection is generation-bearing, latest-wins; commit dependent state synchronously only for current selection. Proxy identity and metadata are independent of originals. FFmpeg job ownership is explicit with app-wide serialization until concurrency is qualified. RenderJob v1 wraps existing immutable recipe and source identity before introducing descriptors and processing graph. Media descriptors represent unknown/inferred/observed values; timing uses rational rates, explicit cadence and separate repair/CFR/interpolation operations. Color policy explicit, no silent HDR conversion. Validate output before publication. Foundation Models remains a constrained intent plane; Metal/MPS/Core ML production integration requires device benchmarks and correctness qualification. Independent non-production prototypes allowed after baseline measurements. SBOM and corresponding-source/license obligations are immediate parallel work, not assumed complete.
+Effective immediately by owner directive. This amendment to Baseline 1.1 supersedes earlier expansion plans. It applies to Local Cut for iOS, including prototypes intended for production. The existing browser and a-Shell records are historical context and provide no authority to expand FFmpeg.
+
+**The target is an iOS app that builds, tests and runs independently using Apple frameworks, with no bundled FFmpeg, FFprobe, FFmpegKit or associated codec libraries.** Migrate one capability at a time through the existing application. Build 21 remains a mixed implementation. Selecting Apple today chooses an exporter and still invokes legacy services elsewhere.
+
+- **Freeze FFmpeg feature expansion.** Add no FFmpeg dependencies, filters, arguments, codecs, processing paths or FFprobe requirements. Do not expand the expert allowlist, introduce a new fallback or promote the Build 21 interpolation experiment. Preserve existing compatibility, confinement, regression comparisons and necessary safety maintenance within the current scope.
+- Develop new enhancements exclusively through qualified Apple frameworks. Isolate native experiments from production. An available API, hardware flag or simulator result alone cannot enable an operation. Native work must have independent fixtures and acceptance criteria. Existing legacy results can inform comparisons without becoming a prerequisite for native execution.
+- Keep each working legacy capability until its replacement passes independent qualification. Preserve existing selections and defaults during this transition. Prefer Apple for newly created recipes only after qualification for that exact combination. Never silently translate expert text, drop effects, switch engines, retime video, reduce precision or convert color. If a capability has no equivalent, report the gap and retain its compatibility path. Any scope reduction needs a separate owner decision before retirement.
+
+## Contracts that survive migration
+
+1. Keep the iOS 17 floor with availability checks, focused SwiftUI observation, shared AVPlayer and AVKit, local transport, AirPlay, PiP, independent displays, Photos and Files import, captions, Core Image preview, library and saved recipes. Originals remain immutable. Proxy clocks stay explicitly approximate unless exact mapping is established.
+2. Keep one capability authority. The primary editor and preview project the ordered `OperationGraph` through the same `ExecutionPlan` rules as export. Cache evidence by source revision and selection generation, and distinguish provider, OS, device and codec when reusing capability results. Disable unsupported or pending actions with an actionable explanation. Revalidate at execution.
+3. Freeze intent in `RenderJob` before suspension. Bind evidence, resolved implementations, resource limits and required criteria to that job. Preserve `MediaRatio`, signed timestamps, time bases, presentation and decode order, trim, A/V offsets and the distinction between samples and whole-stream evidence. Preserve typed color, HDR and depth policies. Keep preservation, timestamp repair, input reinterpretation, explicit CFR conversion, speed change and synthesis distinct.
+4. Keep expensive work bounded, cancellable and off the main actor. Acknowledge cancellation promptly, suppress stale callbacks and hold execution ownership until safe termination and cleanup. Retain one terminal outcome per job, retry and narrowly scoped recovery. Keep the existing serialized legacy worker while it is present.
+5. Preserve same-filesystem job-owned staging, full A/V decode integrity, streaming SHA-256, provenance and exclusive atomic publication. Record actual inspection, processing and validation providers and versions. Required criteria must pass. Unknown evidence stays indeterminate. Recheck cancellation, job ownership, selection and revision at the commit point. Only a committed artifact may become a playback or sharing result. Prior exports survive every failure.
+
+## Build 21 dependency map
+
+Audit reference [bff6df2](https://github.com/dwknig2/ffmpeg-ios-local/tree/bff6df2472081a23f4fa2c9b963374d7d3d50540/ios/LocalCut). The following are current dependencies. Proposed Apple replacements below remain subject to proof.
+
+| Execution boundary | Existing dependency and reach | Retirement phase |
+| --- | --- | --- |
+| Import and source evidence | `MediaLibraryStore.inspectOriginal`, `EditorCapabilities.refresh` and `RenderPolicy.prepare` use `SourceInspection.read` and/or `analyzeFrames`. FFprobe supplies stream and packet data, frame timestamps, side data and decoded cadence for both engines. `SourceDescriptor` parses its representation. | 1 |
+| Codec availability | `MediaColor.swift` implements `VideoToolboxEvidence.probe` using FFmpeg encode and decode and FFprobe inspection. Editor preflight runs these probes even when the selected plan does not require them. Apple preset compatibility is a separate AVFoundation check. | 1, 3 |
+| Validation and provenance | `RenderArtifact.swift` reopens original and staged files through FFprobe. `RenderPolicy` checks the output timeline. `ArtifactValidator` invokes FFmpeg for complete A/V decode and reads its version even for Apple exports. CryptoKit hashing and exclusive rename are already independent. | 2 |
+| Editor, recipes and planning | `EditingProject`, `EngineProfile`, `RenderJob.Recipe` and `LivePreview` carry `FFmpegOptions`. `OperationGraph` validates expert arguments. `ExecutionPlan` builds commands. Panels, `EditRecipeAssistant`, expert menus and diagnostics retain FFmpeg-specific intent. | 1–4 |
+| Encoding and effects | `RenderCoordinator`, `FFmpegService` and `MediaColor` drive x264/x265, FFmpeg-wrapped VideoToolbox, timing, muxing, audio processing, scale, cleanup, restoration and LUT conversion. The Apple preset and Core Image route covers only a subset. | 3–4 |
+| Compatibility helpers | `MediaLibraryStore.makePreviewProxy` creates H.264/AAC proxies. `CaptionStore.makeAudioFile` falls back to FFmpeg PCM extraction. A successful AVPlayer playback test does not exercise either fallback. | 4 |
+| Runtime and packaging | `LibraryViews` reads the version on launch. `NativeFFmpegRunner` and `FFmpegBridge.h/.m` call FFmpegKit and FFprobeKit. `ios/project.yml`, fetch and promotion scripts, bridging header, eight XCFrameworks, CI and IPA verification require the package. Simulator fixtures in `App.swift`, test suites and benchmarks also invoke it. | 1–5 |
+
+## Phased retirement
+
+Each phase may qualify a narrow source and operation set first. Advance that set only after its own gate passes. Keep other combinations available through their already supported paths.
+
+1. **Native evidence and performance · LCUT-008.** First qualify inspection of an original and staged file with AVFoundation, Core Media, Core Video and AVAssetReader. Populate the existing descriptors from tracks, format descriptions, signed sample timing and decoded attachments. Use compressed samples for decode-order evidence where available. Stream decoded samples for cadence and frame-level color checks. Verify nonzero starts, B-frames, fractional CFR, VFR gaps, malformed timestamps, rotation, missing tags, HDR and offsets against known truth. Ensure the Apple preflight can run with legacy calls disabled, including background probes. Migrate persisted settings losslessly to typed operations, retaining inactive profiles and opaque expert data.
+2. **Independent artifact validation · LCUT-008 with LCUT-013.** Replace staged inspection and integrity checks behind `ArtifactValidating`. Read and decode every applicable audio and video track to completion. Check reader status, error propagation, truncation, sample coverage, timing, decoded values and required metadata. Inject missing, corrupt, mismatched and cancelled outputs. A reader that conceals corruption or cannot establish required evidence blocks retirement for that case. Retain hash, sealing and publication checks. Demonstrate the existing supported Apple export path from selection to publication with zero legacy calls.
+3. **Native encoding and conversion · LCUT-008.** Retain qualified AVAssetExportSession presets. Evaluate AVAssetReader/AVAssetWriter, direct VideoToolbox sessions and AVFAudio or AudioToolbox for explicit controls. Qualify each codec, profile, pixel format, bit depth, color transform, audio policy and timing mode independently with decoded output and device evidence. Test VFR preservation and explicit CFR separately. FFmpeg-wrapped VideoToolbox results cannot qualify a direct session.
+4. **Remaining compatibility and enhancement work · LCUT-008/009/010.** Qualify native proxy generation, caption audio extraction, preview and export filter ordering, scaling, stabilization, deinterlacing, cleanup and restoration per operation. Use existing Core Image and AVFoundation facilities first. Account for unsupported source formats and expert-only recipes explicitly. Preserve the ability to reopen old projects. No automatic conversion of arbitrary commands into executable native operations.
+5. **Dependency removal.** Once every retained feature has passed and all gaps are resolved, demonstrate a clean build, tests and physical operation without fetching, linking, loading, embedding or invoking legacy tools. Replace fixture generation, version displays, bridge references, package checks and CI assumptions before removing the bundle. Inspect the ARM64 IPA, executable load commands, frameworks, resources and both scene roles. Verify offline import through playback, preview, captions, export, validation, sharing, cancellation, retry and relaunch. Keep historical dependency evidence and notices required for previously distributed artifacts.
+
+## Independent qualification and rollback
+
+For each replacement, record supported and rejected combinations, fixture provenance, expected values and tolerances, native-only results, optional legacy comparisons, device and OS, resource measurements, failures, commit, CI run, artifact IDs and digests. Run the existing regression suite and add a native-only check that fails on any legacy invocation in the scope being qualified. A historical comparison may reveal a discrepancy. Resolve it against known sample, pixel and timing evidence before changing defaults.
+
+Measure cold and warm short and long media, representative Android low-light VFR, sustained phone workloads, peak memory and temporary storage, preview latency, energy and thermal behavior, main-actor responsiveness and cancellation through cleanup. Validate stale selections, revision changes, collisions, corruption and preservation of prior output. Require physical checks for supported devices and routes before removing the old path. Publish the evidence and rollback point for each independently reviewable increment. If a gate fails, leave the previously qualified implementation selectable and the replacement unavailable.
+
+Build 18 remains the physically validated development rollback. v0.2.1 Build 4 remains the accepted release rollback. Preserve the [dependency ledger](DEPENDENCY-LEDGER.md), [source and license evidence](LCUT-011.md), [inventory](LCUT-011-INVENTORY.json), historical build records and outstanding LCUT-011 obligations. Removing code from a future binary cannot discharge past distribution obligations.
 
 Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven Spiral principles, NIST SSDF, V-model traceability proportionate to project size.
 
@@ -31,16 +79,20 @@ Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven
 | LCUT-013 | Artifact validation | Implemented; automated gate passed at 7d32591 in run 49518023592 (86 unit + 1 UI); [evidence and limits](LCUT-013-VERIFICATION.md). HDR/color preservation remains LCUT-007 |
 | LCUT-007 | HDR/rational timing | A/B/C automated gates passed, Builds 8–10. Final suite 110 unit + 1 UI. [Evidence](LCUT-007-VERIFICATION.md) |
 | LCUT-006 | Typed operations/planner | Builds 11–13 passed sequential automated gates. [Evidence and limits](LCUT-006-VERIFICATION.md) |
-| LCUT-008 | Performance and interpolation | [008A and 008B](LCUT-008.md) automated studies complete. 008C withheld pending camera and device qualification |
-| LCUT-009 | Metal qualification | Unqualified and inactive |
-| LCUT-010 | MPS/Core ML restoration | Unqualified and inactive |
+| LCUT-008 | Native performance and independence | [008A/B](LCUT-008.md) remain comparison evidence. Prioritize native inspection, validation, encoding and preview cost. The FFmpeg 008C proposal is closed. Any synthesis study must use Apple frameworks and independent native evidence. |
+| LCUT-009 | Metal acceleration | Profile native CPU and Core Image first. Qualify only measured bottlenecks against reference pixels, timing, memory, sustained energy and frame budgets on supported devices. No production Metal path yet. |
+| LCUT-010 | Intelligent restoration | Evaluate Apple Vision, MPS or Core ML only for qualified native operations. Test low-light VFR, noise, blur, detail, motion, occlusion, cuts, temporal stability and invented detail. Require model provenance, device budgets and explicit opt-in before activation. |
 | LCUT-011 | Dependency/security/license governance | [Source capture and isolated CI permissions](LCUT-011.md) implemented. Distribution approval and historical source correspondence remain open |
 
 ## Verification
 
 The [Build 18 device retest](DEVICE-VALIDATION.md) passed all 13 owner checks at the e74ccec documentation checkpoint. The remediation gate is closed. Build 18 remains the development rollback candidate. Existing 49/49 device acceptance applies only to v0.2.1 build 4. Verify new source against simulator suite, unsigned build and package checks before device testing; preserve exact commit and IPA digest. Test A→B→A, stale proxy success/failure and original metadata, caption generation invalidation, FFmpeg queued/running cancellation, callback ownership, retry and no leaks. A proxy duration remains a playback approximation until source timing mapping is implemented. Reconcile release documentation without changing the release tag. No release until the applicable gates pass and licensing obligations are resolved.
 
-## LCUT-013 build 7 implementation (automated gate passed)
+## Implementation history
+
+The following sections record delivered behavior and previous gates. The strategy above governs future work.
+
+### LCUT-013 build 7 implementation (automated gate passed)
 
 `RenderArtifact`, `ArtifactValidating`/`ArtifactValidator`, `ArtifactValidationReport` and `ArtifactValidationError` define shared output validation. Exports are directories containing the original intended MP4 filename and a JSON provenance record; staging and publication use the same parent filesystem. `renamex_np(RENAME_EXCL)` is the publication commit point. The final filesystem revision checks and rename remain synchronous on the main actor to prevent selection/cancellation interleaving; inspection, decode, hashing and provenance serialization run asynchronously or on a utility executor.
 
@@ -50,7 +102,7 @@ Artifact staging also rejects extra custom output operands and file-writing opti
 
 Qualified implementation/verification commit: `7d32591b995be2b71b452861c8f998ef2552d26f`. Run `49518023592` and independent IPA inspection passed; see [verification record](LCUT-013-VERIFICATION.md) for artifact IDs, hashes and the LCUT-007 checkpoint. Historical device acceptance remains attributed only to v0.2.1 build 4.
 
-## LCUT-007 staged contracts (automated gates passed)
+### LCUT-007 staged contracts (automated gates passed)
 
 `MediaRatio` now canonicalizes exact rates and provides overflow-checked arithmetic and signed clock-bearing timestamps. `CadenceEvidence` separates packet samples from complete decoded-frame observations; it retains counters/extrema in bounded memory. Immutable recipes capture trim times once at microsecond precision, while UI presentation remains seconds. Proxy time is explicitly approximate/unmapped. Repair, CFR conversion, speed change and interpolation remain distinct policies; A exposes preserve/CFR and does not claim the other operations are implemented.
 
@@ -58,11 +110,11 @@ Typed MediaColor, OutputColorPolicy and ColorExecution separate observed, inferr
 
 The coordinator freezes the request before suspension and resolves RenderPolicy on the same job identity before encoding. Original and output scans compare decoded positions using bounded memory and job-owned disk evidence. Required timing, offset, color and depth criteria join the existing LCUT-013 validation report before full decode, digest, provenance and atomic publication. See [the verification matrix](LCUT-007-VERIFICATION.md) for limits, exact identities and measured costs.
 
-## LCUT-006 implementation
+### LCUT-006 implementation
 
 The per-media recipe remains the editable source of truth. OperationGraph v1 derives immutable effective operations with ordered video and audio dependencies. ExecutionPlan checks graph identity, capability evidence and resource constraints before encoding. The resolved RenderJob records the plan through RenderPolicy. Preview projects image controls from the graph. The existing Apple composition and confined FFmpeg executors retain the LCUT-013 publication boundary and LCUT-007 timing and color criteria. A failed resolution cannot silently choose another engine. Future accelerated targets remain disabled.
 
-## LCUT-006D — editor preflight in Build 18
+### LCUT-006D — editor preflight in Build 18
 
 The primary workspace owns engine selection. EditingProject saves an active profile and an optional inactive one per recording. Trim and crop remain shared. A RenderJob captures only the active recipe. Switching to different settings and resetting require review. The editor preserves timing and color by default and requires explicit input for conversion.
 
@@ -70,7 +122,7 @@ EditorCapabilities retains one source descriptor and bounded decoded summaries f
 
 RenderCoordinator checks the captured recipe and revision again. RenderPolicy independently inspects the original and resolves the immutable plan with job-owned URLs. Full artifact validation, streaming digest, cancellation and exclusive publication remain required. See [Build 18 verification](LCUT-006D-VERIFICATION.md).
 
-## LCUT-008 · Measurement and synthesis boundary
+### LCUT-008 · Measurement and synthesis boundary
 
 Build 18 closed the engine compatibility, routing and cancellation remediation gate on the 13 reported checks. Subsequent device coverage remains build-specific. Both Photos and Files imports enter the same owned library and selection lifecycle. Photos requests a video file in the current representation. Only the temporary app copy moves to library storage.
 

@@ -1,5 +1,13 @@
 # Local Cut — rebuild handoff
 
+## Current direction · Apple-native processing
+
+[Architecture Baseline 1.1](docs/ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) governs new work. FFmpeg expansion is frozen immediately. Keep existing compatibility and regression paths. Add no FFmpeg dependencies, filters, processing paths or FFprobe requirements. New enhancements must use qualified Apple frameworks. The target is independent iOS operation without a bundled FFmpeg stack.
+
+**Next checkpoint — LCUT-008 native inspection.** Produce original and staged descriptors and decoded timeline evidence with AVFoundation and Core Media. Test Apple preflight with legacy calls disabled, including speculative codec probes. Then qualify independent full-decode artifact validation before extending native encoding and effects. Keep the same planner, immutable jobs, cancellation and publication gates. See the [dependency map](docs/ARCHITECTURE-BASELINE-1.1.md#build-21-dependency-map) and [retirement phases](docs/ARCHITECTURE-BASELINE-1.1.md#phased-retirement).
+
+LCUT-009 targets measured native bottlenecks with Metal. LCUT-010 targets intelligent restoration through Apple frameworks. Existing interpolation studies are historical comparisons only. The Build 18 development rollback, Build 4 release rollback and [LCUT-011 obligations](docs/LCUT-011.md) remain in force. The checkpoints below describe the builds as delivered.
+
 ## Build 21 · Photos input and LCUT-008 feasibility
 
 [CI 50615502145](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50615502145) passed 142 unit and 5 UI tests at bff6df2472081a23f4fa2c9b963374d7d3d50540. [Unsigned IPA 17362128540](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50615502145/artifacts/17362128540) · [test results 17362287905](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50615502145/artifacts/17362287905).

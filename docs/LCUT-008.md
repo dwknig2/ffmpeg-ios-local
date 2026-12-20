@@ -1,5 +1,7 @@
 # LCUT-008 · Baseline and interpolation qualification
 
+**Historical study.** [Baseline 1.1](ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) supersedes the proposed FFmpeg integration. Retain these measurements for comparison. Current LCUT-008 starts with Apple-native inspection, validation and performance. Any future enhancement work must use qualified Apple frameworks.
+
 ## 008A · Build 19
 
 Build 18 (owner 13/13) remains the development rollback candidate. The baseline starts at e74ccec8685ccd314804017455b132fe25533301. Build 19 at 1b0a0056d62ed6845d3770132a43ccd8ba7f7c4e passed [50613566396](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50613566396) with 140 unit and 4 UI tests. Unsigned IPA artifact 17361018020, test results 17361232470. ZIP SHA-256 e223718a8cf8ec8eae0c2d6afb39c4c19f4dac5641951436308141d5bdb0d11a. IPA SHA-256 e2c689f6f762f0c9d820be1ba49fcec35dc40654b5e827f8897dd2c4c8a1372d. Independent package inspection confirmed ARM64, build identity, both scenes, CRC, notices and all eight framework hashes.

@@ -1,5 +1,7 @@
 # What to add next
 
+This is a historical web dashboard backlog. The [Apple-native direction](ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) supersedes any suggestion here to expand FFmpeg. Existing web functionality is unchanged.
+
 The dashboard is a command builder with two execution routes: browser-local FFmpeg WASM, and native a-Shell via a copied command, direct URL, or Shortcut. Bookmark permissions remain with a-Shell. It does not proxy native progress or output back to Safari.
 
 | Feature | Implementation route | Current state |

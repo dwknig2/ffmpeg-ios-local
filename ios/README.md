@@ -51,7 +51,7 @@ The AirPlay button in the phone transport supports normal media streaming when n
 
 ## Native-first media stack and format fallback
 
-Use AVFoundation/AVKit for source inspection, playback, crop/trim and the system-managed H.264/HEVC export whenever the imported format is supported. Core Image video-composition handlers can provide native per-frame effects for preview and export; VideoToolbox is the native API for explicit hardware encoding. Apple-native formats and APIs should be the default path; FFmpeg remains the compatibility and advanced-processing engine for codecs, filters, and software encoding Apple does not provide.
+[Architecture Baseline 1.1](../docs/ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) freezes FFmpeg expansion. New media enhancements must use qualified Apple frameworks. The current Apple exporter uses AVFoundation and Core Image. Shared inspection, timeline checks, complete decode validation and the existing VideoToolbox probe still rely on the bundled FFmpeg stack. Build 21 requires all eight frameworks. Keep the package until replacement and removal gates pass.
 
 When AVFoundation rejects an imported video, Local Cut now attempts a temporary FFmpeg H.264/AAC proxy for AVPlayer preview while retaining the imported original path for FFmpeg export. Apple export is unavailable for that item. This fallback requires enough time and storage to transcode the source; it is not a universal in-place decoder.
 

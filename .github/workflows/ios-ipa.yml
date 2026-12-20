@@ -12,16 +12,16 @@ on:
   pull_request:
     paths: ['ios/**', '.github/workflows/ios-ipa.yml', 'fastlane/**']
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     if: ${{ github.event_name != 'workflow_dispatch' || !inputs.qualify_ffmpeg_candidate }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Ruby and install Fastlane
-        uses: ruby/setup-ruby@v1
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with:
           ruby-version: '3.3'
       - name: Install pinned Fastlane
@@ -51,34 +51,45 @@ jobs:
           zip -r ../LocalCut-unsigned.ipa Payload
       - name: Verify packaged app
         run: python3 tests/verify_ipa.py build/LocalCut-unsigned.ipa
-      - name: Publish direct IPA download
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="ios-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$TAG" build/LocalCut-unsigned.ipa --prerelease --title "Local Cut iOS build ${GITHUB_RUN_NUMBER}" --notes "Unsigned personal-sideload IPA."
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: LocalCut-unsigned-IPA
           path: build/LocalCut-unsigned.ipa
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: iOS-test-results
           path: build/TestResults.xcresult
           if-no-files-found: ignore
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: LocalCut-unsigned-IPA
+          path: build
+      - name: Publish direct IPA download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" build/LocalCut-unsigned.ipa --prerelease --title "Local Cut iOS build ${GITHUB_RUN_NUMBER}" --notes "Unsigned personal-sideload IPA."
   qualify-ffmpeg:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.qualify_ffmpeg_candidate }}
     runs-on: macos-latest
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install project generator
         run: brew install xcodegen
       - name: Fetch FFmpegKitNext source
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: arthenica/ffmpeg-kit-next
           ref: 9f04bf1e3c97def70b98e198cb80a57b43ef5b45
@@ -125,7 +136,7 @@ jobs:
       - name: Enable cooperative FFprobe session cancellation
         run: python3 ios/enable_probe_cancellation.py build/ffmpeg-kit-next
       - name: Install Nix
-        uses: cachix/install-nix-action@v31
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
         with:
           extra_nix_config: |
             max-jobs = auto
@@ -142,9 +153,22 @@ jobs:
           --enable-lib-ios-avfoundation
           --enable-lib-ios-videotoolbox
           --enable-lib-ios-zlib
+      - name: Capture checked native sources and build inputs
+        run: |
+          set -euo pipefail
+          { sw_vers; xcodebuild -version; xcrun --sdk iphoneos --show-sdk-version; clang --version; nix --version; } > build/toolchain.txt
+          python3 tools/capture_native_sources.py build/ffmpeg-kit-next build/native-sources.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-source-evidence
+          path: |
+            build/native-sources.tar.gz
+            build/toolchain.txt
+            build/provenance.txt
+          if-no-files-found: error
       - name: Upload FFmpeg build log on failure
         if: failure()
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: FFmpeg-qualification-build-log
           path: build/ffmpeg-kit-next/build.log
@@ -216,14 +240,14 @@ jobs:
           cp -R "$bundle"/*.xcframework build/ffmpeg-9.1-candidate/
           cp build/provenance.txt build/ffmpeg-9.1-candidate/PROVENANCE.txt
           tar -czf build/FFmpegKitNext-FFmpeg-9.1-iOS.tar.gz -C build ffmpeg-9.1-candidate
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: FFmpegKitNext-FFmpeg-9.1-iOS-candidate
           path: |
             build/FFmpegKitNext-FFmpeg-9.1-iOS.tar.gz
             build/LocalCut-ffmpeg-9.1-unsigned.ipa
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: FFmpeg-qualification-test-results

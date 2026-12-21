@@ -62,11 +62,10 @@ private struct ExportSettings: View {
             }
             if project.exportEngine == "Apple" {
                 if project.codec == "HEVC", let source = choices.evidence?.source, HEVCQualification.matches(source) {
-                    Text("Keep original timing, source color and geometry. Use the silent Phase 3A fixture without effects.")
+                    Text("Keep original timing, source color and geometry. Use the silent Phase 3A fixture without effects.").font(.caption)
                 } else {
-                    Text("Apple manages encoder quality. Crop, rotate, mirror, trim, color, denoising, sharpen, and volume reduction apply. Disable incompatible operations or select FFmpeg.")
+                    Text("Apple manages encoder quality. Crop, rotate, mirror, trim, color, denoising, sharpen, and volume reduction apply. Disable incompatible operations or select FFmpeg.").font(.caption)
                 }
-                    .font(.caption)
             }
         }
         if project.exportEngine == "FFmpeg" {

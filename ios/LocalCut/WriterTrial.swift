@@ -76,6 +76,14 @@ enum WriterTrial {
         reader.add(frames)
         let writer = try AVAssetWriter(outputURL: job.stagedURL, fileType: .mp4)
         writer.movieTimeScale = 1_000_000
+        if control.experiment == .full {
+            guard let rate, v.decoded?.minimumDelta == v.decoded?.maximumDelta else {
+                throw StudioError.message("Full-range trial requires uniform timing.")
+            }
+            return try await FullRangeTrial.write(reader, frames, writer, width: width, height: height,
+                bitrate: bps, rate: rate, duration: job.recipe.renderTicks(test: job.test),
+                expected: v.decoded?.count, progress: progress)
+        }
         var settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
             AVVideoColorPropertiesKey: [
@@ -90,27 +98,11 @@ enum WriterTrial {
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else {
             throw StudioError.message("Unavailable AVC profile or rate control.")
         }
-        var hint: CMFormatDescription?
-        var attributes: [String: Any]?
-        if control.experiment == .full {
-            let format = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-            attributes = [kCVPixelBufferPixelFormatTypeKey as String: format,
-                          kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height]
-            let extensions: [String: Any] = [
-                kCMFormatDescriptionExtension_FullRangeVideo as String: true,
-                kCMFormatDescriptionExtension_ColorPrimaries as String: AVVideoColorPrimaries_ITU_R_709_2,
-                kCMFormatDescriptionExtension_TransferFunction as String: AVVideoTransferFunction_ITU_R_709_2,
-                kCMFormatDescriptionExtension_YCbCrMatrix as String: AVVideoYCbCrMatrix_ITU_R_709_2]
-            guard CMVideoFormatDescriptionCreate(allocator: nil, codecType: format, width: Int32(width), height: Int32(height),
-                extensions: extensions as CFDictionary, formatDescriptionOut: &hint) == noErr, hint != nil else {
-                throw StudioError.message("Cannot establish full-range source format.")
-            }
-        }
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings, sourceFormatHint: hint)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         let cfr: MediaRatio?
         if case .constantRate(let requested) = policy.timing { cfr = requested } else { cfr = nil }
         input.mediaTimeScale = cfr.flatMap { Int32(exactly: $0.numerator) } ?? scale
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: attributes)
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         input.transform = try await track.load(.preferredTransform)
         guard writer.canAdd(input) else { throw StudioError.message("Cannot add video.") }
         writer.add(input)

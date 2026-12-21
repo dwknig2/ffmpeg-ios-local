@@ -43,3 +43,13 @@ All 16 corresponding C-string sections match after substituting the installed bu
 | libavutil | 92 | 115 |
 
 No other file-backed sections differed in this comparison. This excludes Mach-O headers, load commands, signing data and unsectioned content. Byte counts do not establish equivalence, and the code differences remain unattributed. The historical source correspondence, application rights, installation information and durable distribution questions remain open. No candidate promotion or change to the installed dependency.
+
+## Build 29 · Follow-up on the six differing code sections
+
+Reproduce [the literal comparison](LCUT-011-LITERALS.json) with `python3 tools/compare_native_literals.py ios/Dependencies/*.tar.gz /path/to/rebuilt.tar.gz`. Both input archives must match the prior section audit hashes. This separate read-only check accounts for each differing 32-bit word in the six ARM64 code sections.
+
+- The two wrapper slices differ at byte offset 25036. The MOVZ/MOVK pair materializes 20261219 in the installed wrapper and 20261220 in the rebuild, consistent with the C-string date difference.
+- Each libavcodec slice has four changed PC-relative 32-bit load encodings. Each points to the same value in its respective binary. The four remaining changed words are a permutation of the referenced constants.
+- libavutil has 38 such loads and 18 reordered words on device, and 42 loads and 20 reordered words on simulator. Each changed load also references equal values in both binaries.
+
+This explains the observed byte patterns for this pair only. Matching individual referenced values does not prove control-flow equivalence, exact historical source, binary identity or legal sufficiency. No framework or pin changed. Keep source retention, installation, licensing, patent and any future distribution review open. The private sideloading objective does not erase historical obligations.

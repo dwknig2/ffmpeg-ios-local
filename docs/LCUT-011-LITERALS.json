@@ -1,0 +1,32 @@
+{
+  "ios-arm64-simulator/ffmpegkit": {
+    "offset": 25036,
+    "immediates": [
+      20261219,
+      20261220
+    ]
+  },
+  "ios-arm64-simulator/libavcodec": {
+    "changed_ldr_targets_with_equal_values": 4,
+    "permuted_literal_words": 4
+  },
+  "ios-arm64-simulator/libavutil": {
+    "changed_ldr_targets_with_equal_values": 42,
+    "permuted_literal_words": 20
+  },
+  "ios-arm64/ffmpegkit": {
+    "offset": 25036,
+    "immediates": [
+      20261219,
+      20261220
+    ]
+  },
+  "ios-arm64/libavcodec": {
+    "changed_ldr_targets_with_equal_values": 4,
+    "permuted_literal_words": 4
+  },
+  "ios-arm64/libavutil": {
+    "changed_ldr_targets_with_equal_values": 38,
+    "permuted_literal_words": 18
+  }
+}

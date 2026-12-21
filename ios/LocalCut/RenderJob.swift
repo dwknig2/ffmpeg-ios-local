@@ -85,9 +85,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
     }
 
     struct Recipe: Sendable, Codable {
-        #if DEBUG
         let writerTrial: WriterTrial.Control?
-        #endif
         let engine: String
         let codec: String
         let trimStart: MediaRatio.Timestamp?
@@ -102,10 +100,21 @@ struct RenderJob: Identifiable, Sendable, Codable {
 
         @MainActor
         init(project: EditingProject, profile: EngineProfile? = nil, proposedCrop: CropMode? = nil) {
-            let settings = profile ?? project.profile
-            #if DEBUG
-            writerTrial = settings.engine == "Apple" ? WriterTrial.control : nil
-            #endif
+            var settings = profile ?? project.profile
+            var writer: WriterTrial.Control?
+            if settings.engine == "Apple" {
+                if let override = project.development {
+                    writer = override.control
+                    settings.codec = override.control.experiment?.codec ?? "H.264"
+                    settings.options.audio = "Remove"
+                    settings.options.colorPolicy = override.control.experiment?.policy ?? .preserve
+                    settings.setRate(override.rate)
+                }
+                #if DEBUG
+                if writer == nil { writer = WriterTrial.control }
+                #endif
+            }
+            writerTrial = writer
             engine = settings.engine
             codec = settings.codec
             let clock = MediaRatio(1, 1_000_000)!
@@ -143,9 +152,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
 
 extension RenderJob {
     var removesAudio: Bool {
-        #if DEBUG
         if recipe.writerTrial != nil { return recipe.options.audio == "Remove" }
-        #endif
         return backend == .ffmpeg && recipe.options.audio == "Remove"
     }
 }

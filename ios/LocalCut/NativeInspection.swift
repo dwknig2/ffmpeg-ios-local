@@ -6,7 +6,7 @@ import Foundation
 enum NativeInspection {
     typealias Progress = @MainActor @Sendable (Double) -> Void
 
-    static func read(_ url: URL, selection: MediaSelection, validating rate: MediaRatio? = nil, preserving job: RenderJob? = nil,
+    static func read(_ url: URL, selection: MediaSelection, validating rate: MediaRatio? = nil, preserving job: RenderJob? = nil, main10: Bool = false,
                      progress: @escaping Progress = { _ in }) async throws -> SourceDescriptor {
         try Task.checkCancellation()
         guard url.isFileURL else { throw StudioError.message("Expected a local recording.") }
@@ -47,7 +47,7 @@ enum NativeInspection {
             let transform = track.mediaType == .video ? try await track.load(.preferredTransform) : nil
             let info = try TrackInfo(format, container: container, transform: transform)
             let total = Double(selected.count * 2)
-            let compressed = try await scan(asset, track, decoded: false, rate: rate, validating: validating, cursor: nil,
+            let compressed = try await scan(asset, track, decoded: false, rate: rate, validating: validating, main10: main10, cursor: nil,
                 scale: scale, range: range, info: info) { fraction in
                 progress((Double(index * 2) + fraction) / total)
             }
@@ -59,7 +59,7 @@ enum NativeInspection {
                     duration: .unknown, start: .unknown, streams: [stream])
                 cursor = try TimelinePass.Cursor(TimelinePass(job: job, descriptor: partial, output: true))
             }
-            let decoded = try await scan(asset, track, decoded: true, rate: rate, validating: validating, cursor: cursor,
+            let decoded = try await scan(asset, track, decoded: true, rate: rate, validating: validating, main10: main10, cursor: cursor,
                 scale: scale, range: range, info: info) { fraction in
                 progress((Double(index * 2 + 1) + fraction) / total)
             }
@@ -122,7 +122,7 @@ enum NativeInspection {
     }
 
     private static func scan(_ asset: AVAsset, _ track: AVAssetTrack,
-                             decoded: Bool, rate: MediaRatio?, validating: Bool, cursor: TimelinePass.Cursor?, scale: Int32, range: CMTimeRange, info: TrackInfo,
+                             decoded: Bool, rate: MediaRatio?, validating: Bool, main10: Bool, cursor: TimelinePass.Cursor?, scale: Int32, range: CMTimeRange, info: TrackInfo,
                              progress: @escaping Progress) async throws -> Scan {
         try Task.checkCancellation()
         let started = ProcessInfo.processInfo.systemUptime
@@ -157,7 +157,7 @@ enum NativeInspection {
                     if CMSampleBufferGetNumSamples(sample) == 0 { return true }
                     guard CMSampleBufferDataIsReady(sample) else { throw StudioError.message("Sample data unavailable.") }
                     if validating {
-                        try validatePayload(sample, decoded: decoded, video: video, info: info)
+                        try validatePayload(sample, decoded: decoded, video: video, info: info, main10: main10)
                     }
                     if decoded && !video && validating && CMSampleBufferGetOutputDuration(sample) == .zero {
                         // A fully trimmed AAC priming buffer contains no presented PCM.

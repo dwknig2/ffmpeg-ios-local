@@ -22,6 +22,9 @@ struct RenderPolicy: Codable, Sendable {
         try RenderTrace.current?.begin(.sourceInspection)
         let source: SourceDescriptor
         let trace = RenderTrace.current
+        if request.recipe.writerTrial != nil && request.descriptor?.isNative == false {
+            throw StudioError.message("Reinspect the original with Apple before using the native writer.")
+        }
         if target == .apple && request.descriptor?.isNative != false {
             try request.verifySource()
             if let cached = request.descriptor, cached.selection == request.selection,

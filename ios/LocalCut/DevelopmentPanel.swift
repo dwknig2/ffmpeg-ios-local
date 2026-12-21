@@ -1,0 +1,146 @@
+import SwiftUI
+
+/// The editor may try an unqualified configuration. Its output must still
+/// satisfy the frozen contract. Never change mode based on an encoder result.
+struct DevelopmentSettings: Equatable, Sendable {
+    enum Mode: String, CaseIterable, Sendable {
+        case quality = "AVC · quality tier"
+        case bitrate = "AVC · average bitrate"
+        case main10 = "HEVC Main10 · SDR"
+        case pq = "HEVC Main10 · PQ"
+        case hlg = "HEVC Main10 · HLG"
+        case copy = "AVC · copy full range"
+        case limited = "AVC · full to limited"
+        case tone = "PQ to SDR · Reinhard"
+        case diagnostic = "AVC · known range failure"
+    }
+
+    var mode: Mode = .quality
+    var quality: WriterTrial.Quality = .balanced
+    var kbps = "4000"
+    var rate: MediaRatio?
+
+    var control: WriterTrial.Control {
+        let bits = Int(kbps).flatMap { (64...80_000).contains($0) ? $0 * 1000 : nil } ?? 0
+        switch mode {
+        case .quality: return .quality(quality)
+        case .bitrate: return .averageBitrate(bits)
+        case .main10: return .color(.main10, bits)
+        case .pq: return .color(.pq, bits)
+        case .hlg: return .color(.hlg, bits)
+        case .copy: return .copyFullRange
+        case .limited: return .color(.limited, bits)
+        case .tone: return .color(.tone, bits)
+        case .diagnostic: return .color(.full, bits)
+        }
+    }
+}
+
+struct DevelopmentPanel: View {
+    @Bindable var project: EditingProject
+    let capabilities: EditorCapabilities
+    @Environment(\.dismiss) private var dismiss
+    @State private var start = ""
+    @State private var end = ""
+    @State private var trimIssue = ""
+
+    private var settings: Binding<DevelopmentSettings> {
+        Binding(get: { project.development ?? DevelopmentSettings() },
+                set: { project.development = $0 })
+    }
+
+    var body: some View {
+        Form {
+            if let current = project.development {
+                Section("Experimental · video only") {
+                    Picker("Writer", selection: settings.mode) {
+                        ForEach(DevelopmentSettings.Mode.allCases, id: \.rawValue) { Text($0.rawValue).tag($0) }
+                    }.accessibilityIdentifier("nativeWriter")
+                    if current.mode == .quality {
+                        Picker("Quality", selection: settings.quality) {
+                            Text("Compact").tag(WriterTrial.Quality.compact)
+                            Text("Balanced").tag(WriterTrial.Quality.balanced)
+                            Text("Detail").tag(WriterTrial.Quality.detail)
+                        }
+                        Text("AVC target budgets of 0.08, 0.20 or 0.50 bits per pixel per frame, with a 64 kbit/s minimum. Visual quality varies.").font(.caption)
+                    } else if current.mode != .copy {
+                        LabeledContent("Target kbit/s") {
+                            TextField("64–80000", text: settings.kbps).keyboardType(.numberPad)
+                                .multilineTextAlignment(.trailing)
+                        }
+                    }
+                    if current.mode == .diagnostic {
+                        Text("Known failure. VideoToolbox may return limited range. Validation rejects this change and saves a report.").foregroundStyle(.orange)
+                    } else if current.mode == .tone {
+                        Text("Explicit conversion from PQ Main10 to 8-bit limited Rec.709 AVC. Scalar 1000-nit Reinhard, potentially slow.")
+                    } else if current.mode == .limited {
+                        Text("Explicitly rescale full-range AVC to limited Rec.709. This changes pixel values.")
+                    } else if current.mode == .copy {
+                        Text("Remux full-range AVC without re-encoding. No bitrate or quality change.")
+                    }
+                    Text("No audio, effects or resizing. Use upright video with zero start. Main10 and range modes require the entire constant-rate clip without supplemental HDR metadata.").font(.caption)
+                }
+                Section("Timing") {
+                    Picker("Presentation", selection: Binding(
+                        get: { current.rate?.description ?? "" },
+                        set: { project.development?.rate = MediaRatio($0) }
+                    )) {
+                        Text("Preserve timestamps").tag("")
+                        ForEach(EngineProfile.rates, id: \.description) { Text("CFR " + $0.description).tag($0.description) }
+                    }
+                    Text("Preservation uses the whole source, including variable intervals for limited AVC. CFR holds the last source frame at each rational grid point. No change of playback speed.").font(.caption)
+                    TextField("Start seconds", text: $start).keyboardType(.decimalPad)
+                    TextField("End seconds", text: $end).keyboardType(.decimalPad)
+                    Button("Apply trim in seconds") {
+                        guard let a = Double(start.replacingOccurrences(of: ",", with: ".")),
+                              let b = Double(end.replacingOccurrences(of: ",", with: ".")),
+                              FrameGeometry.validRange(start: a, end: b, duration: project.duration) else {
+                            trimIssue = "Enter a valid range within this recording."
+                            return
+                        }
+                        project.setTrim(start: a, end: b)
+                        trimIssue = ""
+                    }
+                    Button("Restore full duration") {
+                        project.setTrim(start: 0, end: project.duration)
+                        syncTrim()
+                    }
+                    if !trimIssue.isEmpty { Text(trimIssue).foregroundStyle(.orange) }
+                    Text("Applied range · \(String(project.start)) to \(String(project.end)) seconds").font(.caption)
+                }
+                Section("Execution plan") {
+                    if let issue = capabilities.choices.conflict {
+                        Text(issue).foregroundStyle(.orange)
+                    } else {
+                        Text("Ready for native validation")
+                    }
+                    Button("Return to Export") { dismiss() }
+                    Button("Disable writer overrides") { project.development = nil }
+                }
+            } else {
+                Section("Developer mode") {
+                    Text("Qualified · Apple H.264 and HEVC Main presets within their accepted scopes.")
+                    Text("Experimental · override the Apple preset with a video-only writer. This selects Apple, removes audio and initially requests limited Rec.709 AVC at balanced quality. Select a different writer for HDR or full range.")
+                    Text("Writer settings last until reset, source or engine change. The original stays untouched. Applied trim edits remain in the recipe.")
+                    Button("Use Apple video only") {
+                        let next = capabilities.choices.destination("Apple")
+                        if project.exportEngine != "Apple" { project.activate(next) }
+                        project.development = DevelopmentSettings(rate: next.rate)
+                        syncTrim()
+                    }.accessibilityIdentifier("enableNativeWriter")
+                }
+            }
+            Section("Unimplemented in the native writer") {
+                Text("Input-rate reinterpretation replaces timestamps. Interpolation synthesizes pictures. Neither is CFR conversion. Retaining audio, rotated input, dynamic HDR and GPU or ML restoration are unavailable here.")
+            }
+        }
+        .navigationTitle("Developer mode")
+        .onAppear { syncTrim() }
+    }
+
+    private func syncTrim() {
+        start = String(project.start)
+        end = String(project.end)
+        trimIssue = ""
+    }
+}

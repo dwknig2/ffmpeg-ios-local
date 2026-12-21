@@ -45,6 +45,15 @@ final class ColorTrialTests: XCTestCase {
                 XCTAssertEqual(renderer.lastOutcome, .failed)
                 XCTAssertNil(renderer.completedArtifact)
                 XCTAssertNil(renderer.result)
+                let reportURL = try XCTUnwrap(renderer.lastReportURL)
+                defer { try? FileManager.default.removeItem(at: reportURL) }
+                let failure = try JSONDecoder().decode(ProcessingFailure.self, from: Data(contentsOf: reportURL))
+                XCTAssertEqual(failure.outcome, "failed")
+                XCTAssertEqual(failure.observed?.video?.range.value, "tv")
+                XCTAssertEqual(failure.validation?.accepted, false)
+                XCTAssertNotNil(failure.job.encoderDigest)
+                XCTAssertFalse(FileManager.default.fileExists(atPath: failure.job.stagingDirectory.path))
+                XCTAssertFalse(FileManager.default.fileExists(atPath: failure.job.destination.path))
                 print("LCUT3D full AVC re-encode blocked: \(renderer.status)")
                 return
             }

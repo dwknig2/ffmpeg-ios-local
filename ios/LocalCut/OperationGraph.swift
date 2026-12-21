@@ -36,9 +36,7 @@ struct OperationGraph: Codable, Sendable, Equatable {
         let step: Step
         let inputs: [Int]
     }
-    #if DEBUG
     let writerTrial: WriterTrial.Control?
-    #endif
     let version: Int
     let nodes: [Node]
 
@@ -51,9 +49,7 @@ struct OperationGraph: Codable, Sendable, Equatable {
     }
 
     init(recipe: RenderJob.Recipe, test: Bool) throws {
-        #if DEBUG
         writerTrial = recipe.writerTrial
-        #endif
         version = 1
         guard recipe.hasValidRange, let start = recipe.trimStart, let end = recipe.trimEnd,
               start.timeBase == MediaRatio(1, 1_000_000), end.timeBase == start.timeBase,

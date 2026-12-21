@@ -14,9 +14,7 @@ struct ExecutionPlan: Codable, Sendable {
         }
     }
     enum Adapter: String, Codable, Sendable {
-        #if DEBUG
         case assetWriter
-        #endif
         case timeRange, coreImage, nativeAudioMix, nativePreset, compositionClock
         case videoFilters, audioFilters, softwareEncoder, hardwareEncoder, audioEncoder
         case audioCopy, removeAudio, noAudio, timestampControl, metadata, mux, confinedArguments
@@ -68,7 +66,6 @@ struct ExecutionPlan: Codable, Sendable {
             func reject(_ reason: String) -> StudioError {
                 .message("Operation \(index) (\(node.step)) on \(target.rawValue): \(reason)")
             }
-            #if DEBUG
             if apple, graph.writerTrial != nil {
                 switch node.step {
                 case .audio(.remove): return Mapping(index: index, adapter: .removeAudio)
@@ -76,7 +73,6 @@ struct ExecutionPlan: Codable, Sendable {
                 default: throw reject("The video-only writer requires explicit removal and no effects.")
                 }
             }
-            #endif
             let adapter: Adapter
             switch node.step {
             case .trim: adapter = .timeRange
@@ -168,13 +164,9 @@ struct ExecutionPlan: Codable, Sendable {
                 try ColorExecution.resolve(source: video.color, policy: options.colorPolicy,
                     backend: target == .apple ? .apple : .ffmpeg, options: options, hardware: hardware)
             }
-            #if DEBUG
             if let mode = graph.writerTrial?.experiment {
                 color = try mode.plan(source, recipe: recipe)
             } else { color = try standard() }
-            #else
-            color = try standard()
-            #endif
         }
         let timing: TimingPolicy? = custom ? nil : options.timingPolicy
         if timing == .preserve && options.deinterlace == "BWDIF 2x" {
@@ -193,23 +185,18 @@ struct ExecutionPlan: Codable, Sendable {
             }
         }
         if target == .apple {
-            var trial = HEVCQualification.candidate && source.isNative && video.codec.value == "hevc" && recipe.codec == "HEVC"
-            #if DEBUG
-            if graph.writerTrial != nil { trial = false }
-            #endif
-            if trial {
+            if graph.writerTrial == nil, source.isNative, video.codec.value == "hevc", recipe.codec == "HEVC" {
                 try HEVCQualification.requireTrial(source, graph: graph)
                 diagnostics.append(HEVCQualification.provider)
             }
             switch timing {
             case .constantRate(let requested): rate = requested
             case .preserve:
-                #if DEBUG
-                if graph.writerTrial != nil, evidence.classification == .irregular {
+                if let writer = graph.writerTrial, evidence.classification == .irregular {
+                    guard writer.experiment == nil else { throw StudioError.message("Color experiments require uniform source timing. Use limited AVC for VFR preservation.") }
                     diagnostics.append("Preserve original presentation intervals. No CFR clock.")
                     break
                 }
-                #endif
                 guard evidence.classification == .uniformWithinOneTick, let delta = evidence.minimumDelta,
                       delta == evidence.maximumDelta, let base = video.timeBase.value, let interval = MediaRatio(delta, 1) else {
                     throw StudioError.message("Use FFmpeg to preserve variable or uncertain source timing, or explicitly choose a constant frame rate for Apple.")
@@ -218,7 +205,6 @@ struct ExecutionPlan: Codable, Sendable {
             default: throw StudioError.message("Unsupported Apple timing policy.")
             }
             if let rate, Int32(exactly: rate.numerator) == nil { throw StudioError.message("Unsupported Apple clock.") }
-            #if DEBUG
             if let control = graph.writerTrial {
                 let bps = try WriterTrial.resolve(control, source: source, recipe: recipe, rate: rate, test: test)
                 if let bps { diagnostics.append("AVAssetWriter video only. Target average \(bps) bits/s.") }
@@ -226,9 +212,6 @@ struct ExecutionPlan: Codable, Sendable {
             } else {
                 diagnostics.append("Native preset controls encoder quality and audio encoding. FFmpeg encoder preferences are inactive.")
             }
-            #else
-            diagnostics.append("Native preset controls encoder quality and audio encoding. FFmpeg encoder preferences are inactive.")
-            #endif
         } else {
             arguments = try options.arguments(input: input, output: output,
                 start: Double(recipe.trimStart!.ticks) / 1_000_000, duration: recipe.renderDuration(test: test),
@@ -238,7 +221,7 @@ struct ExecutionPlan: Codable, Sendable {
         let temporal = !custom && ["Temporal", "Combined"].contains(options.denoise)
         let budget = Resources(maximumConcurrentNativeSessions: 1,
             requestedThreads: target == .software && options.threads > 0 ? options.threads : nil,
-            temporalWindow: temporal ? options.temporalWindow : nil, lutEdge: color?.policy == .toneMapPQ1000 ? 33 : nil,
+            temporalWindow: temporal ? options.temporalWindow : nil, lutEdge: target != .apple && color?.policy == .toneMapPQ1000 ? 33 : nil,
             timestampBytesPerFrame: 8)
         return Self(graph: graph, target: target, mappings: mappings, resources: budget, timing: timing,
                     appleRate: rate, color: color, arguments: arguments, diagnostics: diagnostics)

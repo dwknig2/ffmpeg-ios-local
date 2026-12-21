@@ -36,7 +36,7 @@ struct EditorEvidence {
         let target = try ExecutionPlan.select(recipe)
         if target == .apple {
             guard originalPlayable else { throw StudioError.message("Apple needs a playable original. Use FFmpeg for this proxy.") }
-            guard appleCodecs.contains(recipe.codec) else {
+            guard recipe.writerTrial != nil || appleCodecs.contains(recipe.codec) else {
                 throw StudioError.message("Apple’s \(recipe.codec) preset is unavailable for this source. Select an available codec or FFmpeg.")
             }
         }
@@ -118,7 +118,7 @@ struct EditorChoices {
 
     /// Suggest only changes that actually produce an executable plan.
     var resolutions: [(String, EngineProfile)] {
-        guard evidence != nil, !canRender else { return [] }
+        guard project.development == nil, evidence != nil, !canRender else { return [] }
         var results: [(String, EngineProfile)] = []
         func add(_ label: String, _ modify: (inout EngineProfile) -> Void) {
             var next = project.profile

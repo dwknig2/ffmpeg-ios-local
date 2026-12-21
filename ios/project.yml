@@ -8,12 +8,15 @@ settings:
     SWIFT_VERSION: '5.0'
     TARGETED_DEVICE_FAMILY: '1,2'
     MARKETING_VERSION: '0.3.0'
-    CURRENT_PROJECT_VERSION: '28'
+    CURRENT_PROJECT_VERSION: '29'
 targets:
   LocalCut:
     type: application
     platform: iOS
-    sources: [LocalCut]
+    sources:
+      - path: LocalCut
+      - path: LocalCutTests/Fixtures/variable22.mp4
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dwknig2.LocalCut
@@ -62,3 +65,11 @@ schemes:
         LocalCut: all
     test:
       targets: [LocalCutTests, LocalCutUITests]
+  DevelopmentUI:
+    build:
+      targets:
+        LocalCut: all
+        LocalCutUITests: [test]
+    test:
+      config: Release
+      targets: [LocalCutUITests]

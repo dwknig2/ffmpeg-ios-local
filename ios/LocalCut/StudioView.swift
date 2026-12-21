@@ -35,6 +35,11 @@ struct StudioView: View {
                     LibraryLandingView(store: composition.libraryStore,
                                        photo: $photo,
                                        onImport: { showImporter = true },
+                                       onExample: {
+                                           if let url = Bundle.main.url(forResource: "variable22", withExtension: "mp4") {
+                                               Task { await composition.importFile(url) }
+                                           }
+                                       },
                                        onCompatibility: { item in
                                            Task {
                                                guard composition.libraryStore.pendingCompatibility?.id == item.id else { return }
@@ -333,7 +338,13 @@ struct StudioView: View {
                     ShareLink(item: result) { Label("Share or save to Files", systemImage: "square.and.arrow.up") }
                 }
             }
-            advancedFFmpegControls.disabled(busy)
+            if let report = composition.renderCoordinator.lastReportURL {
+                Section("Processing report") {
+                    ShareLink(item: report) { Label("Share last report", systemImage: "doc.text") }
+                    Text("Review before sharing. Reports can include local file paths and processing settings.").font(.caption)
+                }
+            }
+            if composition.editProject.development == nil { advancedFFmpegControls.disabled(busy) }
         }
     }
 

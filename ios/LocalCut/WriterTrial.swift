@@ -1,9 +1,7 @@
-#if DEBUG
 import AVFoundation
 import VideoToolbox
 
-/// No UI or Release activation. Capture at recipe creation, never read
-/// mutable editor state or a task-local while executing the frozen request.
+/// Native video-only writer. Execution receives exclusively the frozen job settings.
 enum WriterTrial {
     enum Quality: String, Codable, Sendable { case compact, balanced, detail }
     enum Control: Equatable, Codable, Sendable {
@@ -32,7 +30,10 @@ enum WriterTrial {
             }
         }
     }
+    #if DEBUG
+    // Low-level regressions inject deliberately inconsistent recipes at capture only.
     @TaskLocal static var control: Control?
+    #endif
 
     static func resolve(_ control: Control, source: SourceDescriptor, recipe: RenderJob.Recipe,
                         rate: MediaRatio?, test: Bool) throws -> Int? {
@@ -40,7 +41,9 @@ enum WriterTrial {
             _ = try mode.plan(source, recipe: recipe)
         } else {
             guard recipe.codec == "H.264", recipe.options.colorPolicy == .preserve,
-                  source.video?.codec.value == "h264", source.video?.range.value == "tv" else {
+                  source.video?.codec.value == "h264", source.video?.range.value == "tv",
+                  source.video?.bitDepth.value == 8, source.video?.decodedPixelFormat == "420v",
+                  source.video?.decodedColor == ["primaries":"bt709", "matrix":"bt709", "transfer":"bt709"] else {
                 throw StudioError.message("Writer requires limited AVC Rec.709.")
             }
         }
@@ -52,7 +55,7 @@ enum WriterTrial {
             throw StudioError.message("Requires an identity transform, qualified source format, known clock and explicit audio removal.")
         }
         if recipe.timingPolicy == .preserve && (recipe.trimStart?.ticks != 0 || abs(recipe.renderDuration(test: test) - duration) > 0.000001) {
-            throw StudioError.message("This writer trial preserves only whole-source timing. Use explicit CFR for a trim.")
+            throw StudioError.message("Preservation needs the entire source. Restore full trim and export the selected range, or choose AVC with explicit CFR.")
         }
         if control == .copyFullRange { return nil }
         return try control.bitrate(width: w, height: h, rate: estimate)
@@ -80,7 +83,7 @@ enum WriterTrial {
         let frames = AVAssetReaderTrackOutput(track: track, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: control.experiment?.inputFormat ?? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
         frames.alwaysCopiesSampleData = false
-        guard reader.canAdd(frames) else { throw StudioError.message("Reader cannot decode AVC.") }
+        guard reader.canAdd(frames) else { throw StudioError.message("Reader cannot decode the selected video format.") }
         reader.add(frames)
         let writer = try AVAssetWriter(outputURL: job.stagedURL, fileType: .mp4)
         writer.movieTimeScale = 1_000_000
@@ -104,7 +107,7 @@ enum WriterTrial {
         ]
         control.experiment?.configure(&settings, bitrate: bps)
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else {
-            throw StudioError.message("Unavailable AVC profile or rate control.")
+            throw StudioError.message("Unavailable writer profile or rate control. Try a lower bitrate or another compatible source.")
         }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         let cfr: MediaRatio?
@@ -182,4 +185,3 @@ enum WriterTrial {
         await progress(1)
     }
 }
-#endif

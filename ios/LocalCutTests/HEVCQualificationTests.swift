@@ -25,7 +25,6 @@ final class HEVCQualificationTests: XCTestCase {
     }
 
     func testBuild28GateExcludesMain10HDRAndOtherBackends() async throws {
-        XCTAssertTrue(HEVCQualification.candidate)
         let selection = MediaSelection(mediaID: UUID(), generation: UUID())
         let source = try await NativeInspection.read(movie(), selection: selection)
         XCTAssertTrue(NativeArtifactValidator.supports(source: source, engine: "Apple", codec: "HEVC"))

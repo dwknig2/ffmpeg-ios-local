@@ -5,6 +5,7 @@ struct LibraryLandingView: View {
     @Bindable var store: MediaLibraryStore
     @Binding var photo: PhotosPickerItem?
     let onImport: () -> Void
+    let onExample: () -> Void
     let onCompatibility: (MediaItem) -> Void
     let onBrowse: () -> Void
 
@@ -28,6 +29,7 @@ struct LibraryLandingView: View {
                     .fontWeight(.semibold).padding(.horizontal, 20).padding(.vertical, 12)
                     .background(.mint, in: Capsule()).foregroundStyle(.black)
             }
+            Button("Open VFR example", action: onExample).font(.footnote)
             if !store.items.isEmpty {
                 Button("Browse library", action: onBrowse).foregroundStyle(.mint)
             }

@@ -1,17 +1,16 @@
 import CoreMedia
 import Foundation
 
-/// Candidate only. A later build cannot inherit this route by accident.
+/// Build 28 device-accepted scope. Keep this independent of the writer experiments.
 enum HEVCQualification {
-    static let candidate = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "28"
-    static let provider = "NativeArtifactValidator / AVAssetReader / Core Media / Core Video · Phase 3A HEVC Main candidate"
+    static let provider = "NativeArtifactValidator / AVAssetReader / Core Media / Core Video · Phase 3A HEVC Main"
 
     @MainActor static var audit: String {
         "Legacy calls since launch · workers \(NativeFFmpegRunner.starts) · version queries \(FFmpegService.versionQueries)"
     }
 
     static func matches(_ source: SourceDescriptor) -> Bool {
-        guard candidate, source.isNative, source.audio == nil, let v = source.video,
+        guard source.isNative, source.audio == nil, let v = source.video,
               v.codec.value == "hevc", v.profile.value == "Main", v.pixelFormat.value == "yuv420p",
               v.bitDepth.value == 8, v.range.value == "tv", v.sideData.value == nil,
               v.primaries.value == "bt709", v.transfer.value == "bt709", v.matrix.value == "bt709",
@@ -26,12 +25,12 @@ enum HEVCQualification {
 
     static func requireTrial(_ source: SourceDescriptor, graph: OperationGraph) throws {
         guard matches(source) else {
-            throw StudioError.message("Build 28 requires silent HEVC Main, 8-bit limited Rec.709, upright constant-rate video starting at zero. Choose the Phase 3A fixture.")
+            throw StudioError.message("The qualified Apple preset requires silent HEVC Main, 8-bit limited Rec.709, upright constant-rate video starting at zero. Choose the Phase 3A fixture.")
         }
         for node in graph.nodes {
             switch node.step {
             case .trim, .video(.hevc), .audio(.encode), .container, .timing(.preserve), .color(.preserve): break
-            default: throw StudioError.message("Reset edits and preserve timing and color for the HEVC device trial.")
+            default: throw StudioError.message("Reset edits and preserve timing and color for the HEVC preset, or select an experimental writer in Export.")
             }
         }
     }

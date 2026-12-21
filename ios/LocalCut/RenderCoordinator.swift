@@ -23,6 +23,8 @@ final class RenderCoordinator {
     }
 
     private(set) var completedArtifact: RenderArtifact?
+    private(set) var lastReportURL: URL?
+    @ObservationIgnored private var validationFailure: ArtifactValidationError?
     enum TerminalOutcome: Equatable { case published, failed, cancelled }
     private(set) var lastOutcome: TerminalOutcome?
     @ObservationIgnored private let validator: any ArtifactValidating
@@ -82,6 +84,8 @@ final class RenderCoordinator {
             try Task.checkCancellation()
             try capabilities?.requireCurrent(job)
             activeJob = job
+            lastReportURL = nil
+            validationFailure = nil
             cancellationRequested = false
             stage = .staging
             progress = 0
@@ -150,6 +154,17 @@ final class RenderCoordinator {
             output = nil
         }
         // Do not release ownership or permit a retry until cleanup completes.
+        if output == nil, !cancellationRequested, !Task.isCancelled {
+            let evidence = ProcessingFailure(outcome: "failed", build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
+                system: ProcessInfo.processInfo.operatingSystemVersionString, stage: stage.rawValue,
+                message: status, job: activeJob ?? job, audit: HEVCQualification.audit,
+                validation: validationFailure?.report, observed: validationFailure?.observed)
+            do {
+                lastReportURL = try await Task.detached(priority: .utility) { try evidence.save() }.value
+            } catch {
+                status += " Could not save processing report: " + error.localizedDescription
+            }
+        }
         trace.transition(.cleanup)
         await Task.detached(priority: .utility) { ArtifactStorage.cleanup(job) }.value
         trace.finish()
@@ -170,12 +185,19 @@ final class RenderCoordinator {
         status = "Validating output…"
         let finished = NativeArtifactValidator.supports(job) ? try await job.recordingEncoderDigest() : job
         try checkOwnership(finished)
-        let artifact = try await validator.validate(finished)
+        activeJob = finished
+        let artifact: RenderArtifact
+        do { artifact = try await validator.validate(finished) }
+        catch {
+            validationFailure = error as? ArtifactValidationError
+            throw error
+        }
         try RenderTrace.current?.begin(.publication)
         // No suspension from final ownership check through rename and UI commit.
         try checkOwnership(job)
         guard artifact.job.id == job.id else { throw StudioError.message("Validation belongs to another job.") }
         try ArtifactStorage.publish(artifact)
+        lastReportURL = job.destination.deletingLastPathComponent().appendingPathComponent("provenance.json")
         completedArtifact = artifact
         completedJob = artifact.job
         result = job.destination
@@ -252,16 +274,14 @@ final class RenderCoordinator {
         }
 
         do {
-            #if DEBUG
             if let control = recipe.writerTrial {
                 let trace = RenderTrace.current
                 try await WriterTrial.write(job, control: control) { trace?.report($0, during: .encoding) }
                 try checkOwnership(job)
                 try await publish(job)
-                status = "Video-only export ready."
+                status = "Video-only export ready. Native validation passed. " + HEVCQualification.audit
                 return job.destination
             }
-            #endif
             let preset = AppleExport.preset(recipe.codec)
             let compatible = try await AppleExport.available(recipe.codec, for: asset)
             try checkOwnership(job)

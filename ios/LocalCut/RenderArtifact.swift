@@ -18,6 +18,7 @@ struct ArtifactValidationReport: Codable, Sendable {
 }
 
 struct ArtifactValidationError: LocalizedError {
+    var observed: SourceDescriptor? = nil
     let report: ArtifactValidationReport
     var errorDescription: String? {
         "Output validation failed: " + report.criteria.filter {
@@ -124,6 +125,9 @@ struct ArtifactValidator: ArtifactValidating {
     func validate(_ job: RenderJob) async throws -> RenderArtifact {
         try Task.checkCancellation()
         if NativeArtifactValidator.supports(job) { return try await NativeArtifactValidator().validate(job) }
+        if job.recipe.writerTrial != nil {
+            throw StudioError.message("Native writer validation contract unavailable. Check the original source and timing. No compatibility fallback.")
+        }
         if job.backend == .apple, job.recipe.codec == "HEVC", let source = job.descriptor,
            HEVCQualification.matches(source) {
             throw StudioError.message("Missing native HEVC validation clock. Compatibility fallback is disabled.")
@@ -139,7 +143,7 @@ struct ArtifactValidator: ArtifactValidating {
         var report = Self.evaluate(job: job, source: source, output: output)
         if let policy = job.policy {
             try policy.validateColor(output.video, report: &report)
-            guard report.accepted else { throw ArtifactValidationError(report: report) }
+            guard report.accepted else { throw ArtifactValidationError(observed: output, report: report) }
             try RenderTrace.current?.begin(.outputFrames)
             var validationFrames = policy.sourceFrames
             if job.descriptor?.isNative == true {
@@ -155,7 +159,7 @@ struct ArtifactValidator: ArtifactValidating {
             try await policy.validateFrames(job, source: source, output: output,
                 validationSourceFrames: validationFrames, report: &report)
         }
-        guard report.accepted else { throw ArtifactValidationError(report: report) }
+        guard report.accepted else { throw ArtifactValidationError(observed: output, report: report) }
         // Decode every mapped A/V stream to a null sink. Metadata alone cannot detect
         // truncated packet payloads or decoder errors. This does not prove visual fidelity.
         let trace = RenderTrace.current
@@ -174,7 +178,7 @@ struct ArtifactValidator: ArtifactValidating {
                        report initial: ArtifactValidationReport, provider: String) async throws -> RenderArtifact {
         let trace = RenderTrace.current
         var report = initial
-        guard report.accepted else { throw ArtifactValidationError(report: report) }
+        guard report.accepted else { throw ArtifactValidationError(observed: output, report: report) }
         try trace?.begin(.hashing)
         let hashing = Task.detached(priority: .utility) {
             try ArtifactStorage.digest(job.stagedURL) { portion in
@@ -192,7 +196,7 @@ struct ArtifactValidator: ArtifactValidating {
         if let digest = job.encoderDigest {
             report.record("encoder bytes", digest == hash ? .passed : .failed, required: true,
                 "Compare SHA-256 at writer completion and after decoding")
-            guard report.accepted else { throw ArtifactValidationError(report: report) }
+            guard report.accepted else { throw ArtifactValidationError(observed: output, report: report) }
         }
         report.record("file and SHA-256", .passed, required: true, "Nonempty regular file; streaming SHA-256")
         let artifact = RenderArtifact(job: job, source: source, output: output, report: report, bytes: bytes, sha256: hash,

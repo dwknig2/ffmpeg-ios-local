@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import VideoToolbox
 
@@ -148,4 +147,3 @@ enum FullRangeTrial {
         await progress(1)
     }
 }
-#endif

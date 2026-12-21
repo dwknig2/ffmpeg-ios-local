@@ -28,7 +28,12 @@ struct EnginePicker: View {
         let other = current.engine == "Apple" ? "FFmpeg" : "Apple"
         let next = choices.destination(other)
         Menu {
-            Text(current.summary)
+            if let dev = choices.project.development {
+                Text("Apple · video only · " + dev.mode.rawValue)
+                Button("Restore Apple preset") { choices.project.development = nil }
+            } else {
+                Text(current.summary)
+            }
             if let issue = choices.problem(next) {
                 Button(other) {}.disabled(true)
                 Text(issue)

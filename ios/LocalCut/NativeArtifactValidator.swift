@@ -7,18 +7,15 @@ import CoreVideo
 struct NativeArtifactValidator: ArtifactValidating {
     static func supports(_ job: RenderJob) -> Bool {
         var clock = job.policy?.appleRate != nil
-        #if DEBUG
         if job.recipe.writerTrial != nil && job.policy?.timing == .preserve { clock = true }
-        #endif
+        if let mode = job.recipe.writerTrial?.experiment {
+            return clock && job.backend == .apple && job.recipe.codec == mode.codec &&
+                job.descriptor.map(mode.matches) == true
+        }
         return clock && supports(source: job.descriptor, engine: job.recipe.engine, codec: job.recipe.codec)
     }
 
     static func supports(source: SourceDescriptor?, engine: String, codec: String) -> Bool {
-        #if DEBUG
-        if let mode = WriterTrial.control?.experiment {
-            return engine == "Apple" && codec == mode.codec && source.map(mode.matches) == true
-        }
-        #endif
         if engine == "Apple", codec == "HEVC", let source {
             return HEVCQualification.matches(source)
         }
@@ -41,12 +38,15 @@ struct NativeArtifactValidator: ArtifactValidating {
         let rate = policy.appleRate
         let trace = RenderTrace.current
         try trace?.begin(.outputFrames)
-        let output = try await NativeInspection.read(job.stagedURL, selection: job.selection, validating: rate, preserving: rate == nil ? job : nil) {
+        let output = try await NativeInspection.read(job.stagedURL, selection: job.selection, validating: rate, preserving: rate == nil ? job : nil, main10: job.recipe.writerTrial?.experiment?.outputTen == true) {
             trace?.report($0, during: .outputFrames)
         }
         try trace?.begin(.integrity)
         var report = ArtifactValidator.evaluate(job: job, source: source, output: output)
         try policy.validateColor(output.video, report: &report)
+        if job.recipe.writerTrial != nil {
+            report.record("Experimental Apple writer", .notApplicable, HEVCQualification.audit)
+        }
         let hevcMain = job.recipe.codec == "HEVC" && HEVCQualification.matches(source)
         if hevcMain {
             // The lifetime count can include earlier user-requested compatibility
@@ -106,12 +106,10 @@ struct NativeArtifactValidator: ArtifactValidating {
         let tags = video.decodedColor
         var expectedTags = ["primaries": "bt709", "transfer": "bt709", "matrix": "bt709"]
         var expectedFormat = "420v"
-        #if DEBUG
         if let mode = job.recipe.writerTrial?.experiment {
             expectedTags = mode.tags
             expectedFormat = NativeInspection.fourCC(mode.outputFormat)
         }
-        #endif
         let observed = tags == expectedTags
         report.record("decoded format", observed && video.decodedPixelFormat == expectedFormat && video.sideData.value == nil
             ? .passed : .indeterminate, required: true, "Expected \(expectedFormat) \(expectedTags), got \(video.decodedPixelFormat ?? "unknown") \(tags ?? [:])")
@@ -144,7 +142,7 @@ struct NativeArtifactValidator: ArtifactValidating {
         report.record("decoder concealment", .indeterminate,
             "AVAssetReader cannot certify absence of concealed errors. Check framing, coverage and writer digest separately.")
         return try await ArtifactValidator.finish(job, source: source, output: output, report: report,
-            provider: hevcMain ? HEVCQualification.provider : "AVAssetReader / Core Media / Core Video")
+            provider: hevcMain ? HEVCQualification.provider : "NativeArtifactValidator / AVAssetReader / Core Media / Core Video")
     }
 }
 
@@ -170,7 +168,7 @@ extension NativeInspection {
         }
     }
 
-    static func validatePayload(_ sample: CMSampleBuffer, decoded: Bool, video: Bool, info: TrackInfo) throws {
+    static func validatePayload(_ sample: CMSampleBuffer, decoded: Bool, video: Bool, info: TrackInfo, main10: Bool = false) throws {
         if decoded && video {
             guard let image = CMSampleBufferGetImageBuffer(sample),
                   CVPixelBufferGetWidth(image) == info.width.value, CVPixelBufferGetHeight(image) == info.height.value,
@@ -202,11 +200,7 @@ extension NativeInspection {
             }
             return
         }
-        #if DEBUG
-        let ten = WriterTrial.control?.experiment?.outputTen == true
-        #else
-        let ten = false
-        #endif
+        let ten = main10
         if info.codec == "hevc" {
             guard info.codec == "hevc", info.profile.value == (ten ? "Main 10" : "Main"), info.depth.value == (ten ? 10 : 8),
                   let width = info.nalLength, CMSampleBufferGetNumSamples(sample) == 1 else {

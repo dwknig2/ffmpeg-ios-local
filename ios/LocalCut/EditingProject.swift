@@ -23,6 +23,9 @@ struct EngineProfile: Codable, Sendable {
 @MainActor
 @Observable
 final class EditingProject {
+    // Experimental overrides belong only to this editor session. Never serialize
+    // them into an existing per-media preset or another engine's parked profile.
+    var development: DevelopmentSettings?
     private(set) var duration: Double = 0
     var start = 0.0 { didSet { saveRecipe() } }
     var end = 0.0 { didSet { saveRecipe() } }
@@ -40,6 +43,7 @@ final class EditingProject {
     func activate(_ next: EngineProfile, reset: Bool = false) {
         let mediaID = activeMediaID
         activeMediaID = nil
+        if next.engine != exportEngine || reset { development = nil }
         if next.engine != exportEngine { inactiveProfile = profile }
         if reset {
             start = 0
@@ -132,6 +136,7 @@ final class EditingProject {
     }
 
     private func resetSettings() {
+        development = nil
         inactiveProfile = nil
         hasSavedRecipe = false
         start = 0

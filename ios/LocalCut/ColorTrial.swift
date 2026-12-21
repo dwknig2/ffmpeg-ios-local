@@ -1,4 +1,3 @@
-#if DEBUG
 import AVFoundation
 import VideoToolbox
 
@@ -31,9 +30,10 @@ enum ColorTrial: String, Codable, Sendable, CaseIterable {
     }
 
     func plan(_ source: SourceDescriptor, recipe: RenderJob.Recipe) throws -> ColorExecution {
+        let requiredTransfer = self == .tone ? "smpte2084" : tags["transfer"]!
         guard matches(source), recipe.options.colorPolicy == policy, recipe.codec == codec,
               recipe.timingPolicy == .preserve else {
-            throw StudioError.message("Unqualified source, profile, clock or color conversion for " + rawValue)
+            throw StudioError.message("Unqualified input or output policy for " + rawValue + ". Use " + (inputTen ? "limited Main10 HEVC" : "full-range 8-bit AVC") + " with " + (requiredTransfer) + ", no supplemental metadata and original timing.")
         }
         return ColorExecution(policy: policy, inputRange: inputTen ? "tv" : "pc",
             pixelFormat: outputTen ? "yuv420p10le" : "yuv420p", primaries: tags["primaries"]!,
@@ -131,4 +131,3 @@ enum ColorTrial: String, Codable, Sendable, CaseIterable {
         return out
     }
 }
-#endif

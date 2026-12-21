@@ -12,21 +12,36 @@ struct ExportPanel: View {
     let onExport: () -> Void
 
     var body: some View {
-        ExportSettings(
-            capabilities: capabilities,
-            project: project,
-            choices: choices,
-            ffmpegSettingsDisabled: ffmpegSettingsDisabled
-        ).disabled(isExporting || choices.evidence == nil)
+        Section {
+            NavigationLink("Developer mode") {
+                DevelopmentPanel(project: project, capabilities: capabilities)
+            }.accessibilityIdentifier("developmentControls")
+            if let dev = project.development {
+                Text("Apple · video only · " + dev.mode.rawValue)
+                Text(dev.rate.map { "CFR " + $0.description } ?? "Preserve source timestamps")
+                Button("Restore Apple preset") { project.development = nil }
+            }
+        }.disabled(isExporting || choices.evidence == nil)
+        if project.development == nil {
+            ExportSettings(capabilities: capabilities, project: project, choices: choices,
+                           ffmpegSettingsDisabled: ffmpegSettingsDisabled)
+                .disabled(isExporting || choices.evidence == nil)
+        }
         Section("Render") {
             if !isExporting {
-                Button("Render and play 10-second test", action: onTestRender).disabled(!canRender)
+                if project.development == nil || project.development?.rate != nil || project.duration <= 10 {
+                    Button("Render and play 10-second test", action: onTestRender).disabled(!canRender)
+                }
                 Button("Export selected range", action: onExport).disabled(!canRender)
             }
-            if let source = choices.evidence?.source {
+            if let issue = choices.conflict {
+                Text(issue).foregroundStyle(.orange)
+            } else if project.development != nil {
+                Text("Experimental · NativeArtifactValidator · AVAssetReader").font(.caption)
+            } else if let source = choices.evidence?.source {
                 let native = NativeArtifactValidator.supports(source: source, engine: project.exportEngine, codec: project.codec)
                 let candidate = native && project.codec == "HEVC"
-                Text(candidate ? "Build 28 HEVC Main device trial · " + HEVCQualification.provider :
+                Text(candidate ? "Qualified · " + HEVCQualification.provider :
                     native ? "Output validation uses Apple frameworks." : "Compatibility validation uses FFprobe and FFmpeg.")
                     .font(.caption)
             }
@@ -62,7 +77,7 @@ private struct ExportSettings: View {
             }
             if project.exportEngine == "Apple" {
                 if project.codec == "HEVC", let source = choices.evidence?.source, HEVCQualification.matches(source) {
-                    Text("Keep original timing, source color and geometry. Use the silent Phase 3A fixture without effects.").font(.caption)
+                    Text("Keep original timing, source color and geometry. Use a silent, upright clip without effects.").font(.caption)
                 } else {
                     Text("Apple manages encoder quality. Crop, rotate, mirror, trim, color, denoising, sharpen, and volume reduction apply. Disable incompatible operations or select FFmpeg.").font(.caption)
                 }

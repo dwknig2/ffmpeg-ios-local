@@ -36,6 +36,38 @@ final class DevelopmentSettingsTests: XCTestCase {
         }
     }
 
+    func testRemoveDelayedPCMWithEditorOverride() async throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "delayed22", withExtension: "mov"))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let playback = PlaybackController()
+        let library = MediaLibraryStore(playback: playback, storage: root)
+        let project = EditingProject()
+        let editor = EditorCapabilities(library: library, project: project)
+        let baseline = HEVCQualification.audit
+        await library.importFile(url, onCommit: { _ in
+            project.reset(for: library.duration)
+            editor.refresh()
+        })
+        await editor.waitForChecks()
+        project.activate(editor.choices.destination("Apple"))
+        project.development = DevelopmentSettings(mode: .bitrate, kbps: "250")
+        XCTAssertTrue(editor.choices.canRender, editor.choices.conflict ?? "")
+        let renderer = RenderCoordinator(library: library, project: project, playback: playback, capabilities: editor)
+        let result = await renderer.export(test: false)
+        let file = try XCTUnwrap(result, renderer.status)
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let artifact = try XCTUnwrap(renderer.completedArtifact)
+        XCTAssertNotNil(artifact.source.audio)
+        XCTAssertNil(artifact.output.audio)
+        XCTAssertTrue(artifact.output.isNative)
+        XCTAssertEqual(artifact.job.recipe.writerTrial, .averageBitrate(250_000))
+        XCTAssertEqual(artifact.output.video?.width.value, artifact.source.video?.width.value)
+        XCTAssertEqual(artifact.output.video?.height.value, artifact.source.video?.height.value)
+        XCTAssertEqual(HEVCQualification.audit, baseline)
+        XCTAssertEqual(renderer.lastReportURL?.lastPathComponent, "provenance.json")
+    }
+
     func testOverrideCannotLeakToSavedRecipeOrOtherEngine() async throws {
         let id = UUID()
         let store = try XCTUnwrap(UserDefaults(suiteName: id.uuidString))

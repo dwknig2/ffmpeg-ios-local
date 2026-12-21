@@ -12,10 +12,10 @@ struct NativeArtifactValidator: ArtifactValidating {
             return clock && job.backend == .apple && job.recipe.codec == mode.codec &&
                 job.descriptor.map(mode.matches) == true
         }
-        return clock && supports(source: job.descriptor, engine: job.recipe.engine, codec: job.recipe.codec)
+        return clock && supports(source: job.descriptor, engine: job.recipe.engine, codec: job.recipe.codec, removingAudio: job.removesAudio)
     }
 
-    static func supports(source: SourceDescriptor?, engine: String, codec: String) -> Bool {
+    static func supports(source: SourceDescriptor?, engine: String, codec: String, removingAudio: Bool = false) -> Bool {
         if engine == "Apple", codec == "HEVC", let source {
             return HEVCQualification.matches(source)
         }
@@ -24,7 +24,7 @@ struct NativeArtifactValidator: ArtifactValidating {
               v.codec.value == "h264", v.bitDepth.value == 8, v.range.value == "tv",
               v.primaries.value == "bt709", v.transfer.value == "bt709", v.matrix.value == "bt709",
               v.sideData.value == nil, v.decoded?.firstPTS == 0,
-              source.audio == nil || source.audio?.codec.value == "aac" else { return false }
+              removingAudio || source.audio == nil || source.audio?.codec.value == "aac" else { return false }
         return true
     }
 

@@ -34,6 +34,12 @@ def verify(path):
         executable = ipa.read(prefix + info['CFBundleExecutable'])
         magic, cpu = struct.unpack_from('<II', executable)
         assert (magic, cpu) == (0xFEEDFACF, 0x0100000C), 'Expected thin ARM64 Mach-O'
+        if info['CFBundleVersion'] == '29':
+            sample = 'variable22.mp4'
+            assert ipa.read(prefix + sample) == (ROOT / 'ios/LocalCutTests/Fixtures' / sample).read_bytes()
+            for marker in [b'developmentControls', b'enableNativeWriter', b'Ready for native validation',
+                           b'AVC \xc2\xb7 known range failure', b'Processing Reports']:
+                assert marker in executable, f'Missing development component {marker}'
         scenes = info['UIApplicationSceneManifest']['UISceneConfigurations']
         for role, delegate in [('UIWindowSceneSessionRoleApplication', '.StudioSceneDelegate'),
                                ('UIWindowSceneSessionRoleExternalDisplayNonInteractive', '.ExternalSceneDelegate')]:

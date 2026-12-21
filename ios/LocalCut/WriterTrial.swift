@@ -19,7 +19,7 @@ enum WriterTrial {
             switch self {
             case .copyFullRange: throw StudioError.message("Stream copy has no rate control.")
             case .averageBitrate(let bits), .color(_, let bits):
-                guard (64_000...80_000_000).contains(bits) else { throw StudioError.message("Unsupported target bitrate.") }
+                guard (64_000...80_000_000).contains(bits) else { throw StudioError.message("Unsupported target bitrate. Enter 64 to 80000 kbit/s.") }
                 return bits
             case .quality(let level):
                 // Explicit bits-per-pixel tiers for AVC. No constant-quality promise.
@@ -43,6 +43,8 @@ enum WriterTrial {
             guard recipe.codec == "H.264", recipe.options.colorPolicy == .preserve,
                   source.video?.codec.value == "h264", source.video?.range.value == "tv",
                   source.video?.bitDepth.value == 8, source.video?.decodedPixelFormat == "420v",
+                  source.video?.primaries.value == "bt709", source.video?.matrix.value == "bt709",
+                  source.video?.transfer.value == "bt709",
                   source.video?.decodedColor == ["primaries":"bt709", "matrix":"bt709", "transfer":"bt709"] else {
                 throw StudioError.message("Writer requires limited AVC Rec.709.")
             }

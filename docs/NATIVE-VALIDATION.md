@@ -65,6 +65,10 @@ Native matched 10/10. The legacy comparison had no writer digest. Unspecified co
 
 The sum covers four reader components only. It excludes file hashing, track loading, policy evaluation, sealing and publication. RSS and temporary storage are sampled across the entire render. Video was the largest observed long-clip reader cost. These figures cannot establish an improvement over Build 22 source inspection or phone performance.
 
+### Build 23 physical qualification
+
+The owner reported [eight passes in eight device checks](PHASE-3.md#build-23-physical-qualification) with no observations. Sustained 720p and 1080p operation was stable and responsive. Per-pass timings, audio offsets, silent video and edit lists were not separately reported.
+
 ### Next gate
 
-Perform physical testing with original low-light Android VFR recordings, explicit CFR, audio offsets, fractional trims, silent video, edit lists, cancellation, retry and routing. Profile sustained 720p and 1080p including both hash passes. Extend the corruption corpus with damaged but syntactically decodable slices and AAC payloads. Qualify any additional source, codec or color combination independently before expanding the predicate. No HEVC, HDR, physical-device or independent app packaging qualification is implied. Preserve the Build 18 device rollback, v0.2.1 Build 4 release rollback and open [LCUT-011 obligations](LCUT-011.md).
+Prepare separate device qualification of HEVC Main 8-bit limited Rec.709 SDR. Continue profiling both hash passes. Extend the corruption corpus with damaged but syntactically decodable slices and AAC payloads. Qualify each additional source, codec or color combination independently. Preserve the Build 18 device rollback, v0.2.1 Build 4 release rollback and open [LCUT-011 obligations](LCUT-011.md).

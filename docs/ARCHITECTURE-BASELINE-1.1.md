@@ -34,7 +34,7 @@ Effective immediately by owner directive. This amendment to Baseline 1.1 superse
 
 ## Phase 3 qualification boundary
 
-The production matrix remains at the owner-accepted automated Build 23 baseline. Require [Build 23 physical acceptance](PHASE-3.md) before enabling any expansion. A simulator result permits only the next isolated experiment. Promotion also requires separate evidence for each device encoder, profile, color policy, timing mode, geometry and audio combination. Use the shared planner to expose any subsequently approved controls. Keep Build 18 as the development rollback.
+The production matrix remains at Build 23. The owner reported [8/8 device checks passed](PHASE-3.md#build-23-physical-qualification), satisfying the Phase 2 physical prerequisite. A simulator result permits only the next isolated experiment. Promotion also requires separate evidence for each device encoder, profile, color policy, timing mode, geometry and audio combination. Use the shared planner to expose any subsequently approved controls. Keep Build 18 as the development rollback.
 
 The Debug tests scope native HEVC and writer controls to the calling task. The immutable job captures writer intent. Preserve the graph, source ownership, cancellation, full compressed and decoded checks, staged digest and exclusive publication. A variable timeline requires evidence for every presentation. A bitrate setting cannot authorize compressed passthrough. Full-range copying, explicit range conversion and explicit PQ tone mapping are distinct operations. Reject an encoder range mismatch before publication. No new legacy processing or dependency is permitted.
 

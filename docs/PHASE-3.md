@@ -2,24 +2,26 @@
 
 Build 23 at `94a2c24868fe7b9446ec7ffc4503e5035f09398f` is the accepted automated Phase 2 baseline. [Build 23 IPA](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50684290529/artifacts/17389943294) and [verification](NATIVE-VALIDATION.md). Build 18 remains the device-accepted development rollback. Keep v0.2.1 Build 4 as the release rollback. Keep PR #6 draft on its existing nonmergeable base.
 
-## Production hold
+## Production scope
 
-Build 23 physical acceptance is pending. The enabled production matrix stays at Build 23. Task-local qualification overrides are scoped to individual tests in Debug. They have no user-facing setting, launch argument or saved preference. Release builds omit the override. Passing an experimental gate permits the next isolated experiment only. Before production expansion, obtain device acceptance of Build 23 and qualify the new combination separately. Failed or unavailable evidence blocks the corresponding gate. No implicit switch to legacy execution.
+Build 23 passed physical qualification. The enabled production matrix stays at Build 23. Task-local qualification overrides are scoped to individual tests in Debug. They have no user-facing setting, launch argument or saved preference. Release builds omit the override. Passing an experimental gate permits the next isolated experiment only. Qualify each new combination separately before production expansion. Failed or unavailable evidence blocks the corresponding gate. No implicit switch to legacy execution.
 
-### Build 23 physical record to collect
+### Build 23 physical qualification
 
-Use the existing Build 23 artifact. Confirm version, build, device model, OS, available space and original clip properties. Record pass, fail or untested with an observation per case. Include the exported provenance where available and exclude private media from logs.
+The owner reported **8/8 passed** for Local Cut 0.3.0 Build 23. No observations were recorded. Device model, OS version, clip details and quantitative performance measurements were not supplied.
 
-| Case | Evidence needed | Status |
-| --- | --- | --- |
-| Original low-light Android recording | Import from Photos and Files, confirm orientation, clock, tags and VFR diagnosis | Pending |
-| Engine selection | Apple rejects unsupported timing preservation, explicit CFR available, prior settings restored on switching back | Pending |
-| Native AVC playback and export | Tagged limited Rec.709 input at zero start, silent and with AAC. Confirm result playback and native provider in provenance | Pending |
-| Timing and audio | Fractional trim, markers near start and end, delayed audio, no drift or lost tail | Pending |
-| Negative cases | Unavailable color, unsupported codec and nonzero start are handled with the expected limitations | Pending |
-| Interruption | Stop inspection, cancel encoding and validation, retry, verify no stale result or lost previous file | Pending |
-| Routing | AirPlay audio and video without mirroring, local controls, disconnect, PiP and independent display | Pending |
-| Sustained use | Long 720p and 1080p, disk growth, heat, responsiveness, background and relaunch, export replay and sharing | Pending |
+| Reported device check | Result |
+| --- | --- |
+| Original Android recordings import and inspect correctly | PASS |
+| Apple/FFmpeg switching and compatibility controls work | PASS |
+| Native H.264 rendering and validation complete successfully | PASS |
+| Fractional trimming and explicit CFR conversion work correctly | PASS |
+| Unsupported formats and color properties are handled correctly | PASS |
+| Inspection and rendering cancel successfully and retry works | PASS |
+| AirPlay, PiP and independent external display behave correctly | PASS |
+| Sustained 720p/1080p processing remains stable and responsive | PASS |
+
+This closes the Build 23 prerequisite. The next device candidate is Phase 3A HEVC Main, 8-bit limited Rec.709 SDR. Builds 24–27 retain simulator-only evidence for the new combinations.
 
 ### Qualification order
 

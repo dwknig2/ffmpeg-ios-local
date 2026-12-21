@@ -6,7 +6,11 @@ import CoreVideo
 @MainActor
 struct NativeArtifactValidator: ArtifactValidating {
     static func supports(_ job: RenderJob) -> Bool {
-        job.policy?.appleRate != nil && supports(source: job.descriptor, engine: job.recipe.engine, codec: job.recipe.codec)
+        var clock = job.policy?.appleRate != nil
+        #if DEBUG
+        if job.recipe.writerTrial != nil && job.policy?.timing == .preserve { clock = true }
+        #endif
+        return clock && supports(source: job.descriptor, engine: job.recipe.engine, codec: job.recipe.codec)
     }
 
     static func supports(source: SourceDescriptor?, engine: String, codec: String) -> Bool {
@@ -32,12 +36,13 @@ struct NativeArtifactValidator: ArtifactValidating {
         try Task.checkCancellation()
         try job.verifySource()
         guard Self.supports(job), let source = job.descriptor, let policy = job.policy,
-              let rate = policy.appleRate, job.encoderDigest != nil else {
+              job.encoderDigest != nil else {
             throw StudioError.message("Missing native validation contract or writer digest.")
         }
+        let rate = policy.appleRate
         let trace = RenderTrace.current
         try trace?.begin(.outputFrames)
-        let output = try await NativeInspection.read(job.stagedURL, selection: job.selection, validating: rate) {
+        let output = try await NativeInspection.read(job.stagedURL, selection: job.selection, validating: rate, preserving: rate == nil ? job : nil) {
             trace?.report($0, during: .outputFrames)
         }
         try trace?.begin(.integrity)
@@ -55,24 +60,26 @@ struct NativeArtifactValidator: ArtifactValidating {
             throw StudioError.message("Incomplete decoded video evidence.")
         }
         let expected = try TimelinePass.nanos(job.recipe.renderTicks(test: job.test), MediaRatio(1, 1_000_000)!)
-        let period = try TimelinePass.nanos(1, rate.frameDuration)
+        let period = try rate.map { try TimelinePass.nanos(1, $0.frameDuration) }
         let tick = try TimelinePass.nanos(1, clock)
-        let coverage = try TimelinePass.nanos(decoded.count, rate.frameDuration)
+        let coverage = try rate.map { try TimelinePass.nanos(decoded.count, $0.frameDuration) }
         // Some decompressed video buffers have no duration. Observe each
         // interval via its next PTS and close the last one at the media edit end.
         let end = try TimelinePass.nanos(spanTicks, clock)
         let finalStart = try TimelinePass.nanos(finalPTS, clock)
         let finalEnd = try video.scanProfile?.endPTS.map { try TimelinePass.nanos($0, clock) }
-        let tailOK = end > finalStart && end - finalStart <= period + tick + 1_000_000 &&
+        let tailOK = end > finalStart && (period.map { end - finalStart <= $0 + tick + 1_000_000 } ?? true) &&
             (finalEnd.map { abs($0 - end) <= tick + 1_000_000 } ?? true)
+        var positionsOK = decoded.count == source.video?.decoded?.count && policy.timing == .preserve
+        if let coverage, let period { positionsOK = abs(coverage - expected) <= period + 1000 }
         let valid = tailOK && first == 0 && decoded.classification != .malformed &&
             decoded.count == video.timing.count && decoded.count == video.scanProfile?.decodedUnits &&
             video.timing.missingPTS == 0 && video.timing.discontinuities == 0 && video.timing.duplicates == 0 &&
             video.timing.minimumFrameDuration != nil &&
-            abs(coverage - expected) <= period + 1000 && abs(end - expected) <= tick + 1_000_000
+            positionsOK && abs(end - expected) <= tick + 1_000_000
         report.record("decoded timeline", valid ? .passed : .failed, required: true,
-            "Compressed/decoded \(video.timing.count)/\(decoded.count), start \(first), end \(end) ns vs \(expected), grid \(rate)")
-        if policy.timing == .preserve {
+            "Compressed/decoded \(video.timing.count)/\(decoded.count), start \(first), end \(end) ns vs \(expected), grid \(rate?.description ?? "original PTS")")
+        if policy.timing == .preserve, let rate {
             guard let original = source.video?.decoded, original.minimumDelta == original.maximumDelta,
                   original.classification == .uniformWithinOneTick, let trim = job.recipe.trimStart else {
                 throw StudioError.message("Missing constant source cadence.")
@@ -133,14 +140,14 @@ struct NativeArtifactValidator: ArtifactValidating {
 }
 
 extension NativeInspection {
-    static func checkPosition(_ pts: Int64?, duration: Int64?, scale: Int32, rate: MediaRatio,
+    static func checkPosition(_ pts: Int64?, duration: Int64?, scale: Int32, rate: MediaRatio?,
                               timing: CadenceEvidence, previousEnd: Int64?, video: Bool) throws {
         guard let pts, (video ? (duration ?? 0) >= 0 : (duration ?? 0) > 0), let clock = MediaRatio(1, Int64(scale)) else {
             throw StudioError.message("Missing decoded \(video ? "video" : "PCM") position or duration at buffer \(timing.count).")
         }
         let actual = try TimelinePass.nanos(pts, clock)
         let tick = try TimelinePass.nanos(1, clock)
-        if video {
+        if video, let rate {
             let grid = try TimelinePass.nanos(timing.count, rate.frameDuration)
             guard abs(actual - grid) <= tick + 1 else {
                 throw StudioError.message("Frame \(timing.count) off grid: \(actual) vs \(grid) ns.")

@@ -27,27 +27,30 @@ enum WriterTrial {
     @TaskLocal static var control: Control?
 
     static func resolve(_ control: Control, source: SourceDescriptor, recipe: RenderJob.Recipe,
-                        rate: MediaRatio, test: Bool) throws -> Int {
+                        rate: MediaRatio?, test: Bool) throws -> Int {
         guard recipe.engine == "Apple", recipe.codec == "H.264", recipe.options.audio == "Remove",
               recipe.options.colorPolicy == .preserve, source.isNative, let video = source.video,
               video.codec.value == "h264", video.decoded?.firstPTS == 0, video.range.value == "tv",
               video.displayTransform == [1,0,0,1,0,0], let w = video.width.value, let h = video.height.value,
-              w > 0, h > 0, w <= 4096, h <= 4096, recipe.timingPolicy == .preserve,
-              recipe.trimStart?.ticks == 0, let duration = source.duration.value,
-              abs(recipe.renderDuration(test: test) - duration) <= 0.000001 else {
-            throw StudioError.message("Requires untrimmed identity AVC, original timing, limited Rec.709 and explicit audio removal.")
+              w > 0, h > 0, w <= 4096, h <= 4096, let estimate = rate ?? video.averageRate.value,
+              let duration = source.duration.value, recipe.end <= duration + 0.000001 else {
+            throw StudioError.message("Requires identity AVC, limited Rec.709, a known clock and explicit audio removal.")
         }
-        return try control.bitrate(width: w, height: h, rate: rate)
+        if recipe.timingPolicy == .preserve && (recipe.trimStart?.ticks != 0 || abs(recipe.renderDuration(test: test) - duration) > 0.000001) {
+            throw StudioError.message("This writer trial preserves only whole-source timing. Use explicit CFR for a trim.")
+        }
+        return try control.bitrate(width: w, height: h, rate: estimate)
     }
 
     static func write(_ job: RenderJob, control: Control, progress: @escaping NativeInspection.Progress) async throws {
         guard let source = job.descriptor, let v = source.video, let width = v.width.value,
-              let height = v.height.value, let rate = job.policy?.appleRate,
+              let height = v.height.value, let policy = job.policy,
               let base = v.timeBase.value, let scale = Int32(exactly: base.denominator) else {
             throw StudioError.message("Missing writer contract.")
         }
         try Task.checkCancellation()
         try job.verifySource()
+        let rate = policy.appleRate
         let bps = try resolve(control, source: source, recipe: job.recipe, rate: rate, test: job.test)
         let asset = AVURLAsset(url: job.source)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
@@ -60,6 +63,7 @@ enum WriterTrial {
         guard reader.canAdd(frames) else { throw StudioError.message("Reader cannot decode AVC.") }
         reader.add(frames)
         let writer = try AVAssetWriter(outputURL: job.stagedURL, fileType: .mp4)
+        writer.movieTimeScale = 1_000_000
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
             AVVideoColorPropertiesKey: [
@@ -74,7 +78,10 @@ enum WriterTrial {
             throw StudioError.message("Unavailable AVC profile or rate control.")
         }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
-        input.mediaTimeScale = scale
+        let cfr: MediaRatio?
+        if case .constantRate(let requested) = policy.timing { cfr = requested } else { cfr = nil }
+        input.mediaTimeScale = cfr.flatMap { Int32(exactly: $0.numerator) } ?? scale
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         input.transform = try await track.load(.preferredTransform)
         guard writer.canAdd(input) else { throw StudioError.message("Cannot add video.") }
         writer.add(input)
@@ -85,24 +92,57 @@ enum WriterTrial {
         guard reader.startReading() else { throw reader.error ?? StudioError.message("Reader failed.") }
         guard writer.startWriting() else { throw writer.error ?? StudioError.message("Writer failed.") }
         writer.startSession(atSourceTime: .zero)
-        var count: Int64 = 0
-        while true {
-            try Task.checkCancellation()
-            guard writer.status == .writing else { throw writer.error ?? StudioError.message("Writer stopped.") }
-            if !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(2)); continue }
-            let more: Bool = try autoreleasepool {
-                guard let frame = frames.copyNextSampleBuffer() else { return false }
-                guard input.append(frame) else { throw writer.error ?? StudioError.message("Frame append failed.") }
-                return true
+        let cut = CMTime(value: job.recipe.trimStart!.ticks, timescale: 1_000_000)
+        let end = CMTime(value: job.recipe.renderTicks(test: job.test), timescale: 1_000_000)
+        let timeline = try rate == nil ? TimelinePass.Cursor(TimelinePass(job: job, descriptor: source, output: false)) : nil
+        var decoded: Int64 = 0, emitted: Int64 = 0
+        var held: CVPixelBuffer?
+        func append(_ buffer: CVPixelBuffer, at position: CMTime) async throws {
+            while !input.isReadyForMoreMediaData {
+                try Task.checkCancellation()
+                guard writer.status == .writing else { throw writer.error ?? StudioError.message("Writer stopped.") }
+                try await Task.sleep(for: .milliseconds(2))
             }
-            if !more { break }
-            count += 1
-            if count == 1 || count % 64 == 0 { await progress(Double(count) / Double(v.decoded?.count ?? 1)) }
+            try Task.checkCancellation()
+            guard adaptor.append(buffer, withPresentationTime: position) else {
+                throw writer.error ?? StudioError.message("Video append failed.")
+            }
+            emitted += 1
         }
-        guard reader.status == .completed, count == v.decoded?.count else {
+        // Sample-and-hold. A grid point at exactly the next PTS belongs
+        // to the next frame. No input reinterpretation or interpolation.
+        func drain(before next: CMTime) async throws {
+            guard let cfr, let held, let hz = Int32(exactly: cfr.numerator) else { return }
+            while true {
+                let ticks = emitted.multipliedReportingOverflow(by: cfr.denominator)
+                guard !ticks.overflow else { throw StudioError.message("CFR position overflow.") }
+                let position = CMTime(value: ticks.partialValue, timescale: hz)
+                guard position < end, CMTimeAdd(cut, position) < next else { return }
+                try await append(held, at: position)
+            }
+        }
+        while let frame = autoreleasepool(invoking: { frames.copyNextSampleBuffer() }) {
+            try Task.checkCancellation()
+            let pts = CMSampleBufferGetOutputPresentationTimeStamp(frame)
+            guard let ticks = NativeInspection.ticks(pts, scale: scale), let image = CMSampleBufferGetImageBuffer(frame) else {
+                throw StudioError.message("Missing source picture or exact presentation time.")
+            }
+            try timeline?.consume(ticks)
+            if cfr != nil {
+                try await drain(before: pts)
+                held = image
+            } else {
+                try await append(image, at: pts)
+            }
+            decoded += 1
+            if decoded == 1 || decoded % 64 == 0 { await progress(Double(decoded) / Double(v.decoded?.count ?? 1)) }
+        }
+        guard reader.status == .completed, decoded == v.decoded?.count else {
             throw reader.error ?? StudioError.message("Incomplete source video.")
         }
-        let end = CMTime(value: job.recipe.renderTicks(test: job.test), timescale: 1_000_000)
+        try await drain(before: CMTimeAdd(cut, end))
+        try timeline?.finish()
+        guard emitted > 0 else { throw StudioError.message("No selected frames.") }
         writer.endSession(atSourceTime: end)
         input.markAsFinished()
         try Task.checkCancellation()

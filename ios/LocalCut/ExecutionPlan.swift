@@ -187,6 +187,12 @@ struct ExecutionPlan: Codable, Sendable {
             switch timing {
             case .constantRate(let requested): rate = requested
             case .preserve:
+                #if DEBUG
+                if graph.writerTrial != nil, evidence.classification == .irregular {
+                    diagnostics.append("Preserve original presentation intervals. No CFR clock.")
+                    break
+                }
+                #endif
                 guard evidence.classification == .uniformWithinOneTick, let delta = evidence.minimumDelta,
                       delta == evidence.maximumDelta, let base = video.timeBase.value, let interval = MediaRatio(delta, 1) else {
                     throw StudioError.message("Use FFmpeg to preserve variable or uncertain source timing, or explicitly choose a constant frame rate for Apple.")
@@ -194,7 +200,7 @@ struct ExecutionPlan: Codable, Sendable {
                 rate = try base.multiplied(by: interval).frameDuration
             default: throw StudioError.message("Unsupported Apple timing policy.")
             }
-            guard let rate, Int32(exactly: rate.numerator) != nil else { throw StudioError.message("Unsupported Apple clock.") }
+            if let rate, Int32(exactly: rate.numerator) == nil { throw StudioError.message("Unsupported Apple clock.") }
             #if DEBUG
             if let control = graph.writerTrial {
                 let bps = try WriterTrial.resolve(control, source: source, recipe: recipe, rate: rate, test: test)

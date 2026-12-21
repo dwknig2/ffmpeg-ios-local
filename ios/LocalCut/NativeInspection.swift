@@ -6,7 +6,7 @@ import Foundation
 enum NativeInspection {
     typealias Progress = @MainActor @Sendable (Double) -> Void
 
-    static func read(_ url: URL, selection: MediaSelection, validating rate: MediaRatio? = nil,
+    static func read(_ url: URL, selection: MediaSelection, validating rate: MediaRatio? = nil, preserving job: RenderJob? = nil,
                      progress: @escaping Progress = { _ in }) async throws -> SourceDescriptor {
         try Task.checkCancellation()
         guard url.isFileURL else { throw StudioError.message("Expected a local recording.") }
@@ -21,7 +21,8 @@ enum NativeInspection {
         }
         let selected = video + audio
         let container = try MovieBoxes.inspect(url)
-        if rate != nil { try validateContainer(url, container: container) }
+        let validating = rate != nil || job != nil
+        if validating { try validateContainer(url, container: container) }
         var streams: [SourceDescriptor.Stream] = []
         for (index, track) in selected.enumerated() {
             try Task.checkCancellation()
@@ -46,15 +47,25 @@ enum NativeInspection {
             let transform = track.mediaType == .video ? try await track.load(.preferredTransform) : nil
             let info = try TrackInfo(format, container: container, transform: transform)
             let total = Double(selected.count * 2)
-            let compressed = try await scan(asset, track, decoded: false, rate: rate,
+            let compressed = try await scan(asset, track, decoded: false, rate: rate, validating: validating, cursor: nil,
                 scale: scale, range: range, info: info) { fraction in
                 progress((Double(index * 2) + fraction) / total)
             }
             var stream = SourceDescriptor.Stream(native: info, index: index, trackID: track.trackID,
                 scale: scale, range: range, samples: compressed.timing)
-            let decoded = try await scan(asset, track, decoded: true, rate: rate,
+            var cursor: TimelinePass.Cursor?
+            if let job, index == 0 {
+                let partial = SourceDescriptor(selection: selection, revision: revision, format: container.format,
+                    duration: .unknown, start: .unknown, streams: [stream])
+                cursor = try TimelinePass.Cursor(TimelinePass(job: job, descriptor: partial, output: true))
+            }
+            let decoded = try await scan(asset, track, decoded: true, rate: rate, validating: validating, cursor: cursor,
                 scale: scale, range: range, info: info) { fraction in
                 progress((Double(index * 2 + 1) + fraction) / total)
+            }
+            if let cursor {
+                try cursor.finish()
+                try FileManager.default.removeItem(at: cursor.pass.url)
             }
             stream.scanProfile = Profile(compressed: compressed.elapsed,
                 video: index == 0 ? decoded.elapsed - decoded.attachments : 0,
@@ -111,7 +122,7 @@ enum NativeInspection {
     }
 
     private static func scan(_ asset: AVAsset, _ track: AVAssetTrack,
-                             decoded: Bool, rate: MediaRatio?, scale: Int32, range: CMTimeRange, info: TrackInfo,
+                             decoded: Bool, rate: MediaRatio?, validating: Bool, cursor: TimelinePass.Cursor?, scale: Int32, range: CMTimeRange, info: TrackInfo,
                              progress: @escaping Progress) async throws -> Scan {
         try Task.checkCancellation()
         let started = ProcessInfo.processInfo.systemUptime
@@ -145,10 +156,10 @@ enum NativeInspection {
                     guard let sample = output.copyNextSampleBuffer() else { return false }
                     if CMSampleBufferGetNumSamples(sample) == 0 { return true }
                     guard CMSampleBufferDataIsReady(sample) else { throw StudioError.message("Sample data unavailable.") }
-                    if rate != nil {
+                    if validating {
                         try validatePayload(sample, decoded: decoded, video: video, info: info)
                     }
-                    if decoded && !video && rate != nil && CMSampleBufferGetOutputDuration(sample) == .zero {
+                    if decoded && !video && validating && CMSampleBufferGetOutputDuration(sample) == .zero {
                         // A fully trimmed AAC priming buffer contains no presented PCM.
                         // Its payload was still required and decoded above.
                         guard CMSampleBufferGetDuration(sample) > .zero,
@@ -207,7 +218,7 @@ enum NativeInspection {
                         }
                         let dts = decoded ? nil : ticks(timing.decodeTimeStamp, scale: scale)
                         var duration = ticks(timing.duration, scale: scale)
-                        if decoded && rate != nil && duration == nil {
+                        if decoded && validating && duration == nil {
                             if video {
                                 duration = ticks(CMSampleBufferGetDuration(sample), scale: scale)
                             } else if let hz = info.sampleRate.value, let sampleScale = Int32(exactly: hz) {
@@ -220,7 +231,8 @@ enum NativeInspection {
                             throw StudioError.message("Track clock cannot exactly express decode time or duration.")
                         }
                         if decoded {
-                            if let rate {
+                            if validating {
+                                if let cursor, let pts { try cursor.consume(pts) }
                                 try checkPosition(pts, duration: duration, scale: scale, rate: rate,
                                     timing: result.timing, previousEnd: result.end, video: video)
                             }

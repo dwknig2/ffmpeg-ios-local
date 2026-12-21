@@ -32,7 +32,7 @@ enum HEVCQualification {
                 guard startsPicture != picture else { throw StudioError.message("Invalid HEVC slice order.") }
                 picture = true
             case 32...40: break
-            default: throw StudioError.message("Unsupported HEVC NAL type.")
+            default: throw StudioError.message("Unsupported HEVC NAL type \(type).")
             }
             offset += length + count
         }

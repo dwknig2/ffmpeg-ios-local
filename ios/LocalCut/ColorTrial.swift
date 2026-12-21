@@ -47,6 +47,9 @@ enum ColorTrial: String, Codable, Sendable, CaseIterable {
             settings[AVVideoCodecKey] = AVVideoCodecType.hevc
             settings[AVVideoCompressionPropertiesKey] = [
                 AVVideoProfileLevelKey: kVTProfileLevel_HEVC_Main10_AutoLevel as String,
+                // These inputs explicitly exclude supplemental HDR metadata.
+                // Never synthesize a dynamic stream for a static HLG trial.
+                kVTCompressionPropertyKey_HDRMetadataInsertionMode as String: kVTHDRMetadataInsertionMode_None as String,
                 AVVideoAverageBitRateKey: bitrate, AVVideoAllowFrameReorderingKey: false]
         }
         if wide {

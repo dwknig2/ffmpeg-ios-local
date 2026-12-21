@@ -1,0 +1,89 @@
+#if DEBUG
+import AVFoundation
+import XCTest
+@testable import LocalCut
+
+@MainActor
+final class ColorTrialTests: XCTestCase {
+    func testMain10SDR() async throws { try await exercise(.main10) }
+    func testMain10PQ() async throws { try await exercise(.pq) }
+    func testMain10HLG() async throws { try await exercise(.hlg) }
+    func testFullRangeAVC() async throws { try await exercise(.full) }
+    func testExplicitReinhard() async throws { try await exercise(.tone) }
+
+    private func exercise(_ mode: ColorTrial) async throws {
+        NativeFFmpegRunner.didStart = { XCTFail("Unexpected worker \($0)") }
+        defer { NativeFFmpegRunner.didStart = nil }
+        let resource = (mode == .tone ? "pq" : mode.rawValue) + "27"
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: resource, withExtension: "mp4"))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let playback = PlaybackController()
+        let library = MediaLibraryStore(playback: playback, storage: root)
+        let project = EditingProject()
+        await library.importFile(url)
+        await library.waitForInspection()
+        let source = try XCTUnwrap(library.sourceDescriptor, library.inspectionStatus)
+        XCTAssertTrue(mode.matches(source), String(describing: source.video))
+        XCTAssertFalse(NativeArtifactValidator.supports(source: source, engine: "Apple", codec: mode.codec))
+        project.reset(for: library.duration)
+        project.exportEngine = "Apple"
+        project.codec = mode.codec
+        project.ffmpeg.audio = "Remove"
+        project.ffmpeg.colorPolicy = mode.policy
+        let renderer = RenderCoordinator(library: library, project: project, playback: playback)
+        try await WriterTrial.$control.withValue(.color(mode, 4_000_000)) {
+            let result = await renderer.export(test: false)
+            let file = try XCTUnwrap(result, renderer.status)
+            defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            let output = try XCTUnwrap(renderer.completedArtifact?.output.video)
+            XCTAssertEqual(output.bitDepth.value, mode.outputTen ? 10 : 8)
+            XCTAssertEqual(output.color.classification, mode == .pq ? .pq : (mode == .hlg ? .hlg : .sdr))
+            XCTAssertEqual(output.range.value, mode == .full ? "pc" : "tv")
+            XCTAssertEqual(output.decoded?.count, 6)
+            try await verifySamples(file, mode: mode)
+            project.ffmpeg.colorPolicy = mode == .tone ? .preserve : .toneMapPQ1000
+            let mismatch = await renderer.export(test: false)
+            XCTAssertNil(mismatch)
+            XCTAssertTrue(renderer.status.contains("Unqualified"), renderer.status)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        }
+    }
+
+    private func verifySamples(_ url: URL, mode: ColorTrial) async throws {
+        let asset = AVURLAsset(url: url)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: try XCTUnwrap(tracks.first),
+            outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: mode.outputFormat])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        let expected = mode == .tone ? [16,17,45,66,171,216,235,235] :
+            (mode == .full ? [0,16,64,96,128,180,235,255] : [64,127,255,383,509,637,723,940])
+        let chroma = mode == .tone ? [101,238] : (mode == .full ? [105,159] : [428,606])
+        var maximum = 0
+        for _ in 0..<6 {
+            let frame = try XCTUnwrap(output.copyNextSampleBuffer())
+            let image = try XCTUnwrap(CMSampleBufferGetImageBuffer(frame))
+            XCTAssertEqual(CVPixelBufferGetPixelFormatType(image), mode.outputFormat)
+            guard CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess else { return XCTFail("Lock failed") }
+            defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+            func read(_ plane: Int, _ x: Int, _ row: Int) throws -> Int {
+                let address = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(image, plane))
+                    .advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(image, plane))
+                if mode.outputTen { return Int(address.load(fromByteOffset: x*2, as: UInt16.self) >> 6) }
+                return Int(address.load(fromByteOffset: x, as: UInt8.self))
+            }
+            for (bar,value) in expected.enumerated() {
+                let actual = try read(0, 20 + bar*40, 96)
+                maximum = max(maximum, abs(actual - value))
+            }
+            for index in 0...1 { maximum = max(maximum, abs(try read(1, 140+index, 48) - chroma[index])) }
+        }
+        print("LCUT3D \(mode) maximum code error \(maximum)")
+        XCTAssertLessThanOrEqual(maximum, mode.outputTen ? 6 : 4)
+        XCTAssertNil(output.copyNextSampleBuffer())
+        XCTAssertEqual(reader.status, .completed)
+    }
+}
+#endif

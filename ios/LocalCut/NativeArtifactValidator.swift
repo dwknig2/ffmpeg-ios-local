@@ -17,6 +17,9 @@ struct NativeArtifactValidator: ArtifactValidating {
         var expectedInput = "h264"
         var expectedOutput = "H.264"
         #if DEBUG
+        if let mode = WriterTrial.control?.experiment {
+            return engine == "Apple" && codec == mode.codec && source.map(mode.matches) == true
+        }
         if HEVCQualification.active {
             expectedInput = "hevc"
             expectedOutput = "HEVC"
@@ -103,9 +106,17 @@ struct NativeArtifactValidator: ArtifactValidating {
         report.record("last buffer duration", finalEnd == nil ? .indeterminate : .passed,
             "Missing video durations use adjacent grid positions and the track end")
         let tags = video.decodedColor
-        let observed = tags?["primaries"] == "bt709" && tags?["transfer"] == "bt709" && tags?["matrix"] == "bt709"
-        report.record("decoded format", observed && video.decodedPixelFormat == "420v" && video.sideData.value == nil
-            ? .passed : .indeterminate, required: true, "Expected 420v Rec.709, got \(video.decodedPixelFormat ?? "unknown") \(tags ?? [:])")
+        var expectedTags = ["primaries": "bt709", "transfer": "bt709", "matrix": "bt709"]
+        var expectedFormat = "420v"
+        #if DEBUG
+        if let mode = job.recipe.writerTrial?.experiment {
+            expectedTags = mode.tags
+            expectedFormat = NativeInspection.fourCC(mode.outputFormat)
+        }
+        #endif
+        let observed = tags == expectedTags
+        report.record("decoded format", observed && video.decodedPixelFormat == expectedFormat && video.sideData.value == nil
+            ? .passed : .indeterminate, required: true, "Expected \(expectedFormat) \(expectedTags), got \(video.decodedPixelFormat ?? "unknown") \(tags ?? [:])")
         report.record("display transform", video.displayTransform == [1,0,0,1,0,0] ? .passed : .failed,
             required: true, "Output pixels must have identity display transform")
         report.record("audio presence", (job.removesAudio || source.audio == nil) == (output.audio == nil) ? .passed : .failed,
@@ -194,8 +205,9 @@ extension NativeInspection {
             return
         }
         #if DEBUG
-        if HEVCQualification.active {
-            guard info.codec == "hevc", info.profile.value == "Main", info.depth.value == 8,
+        let ten = WriterTrial.control?.experiment?.outputTen == true
+        if HEVCQualification.active || ten {
+            guard info.codec == "hevc", info.profile.value == (ten ? "Main 10" : "Main"), info.depth.value == (ten ? 10 : 8),
                   let width = info.nalLength, CMSampleBufferGetNumSamples(sample) == 1 else {
                 throw StudioError.message("Missing HEVC Main sample framing.")
             }

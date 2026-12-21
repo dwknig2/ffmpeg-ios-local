@@ -164,8 +164,17 @@ struct ExecutionPlan: Codable, Sendable {
             }
             color = nil
         } else {
-            color = try ColorExecution.resolve(source: video.color, policy: options.colorPolicy,
-                                               backend: target == .apple ? .apple : .ffmpeg, options: options, hardware: hardware)
+            func standard() throws -> ColorExecution {
+                try ColorExecution.resolve(source: video.color, policy: options.colorPolicy,
+                    backend: target == .apple ? .apple : .ffmpeg, options: options, hardware: hardware)
+            }
+            #if DEBUG
+            if let mode = graph.writerTrial?.experiment {
+                color = try mode.plan(source, recipe: recipe)
+            } else { color = try standard() }
+            #else
+            color = try standard()
+            #endif
         }
         let timing: TimingPolicy? = custom ? nil : options.timingPolicy
         if timing == .preserve && options.deinterlace == "BWDIF 2x" {

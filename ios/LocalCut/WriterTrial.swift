@@ -9,10 +9,15 @@ enum WriterTrial {
     enum Control: Equatable, Codable, Sendable {
         case quality(Quality)
         case averageBitrate(Int)
+        case color(ColorTrial, Int)
+        var experiment: ColorTrial? {
+            if case .color(let mode, _) = self { return mode }
+            return nil
+        }
 
         func bitrate(width: Int, height: Int, rate: MediaRatio) throws -> Int {
             switch self {
-            case .averageBitrate(let bits):
+            case .averageBitrate(let bits), .color(_, let bits):
                 guard (64_000...80_000_000).contains(bits) else { throw StudioError.message("Unsupported target bitrate.") }
                 return bits
             case .quality(let level):
@@ -28,9 +33,16 @@ enum WriterTrial {
 
     static func resolve(_ control: Control, source: SourceDescriptor, recipe: RenderJob.Recipe,
                         rate: MediaRatio?, test: Bool) throws -> Int {
-        guard recipe.engine == "Apple", recipe.codec == "H.264", recipe.options.audio == "Remove",
-              recipe.options.colorPolicy == .preserve, source.isNative, let video = source.video,
-              video.codec.value == "h264", video.decoded?.firstPTS == 0, video.range.value == "tv",
+        if let mode = control.experiment {
+            _ = try mode.plan(source, recipe: recipe)
+        } else {
+            guard recipe.codec == "H.264", recipe.options.colorPolicy == .preserve,
+                  source.video?.codec.value == "h264", source.video?.range.value == "tv" else {
+                throw StudioError.message("Writer requires limited AVC Rec.709.")
+            }
+        }
+        guard recipe.engine == "Apple", recipe.options.audio == "Remove",
+              source.isNative, let video = source.video, video.decoded?.firstPTS == 0,
               video.displayTransform == [1,0,0,1,0,0], let w = video.width.value, let h = video.height.value,
               w > 0, h > 0, w <= 4096, h <= 4096, let estimate = rate ?? video.averageRate.value,
               let duration = source.duration.value, recipe.end <= duration + 0.000001 else {
@@ -58,13 +70,13 @@ enum WriterTrial {
         }
         let reader = try AVAssetReader(asset: asset)
         let frames = AVAssetReaderTrackOutput(track: track, outputSettings: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
+            kCVPixelBufferPixelFormatTypeKey as String: control.experiment?.inputFormat ?? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
         frames.alwaysCopiesSampleData = false
         guard reader.canAdd(frames) else { throw StudioError.message("Reader cannot decode AVC.") }
         reader.add(frames)
         let writer = try AVAssetWriter(outputURL: job.stagedURL, fileType: .mp4)
         writer.movieTimeScale = 1_000_000
-        let settings: [String: Any] = [
+        var settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
             AVVideoColorPropertiesKey: [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
@@ -74,6 +86,7 @@ enum WriterTrial {
                 AVVideoProfileLevelKey: kVTProfileLevel_H264_High_AutoLevel as String,
                 AVVideoAverageBitRateKey: bps, AVVideoAllowFrameReorderingKey: false]
         ]
+        control.experiment?.configure(&settings, bitrate: bps)
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else {
             throw StudioError.message("Unavailable AVC profile or rate control.")
         }
@@ -104,7 +117,8 @@ enum WriterTrial {
                 try await Task.sleep(for: .milliseconds(2))
             }
             try Task.checkCancellation()
-            guard adaptor.append(buffer, withPresentationTime: position) else {
+            let processed = try control.experiment?.process(buffer) ?? buffer
+            guard adaptor.append(processed, withPresentationTime: position) else {
                 throw writer.error ?? StudioError.message("Video append failed.")
             }
             emitted += 1

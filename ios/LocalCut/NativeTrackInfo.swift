@@ -129,7 +129,7 @@ extension NativeInspection {
             let config = container.config ?? atoms?[key].map { Array($0.prefix(32)) } ?? []
             if codec == "hevc", config.count >= 19, config[0] == 1 {
                 #if DEBUG
-                if HEVCQualification.active, config.count >= 23 { nalLength = Int(config[21] & 3) + 1 }
+                if HEVCQualification.active || WriterTrial.control?.experiment != nil, config.count >= 23 { nalLength = Int(config[21] & 3) + 1 }
                 #endif
                 let id = config[1] & 31
                 profile = .observed(id == 2 ? "Main 10" : id == 1 ? "Main" : "HEVC profile \(id)")

@@ -4,15 +4,15 @@ import VideoToolbox
 
 /// Independent lab contracts. Each is bound to one input and one output.
 enum ColorTrial: String, Codable, Sendable, CaseIterable {
-    case main10, pq, hlg, full, tone
-    var inputTen: Bool { self != .full }
+    case main10, pq, hlg, full, tone, limited
+    var inputTen: Bool { self != .full && self != .limited }
     var outputTen: Bool { inputTen && self != .tone }
     var codec: String { outputTen ? "HEVC" : "H.264" }
-    var policy: OutputColorPolicy { self == .tone ? .toneMapPQ1000 : .preserve }
+    var policy: OutputColorPolicy { self == .tone ? .toneMapPQ1000 : (self == .limited ? .sdr709 : .preserve) }
     var inputFormat: OSType {
         inputTen ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
     }
-    var outputFormat: OSType { self == .tone ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : inputFormat }
+    var outputFormat: OSType { self == .tone || self == .limited ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : inputFormat }
     var wide: Bool { self == .pq || self == .hlg }
     var tags: [String: String] {
         ["primaries": wide ? "bt2020" : "bt709", "matrix": wide ? "bt2020nc" : "bt709",
@@ -38,7 +38,7 @@ enum ColorTrial: String, Codable, Sendable, CaseIterable {
         return ColorExecution(policy: policy, inputRange: inputTen ? "tv" : "pc",
             pixelFormat: outputTen ? "yuv420p10le" : "yuv420p", primaries: tags["primaries"]!,
             transfer: tags["transfer"]!, matrix: tags["matrix"]!, range: self == .full ? "pc" : "tv",
-            profile: outputTen ? "main10" : nil, conversion: self == .tone ? "Core Video PQ Reinhard 1000 to SDR" : nil,
+            profile: outputTen ? "main10" : nil, conversion: self == .tone ? "Core Video PQ Reinhard 1000 to SDR" : (self == .limited ? "Core Video full to limited Rec.709" : nil),
             mastering: nil, contentLight: nil, limitations: ["Static tags only. No mastering, light-level or dynamic metadata support."])
     }
 
@@ -66,7 +66,7 @@ enum ColorTrial: String, Codable, Sendable, CaseIterable {
         guard CVPixelBufferGetPixelFormatType(source) == inputFormat else {
             throw StudioError.message("Unexpected decoder precision or range.")
         }
-        guard self == .tone else { return source }
+        guard self == .tone || self == .limited else { return source }
         let w = CVPixelBufferGetWidth(source), h = CVPixelBufferGetHeight(source)
         var target: CVPixelBuffer?
         guard w.isMultiple(of: 2), h.isMultiple(of: 2),
@@ -80,6 +80,24 @@ enum ColorTrial: String, Codable, Sendable, CaseIterable {
         guard let y = CVPixelBufferGetBaseAddressOfPlane(source, 0), let uv = CVPixelBufferGetBaseAddressOfPlane(source, 1),
               let destY = CVPixelBufferGetBaseAddressOfPlane(out, 0), let destUV = CVPixelBufferGetBaseAddressOfPlane(out, 1) else {
             throw StudioError.message("Missing plane.")
+        }
+        if self == .limited {
+            for plane in 0...1 {
+                let full = plane == 0 ? y : uv
+                let limited = plane == 0 ? destY : destUV
+                for row in 0..<(plane == 0 ? h : h/2) {
+                    try Task.checkCancellation()
+                    let src = full.advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(source, plane))
+                    let dst = limited.advanced(by: row * CVPixelBufferGetBytesPerRowOfPlane(out, plane))
+                    for x in 0..<w {
+                        let value = Int(src.load(fromByteOffset: x, as: UInt8.self))
+                        let code = plane == 0 ? 16 + (219*value + 127)/255 :
+                            128 + Int((224.0 * Double(value - 128) / 255).rounded())
+                        dst.storeBytes(of: UInt8(code), toByteOffset: x, as: UInt8.self)
+                    }
+                }
+            }
+            return out
         }
         func code(_ ptr: UnsafeMutableRawPointer, _ x: Int) -> Double {
             Double(ptr.load(fromByteOffset: 2*x, as: UInt16.self) >> 6)

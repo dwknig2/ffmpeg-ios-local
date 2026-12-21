@@ -5,6 +5,50 @@ import VideoToolbox
 /// Full-range AVC requires a range-aware encoder. Mux its original compressed
 /// samples, preserving its own bitstream and format description without retagging.
 enum FullRangeTrial {
+    /// Only explicit, whole-file, no-effects video copy can select this path.
+    /// Forward encoded samples directly. Never substitute this for a rate request.
+    static func copy(_ asset: AVAsset, track: AVAssetTrack, job: RenderJob,
+                     progress: @escaping NativeInspection.Progress) async throws {
+        let reader = try AVAssetReader(asset: asset)
+        let frames = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        frames.alwaysCopiesSampleData = false
+        guard reader.canAdd(frames), let format = try await track.load(.formatDescriptions).first else {
+            throw StudioError.message("Compressed source unavailable.")
+        }
+        reader.add(frames)
+        let writer = try AVAssetWriter(outputURL: job.stagedURL, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
+        input.mediaTimeScale = try await track.load(.naturalTimeScale)
+        input.transform = try await track.load(.preferredTransform)
+        guard writer.canAdd(input) else { throw StudioError.message("Compressed copy unavailable.") }
+        writer.add(input)
+        defer {
+            if reader.status == .reading { reader.cancelReading() }
+            if writer.status == .writing { writer.cancelWriting() }
+        }
+        guard reader.startReading(), writer.startWriting() else { throw StudioError.message("Cannot start compressed copy.") }
+        writer.startSession(atSourceTime: .zero)
+        var count: Int64 = 0
+        let expected = job.descriptor?.video?.timing.count
+        while let sample = autoreleasepool(invoking: { frames.copyNextSampleBuffer() }) {
+            try Task.checkCancellation()
+            while !input.isReadyForMoreMediaData {
+                guard writer.status == .writing else { throw writer.error ?? StudioError.message("Mux failed.") }
+                try await Task.sleep(for: .milliseconds(2))
+            }
+            guard input.append(sample) else { throw writer.error ?? StudioError.message("Copy failed.") }
+            count += Int64(CMSampleBufferGetNumSamples(sample))
+            if count == 1 || count % 64 == 0 { await progress(Double(count) / Double(expected ?? 1)) }
+        }
+        guard reader.status == .completed, count == expected else { throw StudioError.message("Incomplete compressed copy.") }
+        writer.endSession(atSourceTime: CMTime(value: job.recipe.renderTicks(test: job.test), timescale: 1_000_000))
+        input.markAsFinished()
+        try Task.checkCancellation()
+        await writer.finishWriting()
+        try Task.checkCancellation()
+        guard writer.status == .completed else { throw writer.error ?? StudioError.message("Copy incomplete.") }
+    }
+
     private final class Slot {
         private let lock = NSLock()
         private var frame: CMSampleBuffer?

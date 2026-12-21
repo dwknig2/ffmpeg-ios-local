@@ -10,13 +10,16 @@ enum WriterTrial {
         case quality(Quality)
         case averageBitrate(Int)
         case color(ColorTrial, Int)
+        case copyFullRange
         var experiment: ColorTrial? {
+            if self == .copyFullRange { return .full }
             if case .color(let mode, _) = self { return mode }
             return nil
         }
 
         func bitrate(width: Int, height: Int, rate: MediaRatio) throws -> Int {
             switch self {
+            case .copyFullRange: throw StudioError.message("Stream copy has no rate control.")
             case .averageBitrate(let bits), .color(_, let bits):
                 guard (64_000...80_000_000).contains(bits) else { throw StudioError.message("Unsupported target bitrate.") }
                 return bits
@@ -32,7 +35,7 @@ enum WriterTrial {
     @TaskLocal static var control: Control?
 
     static func resolve(_ control: Control, source: SourceDescriptor, recipe: RenderJob.Recipe,
-                        rate: MediaRatio?, test: Bool) throws -> Int {
+                        rate: MediaRatio?, test: Bool) throws -> Int? {
         if let mode = control.experiment {
             _ = try mode.plan(source, recipe: recipe)
         } else {
@@ -51,6 +54,7 @@ enum WriterTrial {
         if recipe.timingPolicy == .preserve && (recipe.trimStart?.ticks != 0 || abs(recipe.renderDuration(test: test) - duration) > 0.000001) {
             throw StudioError.message("This writer trial preserves only whole-source timing. Use explicit CFR for a trim.")
         }
+        if control == .copyFullRange { return nil }
         return try control.bitrate(width: w, height: h, rate: estimate)
     }
 
@@ -63,11 +67,15 @@ enum WriterTrial {
         try Task.checkCancellation()
         try job.verifySource()
         let rate = policy.appleRate
-        let bps = try resolve(control, source: source, recipe: job.recipe, rate: rate, test: job.test)
+        let resolved = try resolve(control, source: source, recipe: job.recipe, rate: rate, test: job.test)
         let asset = AVURLAsset(url: job.source)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw StudioError.message("Missing video.")
         }
+        if control == .copyFullRange {
+            return try await FullRangeTrial.copy(asset, track: track, job: job, progress: progress)
+        }
+        guard let bps = resolved else { throw StudioError.message("Missing bitrate.") }
         let reader = try AVAssetReader(asset: asset)
         let frames = AVAssetReaderTrackOutput(track: track, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: control.experiment?.inputFormat ?? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])

@@ -213,7 +213,8 @@ struct ExecutionPlan: Codable, Sendable {
             #if DEBUG
             if let control = graph.writerTrial {
                 let bps = try WriterTrial.resolve(control, source: source, recipe: recipe, rate: rate, test: test)
-                diagnostics.append("AVAssetWriter video only. Target average \(bps) bits/s.")
+                if let bps { diagnostics.append("AVAssetWriter video only. Target average \(bps) bits/s.") }
+                else { diagnostics.append("Full-range video-only compressed sample copy. No re-encoding.") }
             } else {
                 diagnostics.append("Native preset controls encoder quality and audio encoding. FFmpeg encoder preferences are inactive.")
             }

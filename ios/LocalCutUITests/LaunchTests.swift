@@ -37,7 +37,9 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "-r 15")
         menu.tap()
-        app.buttons["Use source timestamps"].firstMatch.tap()
+        let reset = app.buttons["Use source timestamps"].firstMatch
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        reset.tap()
         XCTAssertNotEqual(field.value as? String, "-r 15")
     }
 

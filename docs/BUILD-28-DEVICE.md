@@ -1,6 +1,6 @@
 # Build 28 · Phase 3A physical qualification
 
-**Device result pending.** The accepted matrix stays at Build 23. Keep Build 18 as the development rollback and v0.2.1 Build 4 as the release rollback. This candidate expires with build number 28. Do not promote HEVC on simulator evidence.
+**Physical qualification passed 8/8.** The owner reported “All checks passed” on 2026-12-21 for the eight Build 28 device checks. This records aggregate acceptance for the silent HEVC Main 8-bit limited-range Rec.709 SDR trial. No separate device details, counter logs or exported provenance were supplied. Phases 3B–3D remain independently unqualified on device. Build 23 remains the prior validated baseline. Keep Build 18 as the development rollback and v0.2.1 Build 4 as the release rollback. This candidate expires with build number 28. Do not promote HEVC on simulator evidence.
 
 ## Prepare a clean run
 

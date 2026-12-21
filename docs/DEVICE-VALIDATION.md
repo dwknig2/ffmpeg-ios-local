@@ -63,3 +63,12 @@ The pass covers the 13 results above. Retain the wider checklist for additional 
 3. Exercise proxy playback, silent media, missing tags, full range, 10-bit PQ and HLG. Confirm that unqualified paths stay unavailable, that interpretation or conversion requires explicit selection, and that the source remains unchanged.
 4. Save distinct effects per engine. Switch twice, relaunch and reset. Check that inactive settings stay parked. Try changing sources and stopping and restarting inspection on a long recording. Check transport responsiveness, battery use, free space and inspection time.
 5. Repeat the [routing, cancellation and retry checks](BUILD-14-REMEDIATION.md#device-retest-required), including AirPlay, PiP and independent displays. Confirm earlier exports survive a failed render.
+
+## Local Cut 0.3.0 Build 28 — Phase 3A physical qualification passed 8/8
+
+The owner reported “All checks passed” on 2026-12-21 for the eight Build 28 device checks. This records aggregate acceptance for the silent HEVC Main 8-bit limited-range Rec.709 SDR trial. No separate device details, counter logs or exported provenance were supplied. Phases 3B–3D remain independently unqualified on device.
+
+- [Device checklist](BUILD-28-DEVICE.md) · [CI 50728450041](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50728450041) · [Unsigned artifact 17408505279](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50728450041/artifacts/17408505279)
+- Implementation `e9bcf2f9a18f6bd6d0d12cc20379fd5a3492c006`
+- Reference unsigned IPA SHA-256 `59a5c1ecdc3000022e36324a027f4f50b8ed4017d9a6f02fb7bf04a36eb59687`
+- The [Build 23 baseline](PHASE-3.md) and Build 18 development rollback remain available as references. The HEVC trial is build-scoped. This record changes no runtime behavior.

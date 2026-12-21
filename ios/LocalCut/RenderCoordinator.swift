@@ -315,6 +315,10 @@ final class RenderCoordinator {
                     ? "Apple native effects applied"
                     : "Apple export"
                 status = "\(test ? "Test" : "Export") ready · \(Int(renderSize.width)) × \(Int(renderSize.height)) · \(effects). Saved in Files → Local Cut → Exports."
+                if recipe.codec == "HEVC", NativeArtifactValidator.supports(job),
+                   let source = job.descriptor, HEVCQualification.matches(source) {
+                    status += " Native HEVC Main validated. " + HEVCQualification.audit
+                }
                 return job.destination
             case .cancelled:
                 throw CancellationError()

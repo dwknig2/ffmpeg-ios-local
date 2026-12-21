@@ -20,6 +20,9 @@ final class NativeFFmpegRunner: FFmpegRunning {
     #if DEBUG
     static var didStart: ((Mode) -> Void)?
     #endif
+    // Count bridge entries across the process, including probes and scans.
+    // Device qualification starts from a cold launch. No media or arguments are logged.
+    private(set) static var starts = 0
     let mode: Mode
     init(_ mode: Mode = .encode) { self.mode = mode }
     private var worker: LCFFmpeg?
@@ -38,6 +41,7 @@ final class NativeFFmpegRunner: FFmpegRunning {
         #if DEBUG
         Self.didStart?(mode)
         #endif
+        Self.starts += 1
         let worker = LCFFmpeg(arguments: arguments, probe: mode == .probe, scan: mode == .scan)
         self.worker = worker
         return worker.identifier
@@ -113,7 +117,9 @@ final class FFmpegService {
     #if DEBUG
     static var didReadVersion: (() -> Void)?
     #endif
+    private(set) static var versionQueries = 0
     static var version: String {
+        versionQueries += 1
         #if DEBUG
         didReadVersion?()
         #endif

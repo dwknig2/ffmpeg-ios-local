@@ -49,6 +49,9 @@ struct NativeArtifactValidator: ArtifactValidating {
         try policy.validateColor(output.video, report: &report)
         let hevcMain = job.recipe.codec == "HEVC" && HEVCQualification.matches(source)
         if hevcMain {
+            // The lifetime count can include earlier user-requested compatibility
+            // work. It is evidence for a clean-launch trial, not a per-job verdict.
+            report.record("Phase 3A process audit", .notApplicable, HEVCQualification.audit)
             report.record("HEVC Main", HEVCQualification.matches(output) ? .passed : .failed,
                           required: true, "Phase 3A requires silent HEVC Main 8-bit 4:2:0 limited Rec.709 SDR, unchanged clock and identity transform")
         }

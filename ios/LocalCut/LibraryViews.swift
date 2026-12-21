@@ -12,7 +12,8 @@ struct LibraryLandingView: View {
         VStack(spacing: 18) {
             Image(systemName: "film.stack").font(.system(size: 48)).foregroundStyle(.mint)
             Text("Your video workspace").font(.title2.weight(.semibold))
-            Text("FFmpeg \(FFmpegService.version) · native editing ready")
+            // Match the checked-in archive pin without loading the legacy version API on launch.
+            Text("Bundled FFmpeg 9.1 · native editing ready")
                 .font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("ffmpegVersion")
             Text(store.status).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if let item = store.pendingCompatibility {

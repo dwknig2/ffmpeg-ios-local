@@ -57,6 +57,7 @@ final class HEVCQualificationTests: XCTestCase {
     func testHEVCMainSelectionToPublication() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
+        let baseline = HEVCQualification.audit
         let playback = PlaybackController()
         let library = MediaLibraryStore(playback: playback, storage: root)
         let project = EditingProject()
@@ -90,6 +91,9 @@ final class HEVCQualificationTests: XCTestCase {
         let saved = try JSONDecoder().decode(RenderArtifact.self, from: Data(contentsOf: record))
         XCTAssertTrue(saved.processingEngineVersion.contains(HEVCQualification.provider))
         XCTAssertTrue(saved.report.criteria.contains { $0.name == "HEVC Main" && $0.required && $0.outcome == .passed })
+        XCTAssertEqual(HEVCQualification.audit, baseline)
+        XCTAssertTrue(saved.report.criteria.contains { $0.name == "Phase 3A process audit" && $0.detail == baseline })
+        XCTAssertTrue(renderer.status.contains(baseline))
         XCTAssertEqual(saved.sha256, artifact.sha256)
         XCTAssertEqual(saved.job.id, artifact.job.id)
         XCTAssertNil(saved.output.audio)

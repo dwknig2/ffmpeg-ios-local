@@ -6,6 +6,10 @@ enum HEVCQualification {
     static let candidate = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "28"
     static let provider = "NativeArtifactValidator / AVAssetReader / Core Media / Core Video · Phase 3A HEVC Main candidate"
 
+    @MainActor static var audit: String {
+        "Legacy calls since launch · workers \(NativeFFmpegRunner.starts) · version queries \(FFmpegService.versionQueries)"
+    }
+
     static func matches(_ source: SourceDescriptor) -> Bool {
         guard candidate, source.isNative, source.audio == nil, let v = source.video,
               v.codec.value == "hevc", v.profile.value == "Main", v.pixelFormat.value == "yuv420p",

@@ -1,6 +1,6 @@
 # Local Cut native iOS app
 
-First installable foundation, targeting iOS 17+. The existing browser studio is separate and preserved.
+Local Cut requires iOS 27.0 or later. Build with Xcode 27 and an iOS 27 SDK. Record the exact OS build for each device test, including developer betas. The existing browser studio is separate and preserved.
 
 [Build 23 passed all eight device checks](../docs/PHASE-3.md#build-23-physical-qualification). Builds 24–27 exercise native Phase 3 combinations only in Debug tests. The unsigned packages for those builds retain the Build 23 capability limits. For the bounded HEVC Main trial, use the [Build 28 device checklist and fixture](../docs/BUILD-28-DEVICE.md).
 

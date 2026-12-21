@@ -16,7 +16,7 @@ permissions:
 jobs:
   build:
     if: ${{ github.event_name != 'workflow_dispatch' || !inputs.qualify_ffmpeg_candidate }}
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,9 +35,20 @@ jobs:
       - name: Generate Xcode project
         working-directory: ios
         run: xcodegen generate
-      - name: Choose installed iPhone simulator
+      - name: Choose iOS 27 iPhone simulator
         run: |
-          SIMULATOR_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for devices in d["devices"].values() for x in devices if "iPhone" in x["name"]))')
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version | grep -E '^27[.]'
+          SIMULATOR_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime, group in devices.items():
+              if runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-27-"):
+                  for device in group:
+                      if device["name"].startswith("iPhone") and device.get("isAvailable", True):
+                          print(device["udid"])
+                          sys.exit(0)
+          sys.exit("No available iOS 27 iPhone simulator")')
           echo "IOS_SIMULATOR_DESTINATION=platform=iOS Simulator,id=$SIMULATOR_ID" >> "$GITHUB_ENV"
       - name: Run geometry, trim and UI launch tests
         run: fastlane ios test
@@ -91,7 +102,7 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" build/LocalCut-unsigned.ipa --prerelease --title "Local Cut iOS build ${GITHUB_RUN_NUMBER}" --notes "Unsigned personal-sideload IPA."
   qualify-ffmpeg:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.qualify_ffmpeg_candidate }}
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -206,9 +217,20 @@ jobs:
       - name: Generate Xcode project
         working-directory: ios
         run: xcodegen generate
-      - name: Choose installed iPhone simulator
+      - name: Choose iOS 27 iPhone simulator
         run: |
-          SIMULATOR_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for devices in d["devices"].values() for x in devices if "iPhone" in x["name"]))')
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version | grep -E '^27[.]'
+          SIMULATOR_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          for runtime, group in devices.items():
+              if runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-27-"):
+                  for device in group:
+                      if device["name"].startswith("iPhone") and device.get("isAvailable", True):
+                          print(device["udid"])
+                          sys.exit(0)
+          sys.exit("No available iOS 27 iPhone simulator")')
           echo "SIMULATOR_ID=$SIMULATOR_ID" >> "$GITHUB_ENV"
       - name: Run app tests against candidate FFmpeg
         run: >-
@@ -232,6 +254,7 @@ jobs:
           import plistlib, zipfile
           with zipfile.ZipFile('build/LocalCut-ffmpeg-9.1-unsigned.ipa') as ipa:
               info = plistlib.loads(ipa.read('Payload/LocalCut.app/Info.plist'))
+              assert info['MinimumOSVersion'] == '27.0'
               assert len(ipa.read('Payload/LocalCut.app/' + info['CFBundleExecutable'])) > 0
               for name in ['ffmpegkit','libavcodec','libavfilter','libavformat','libavutil','libswscale','libswresample','libavdevice']:
                   assert any('/Frameworks/' + name + '.framework/' in path for path in ipa.namelist()), name + ' is missing from IPA'

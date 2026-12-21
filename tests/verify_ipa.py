@@ -30,6 +30,7 @@ def verify(path):
         info = plistlib.loads(ipa.read(prefix + 'Info.plist'))
         assert info['CFBundleShortVersionString'] == expected['MARKETING_VERSION']
         assert info['CFBundleVersion'] == expected['CURRENT_PROJECT_VERSION']
+        assert info['MinimumOSVersion'] == '27.0', 'Expected iOS 27.0 minimum'
         assert info['CFBundleSupportedPlatforms'] == ['iPhoneOS']
         executable = ipa.read(prefix + info['CFBundleExecutable'])
         magic, cpu = struct.unpack_from('<II', executable)

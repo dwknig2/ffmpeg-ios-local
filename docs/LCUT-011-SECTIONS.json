@@ -1,0 +1,172 @@
+{
+  "frameworks": {
+    "ios-arm64-simulator/ffmpegkit": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring",
+        "__TEXT,__text"
+      ],
+      "installed_text": "3140282b73b85f93a56084412c3c21afb82901a87f65004ef21bec5fafed96c2",
+      "rebuilt_text": "ca78c98d9468d9ad59dc0dd2055e5a9cc992e333b5c8b049ae65c8bd03b25075",
+      "sections": 28,
+      "text_byte_differences": 1
+    },
+    "ios-arm64-simulator/libavcodec": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring",
+        "__TEXT,__text"
+      ],
+      "installed_text": "91a88bcec252c64c7ff9a4ce7ae4a755fd35a3b2ed34ebe4b27656d62eecf5c8",
+      "rebuilt_text": "0984bf06a26cbca669399688d662d30434fb8e712fe47237ef46c50a438a1084",
+      "sections": 14,
+      "text_byte_differences": 20
+    },
+    "ios-arm64-simulator/libavdevice": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring"
+      ],
+      "installed_text": "96ee69168d683e80dd329819f45c95ba38b6f5083be9cbb69556618babf26f8c",
+      "rebuilt_text": "96ee69168d683e80dd329819f45c95ba38b6f5083be9cbb69556618babf26f8c",
+      "sections": 26,
+      "text_byte_differences": 0
+    },
+    "ios-arm64-simulator/libavfilter": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring"
+      ],
+      "installed_text": "9fc86c2cd299293d01d95d52fc72d380393f509ea134a34e6367ec5150afcc46",
+      "rebuilt_text": "9fc86c2cd299293d01d95d52fc72d380393f509ea134a34e6367ec5150afcc46",
+      "sections": 11,
+      "text_byte_differences": 0
+    },
+    "ios-arm64-simulator/libavformat": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring"
+      ],
+      "installed_text": "cd554c65c65b6ea365789387f40fb03da46eebf1fa312563f738179222733e63",
+      "rebuilt_text": "cd554c65c65b6ea365789387f40fb03da46eebf1fa312563f738179222733e63",
+      "sections": 11,
+      "text_byte_differences": 0
+    },
+    "ios-arm64-simulator/libavutil": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring",
+        "__TEXT,__text"
+      ],
+      "installed_text": "fb5a9854f1af1694323a31ca1b42c4c076ea2ac0441e0db54f10bbc56a713915",
+      "rebuilt_text": "60a042c49df09fa1683e6128d9a44c6cc14c3db716ffb264db1c9070e9273a58",
+      "sections": 13,
+      "text_byte_differences": 115
+    },
+    "ios-arm64-simulator/libswresample": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring"
+      ],
+      "installed_text": "f1fcc39932c7166c84780a72f3dc3ca18e6b020a691d3d91c6f591534a462630",
+      "rebuilt_text": "f1fcc39932c7166c84780a72f3dc3ca18e6b020a691d3d91c6f591534a462630",
+      "sections": 11,
+      "text_byte_differences": 0
+    },
+    "ios-arm64-simulator/libswscale": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring"
+      ],
+      "installed_text": "6ef3e00ae098795433190c569f83b59c72afb21e4105380597e852dcc0e6b7d4",
+      "rebuilt_text": "6ef3e00ae098795433190c569f83b59c72afb21e4105380597e852dcc0e6b7d4",
+      "sections": 11,
+      "text_byte_differences": 0
+    },
+    "ios-arm64/ffmpegkit": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring",
+        "__TEXT,__text"
+      ],
+      "installed_text": "343714df8f05b68779337357728cdffb3825027d254858c1e3ffcc39a014834e",
+      "rebuilt_text": "028394d09d04047516922898f7c03bfefac0c63f7c2a2109a9dee025fcc1c04f",
+      "sections": 28,
+      "text_byte_differences": 1
+    },
+    "ios-arm64/libavcodec": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring",
+        "__TEXT,__text"
+      ],
+      "installed_text": "b2147e12557ad46923e868016855c0829aeeeaa203e5fc48bb2ab9fdf2ed7ba7",
+      "rebuilt_text": "ede456804a054d007cd8c2734178d807280a1938a542453612d219d7d2e9642f",
+      "sections": 14,
+      "text_byte_differences": 22
+    },
+    "ios-arm64/libavdevice": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring"
+      ],
+      "installed_text": "796a24387ec1ad959b0a35f159b53b56f88c8adef40071d0b54443fe5b05f384",
+      "rebuilt_text": "796a24387ec1ad959b0a35f159b53b56f88c8adef40071d0b54443fe5b05f384",
+      "sections": 25,
+      "text_byte_differences": 0
+    },
+    "ios-arm64/libavfilter": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring"
+      ],
+      "installed_text": "cef2aa32920a5c095f1667ed5e39f6d02f6677afce4026b629cece095e606ece",
+      "rebuilt_text": "cef2aa32920a5c095f1667ed5e39f6d02f6677afce4026b629cece095e606ece",
+      "sections": 11,
+      "text_byte_differences": 0
+    },
+    "ios-arm64/libavformat": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring"
+      ],
+      "installed_text": "71c248eca97242a2252e16eb81144e452ceb7928c6b6463e613e7263c1f90aec",
+      "rebuilt_text": "71c248eca97242a2252e16eb81144e452ceb7928c6b6463e613e7263c1f90aec",
+      "sections": 11,
+      "text_byte_differences": 0
+    },
+    "ios-arm64/libavutil": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring",
+        "__TEXT,__text"
+      ],
+      "installed_text": "7b78ed25ca6027f71f20b6d7f17f199de0e35fe27714725411642fb689a0eef6",
+      "rebuilt_text": "72832886efb934c4b2be65303812121087a53f527a4f9b5559a69cf5e2e15936",
+      "sections": 13,
+      "text_byte_differences": 92
+    },
+    "ios-arm64/libswresample": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring"
+      ],
+      "installed_text": "dda7004cd15b42a817e1a246939368936c35431bceda429c9c514dce68d4817d",
+      "rebuilt_text": "dda7004cd15b42a817e1a246939368936c35431bceda429c9c514dce68d4817d",
+      "sections": 11,
+      "text_byte_differences": 0
+    },
+    "ios-arm64/libswscale": {
+      "cstring_matches_after_date_substitution": true,
+      "different": [
+        "__TEXT,__cstring"
+      ],
+      "installed_text": "fd9ca7768bc3fd9738ad37e9144d26d5d8155cc06d054f9c85cbab0d34f66fc2",
+      "rebuilt_text": "fd9ca7768bc3fd9738ad37e9144d26d5d8155cc06d054f9c85cbab0d34f66fc2",
+      "sections": 11,
+      "text_byte_differences": 0
+    }
+  },
+  "installed_archive": "bec7735684c0ca2a0b145b9808f86ecd6e3fb239ca5e8c71f5f98706838827a7",
+  "rebuilt_archive": "3df3b2ebc902b71378a2e20db252acea2709f418c814b8159b787332002585b9"
+}

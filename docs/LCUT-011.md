@@ -29,3 +29,17 @@ The independent macOS job at 31e2fdc0e9b1fbb9e05b3949c1d27bd67a372c68 rebuilt th
 [Clean qualification 50613987173](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50613987173) passed 141 unit and 4 UI tests, unsigned ARM64 build and packaging on the earlier Build 20 source. Candidate 17362461190, results 17362391615. ZIP SHA-256 bf9159fbc232ff5e457694bd07f46110f363fe022080ef8d0220b547acef0dcc. Candidate dependency SHA-256 3df3b2ebc902b71378a2e20db252acea2709f418c814b8159b787332002585b9. Candidate IPA SHA-256 f5e1d7f711b51070a790704ddcafd61dc71a3b26e22a4fb11096d0b2aa4d5507. Use the standard app run for the Photos retest.
 
 Independent inspection verified both scenes, CRC, ARM64 and all eight candidate device binaries against the rebuilt package. Rebuilding reproduced the enabled feature flags, dynamic dependency sets and all 20 license digests. None of the 16 binaries were byte-identical to the installed package. libavcodec embeds FFMPEG_KIT_BUILD_DATE=20261220 versus 20261219 in the installed dependency. This accounts for at least one difference. Further binary variation remains unexplained. No candidate promotion or release. Keep the historical correspondence and distribution checks open.
+
+## Phase 3 evidence · file-backed Mach-O sections
+
+[Section audit](LCUT-011-SECTIONS.json) compares the installed archive with the unmodified rebuilt candidate from artifact 17362461190. Reproduce using `python3 tools/compare_native_sections.py ios/Dependencies/*.tar.gz /path/to/rebuilt.tar.gz`. The tool reads each single ARM64 slice in memory without modifying either archive. A self-comparison of the installed archive found zero differing sections across 16 executables.
+
+All 16 corresponding C-string sections match after substituting the installed build date 20261219 with 20261220 in memory. Ten of 16 code sections match byte for byte. The remaining six have equal lengths but 251 differing code bytes in total.
+
+| Framework | Device differing code bytes | Simulator differing code bytes |
+| --- | ---: | ---: |
+| ffmpegkit | 1 | 1 |
+| libavcodec | 22 | 20 |
+| libavutil | 92 | 115 |
+
+No other file-backed sections differed in this comparison. This excludes Mach-O headers, load commands, signing data and unsectioned content. Byte counts do not establish equivalence, and the code differences remain unattributed. The historical source correspondence, application rights, installation information and durable distribution questions remain open. No candidate promotion or change to the installed dependency.

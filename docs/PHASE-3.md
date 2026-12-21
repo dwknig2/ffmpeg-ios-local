@@ -21,7 +21,7 @@ The owner reported **8/8 passed** for Local Cut 0.3.0 Build 23. No observations 
 | AirPlay, PiP and independent external display behave correctly | PASS |
 | Sustained 720p/1080p processing remains stable and responsive | PASS |
 
-This closes the Build 23 prerequisite. The next device candidate is Phase 3A HEVC Main, 8-bit limited Rec.709 SDR. Builds 24–27 retain simulator-only evidence for the new combinations.
+This closes the Build 23 prerequisite. The [Build 28 device candidate](BUILD-28-DEVICE.md) enables Phase 3A HEVC Main, 8-bit limited Rec.709 SDR only for that build number. Physical acceptance remains pending. Builds 24–27 retain simulator-only evidence for the new combinations.
 
 ### Qualification order
 

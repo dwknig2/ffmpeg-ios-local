@@ -2,7 +2,7 @@
 
 First installable foundation, targeting iOS 17+. The existing browser studio is separate and preserved.
 
-[Build 23 passed all eight device checks](../docs/PHASE-3.md#build-23-physical-qualification). Builds 24–27 exercise native Phase 3 combinations only in Debug tests. The unsigned packages retain the Build 23 capability limits.
+[Build 23 passed all eight device checks](../docs/PHASE-3.md#build-23-physical-qualification). Builds 24–27 exercise native Phase 3 combinations only in Debug tests. The unsigned packages for those builds retain the Build 23 capability limits. For the bounded HEVC Main trial, use the [Build 28 device checklist and fixture](../docs/BUILD-28-DEVICE.md).
 
 ## Build and sideload without a Mac
 

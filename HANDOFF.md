@@ -4,6 +4,10 @@
 
 [Architecture Baseline 1.1](docs/ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) governs new work. FFmpeg expansion is frozen immediately. Keep existing compatibility and regression paths. Add no FFmpeg dependencies, filters, processing paths or FFprobe requirements. New enhancements must use qualified Apple frameworks. The target is independent iOS operation without a bundled FFmpeg stack.
 
+## Build 28 · Phase 3A device candidate
+
+Use the [Build 28 package, matching fixture and device checklist](docs/BUILD-28-DEVICE.md). The Apple HEVC Main path is enabled for this candidate only. Physical acceptance remains pending. Start with a cold launch and capture both legacy counters after export. Keep the accepted matrix at Build 23 until device results are reviewed. No Phase 3B–3D controls in Release.
+
 ## Phase 3 · Build 23 device gate passed
 
 Build 23 at `94a2c24868fe7b9446ec7ffc4503e5035f09398f` passed automation and [all eight owner-reported device checks](docs/PHASE-3.md#build-23-physical-qualification). No observations were recorded. Builds 24–27 contain separate simulator experiments, only accessible through Debug tests. The unsigned Release packages do not enable the experiments. Keep Build 18 as the accepted development rollback and v0.2.1 Build 4 as the release rollback.

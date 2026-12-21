@@ -2,6 +2,8 @@
 
 First installable foundation, targeting iOS 17+. The existing browser studio is separate and preserved.
 
+For physical acceptance use [Build 23 and its device checklist](../docs/PHASE-3.md). Builds 24–27 exercise native Phase 3 combinations only in Debug tests. The unsigned packages retain the Build 23 capability limits.
+
 ## Build and sideload without a Mac
 
 Open the repository's **Actions → Build iOS IPA**. A change to `ios/` on main also starts it automatically. When the run succeeds, download **LocalCut-unsigned-IPA**, extract the artifact ZIP, and sign/install `LocalCut-unsigned.ipa` using your existing personal signing tool. No Apple account, certificate, or signing secret is sent to GitHub. The IPA is not installable until your tool signs it. Your tool/account determines entitlements and renewal requirements. GitHub-hosted macOS build usage counts against your account's Actions allowance.

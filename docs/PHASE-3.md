@@ -60,3 +60,37 @@ Implementation `d8303b4d2d8072cd903f823ad7c29e3f99e2cdac` passed [50702309599](h
 Debug only. The native video-only trial reads decoded presentation order and appends CVPixelBuffers at original times when preserving. Variable timing has no implied CFR clock. An average rate may inform a quality-tier budget, never output timing. Job-owned disk evidence holds eight bytes per source presentation. The validator checks each output position within one output tick plus one nanosecond and requires exact coverage. The test independently decoded the published variable22 movie and compared every PTS exactly against the 24 Hz grid with indices 3, 4 and 14 absent. All 21 matched.
 
 For explicit CFR the writer holds the latest source frame at each rational output point. The next frame owns the point at equality. No interpolation, speed change or input rate reinterpretation occurs. A 125 ms to 625.5 ms trim produced 15 presentations at n × 1001/30000 s, with a 500.5 ms movie duration within 50 μs. Both tests used original identity-oriented limited Rec.709 AVC, no audio and no effects. Original VFR preservation is limited to whole-source video. Arbitrary trimmed VFR and retimed audio are unqualified. No live editor setting enables these experiments.
+
+## 3D · Build 27 qualification
+
+Implementation `3709b8483bd7a11dfee323aea07f2d344eff2862` passed [50709467010](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50709467010) with 167 unit and 5 UI tests. [Results 17400387040](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50709467010/artifacts/17400387040). [Unsigned IPA 17399719335](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50709467010/artifacts/17399719335). Independent verification confirmed 0.3.0 Build 27, ARM64, both scenes, notices and eight framework hashes. No fixture movies, trial type names in the app executable, provisioning profile or signing directory appeared in this Release package.
+
+- ZIP SHA-256 `7d02491bff22175f95377368aba80632f9fc63391d0aa0b241cc1febad1969e6`
+- IPA SHA-256 `69ec84e5e3fb206e09c6d23a7dc72bff7195457a95073adcfb63913629332874`
+
+| Simulator experiment | Observed result |
+| --- | --- |
+| HEVC Main10 limited Rec.709 SDR | 10-bit preserved, maximum sampled code error 0 |
+| HEVC Main10 limited BT.2020 PQ | PQ preserved, maximum sampled code error 0 |
+| HEVC Main10 limited BT.2020 HLG | HLG preserved, maximum sampled code error 0 |
+| Full-range Rec.709 AVC compressed video remux | Full range preserved without re-encoding, maximum sampled code error 0 |
+| Explicit full to limited Rec.709 AVC | Maximum sampled code error 0 |
+| Explicit PQ1000 to SDR Reinhard | Maximum sampled code error 0 |
+| Full-range AVC re-encode | **Unsupported.** VideoToolbox emitted limited 420v instead of 420f. Validation blocked publication. |
+
+These are separate qualification results. The successful negative test establishes rejection of a silent conversion. General full-range encoding remains an open 3D capability. No production expansion was made.
+
+### Signal references and limits
+
+The four fixed test-only movies each contain six 320×192 pictures at 12 fps. Each 40-pixel vertical bar has a known luma code. The fourth bar also carries a chroma excursion. The limited Main10 inputs use Y = 64, 127, 255, 383, 509, 637, 723, 940 and Cb/Cr = 428/606 on that bar. Full-range AVC uses Y = 0, 16, 64, 96, 128, 180, 235, 255 and Cb/Cr = 105/159. The remaining bars use neutral chroma. Independent AVAssetReader readback checks all eight luma centers and both chroma components on every picture, exact pixel format and completed reader status. The maximum allowed absolute error is six codes at 10 bits and four at 8 bits.
+
+| Fixture | SHA-256 |
+| --- | --- |
+| main1027.mp4 | `1b697bccc0b91aec5c50f228f1898e701680b10559116a3a7a9fa55c3f4bddba` |
+| pq27.mp4 | `04cbf42f63b00b986912ff7742debaa59dec38972439ce7837eeb1574755e750` |
+| hlg27.mp4 | `47de013d05c9e16b5ff67b5a35e0e5eff7304b0b5cf234f37010254833be8a51` |
+| full27.mp4 | `b41f9381d229568d7ebe1f4321cfc85d56b5a22bcc5ed6d026b505cc4f0f3637` |
+
+The explicit PQ1000 experiment applies the existing scalar ST 2084, primary conversion and Reinhard math to decoded Core Video planes. It targets limited Rec.709 AVC with Y = 16, 17, 45, 66, 171, 216, 235, 235 and Cb/Cr = 101/238. Explicit Rec.709 range conversion scales luma to 16–235 and chroma about 128 to a span of 224, targeting Y = 16, 30, 71, 98, 126, 171, 218, 235 and Cb/Cr = 108/155. Neither transform can run under preservation intent. Trials exclude supplemental metadata, nonidentity transforms, effects, retained audio and timing edits. No claim covers HDR displays, dynamic metadata, mastering or content-light metadata, arbitrary footage or real-time performance.
+
+[50704227825](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50704227825) exposed generated HLG supplemental data and a full-to-limited range change. Automatic metadata insertion was disabled for these metadata-free Main10 experiments only. [50705776058](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50705776058) and [50707767959](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50707767959) confirmed the full-range failure despite explicit format descriptions and direct VideoToolbox input. The UI test now waits for the timing menu item. Full-range re-encoding remains outside the supported matrix. A negative test requires the specific range rejection with no published result if the encoder emits limited range. An encoder that does preserve range must pass signal checks. No retagging or automatic fallback is allowed.

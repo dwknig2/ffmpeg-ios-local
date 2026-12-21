@@ -1,5 +1,9 @@
 # Local Cut native dependency ledger
 
+## Phase 3
+
+Builds 24–27 keep the existing bundled archive and use system AVFoundation, Core Media, Core Video and VideoToolbox for native trials. Synthetic test movies belong only to the test bundle. No new FFmpeg path or pin. [LCUT-011 section comparison](LCUT-011-SECTIONS.json) records unresolved differences in six of sixteen device and simulator binaries. The [source and licensing checklist](LCUT-011.md) remains open.
+
 ## Scope and evidence, 2026-12-12
 
 The [partial CycloneDX inventory](FFMPEG-SOURCES.cdx.json) covers the native FFmpeg build inputs and eight embedded device framework executables. The component versions for the frameworks come from each framework's Info.plist. The FFmpegKitNext wrapper and upstream FFmpeg have independent versions. The archive pin in ios/fetch_ffmpeg.py matches the digest recorded in ios/LocalCut/Notices/FFmpeg-PROVENANCE.txt. Both builds passed the archive check during CI.

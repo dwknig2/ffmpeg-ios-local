@@ -10,9 +10,18 @@ struct NativeArtifactValidator: ArtifactValidating {
     }
 
     static func supports(source: SourceDescriptor?, engine: String, codec: String) -> Bool {
-        guard engine == "Apple", codec == "H.264",
+        var expectedInput = "h264"
+        var expectedOutput = "H.264"
+        #if DEBUG
+        if HEVCQualification.active {
+            expectedInput = "hevc"
+            expectedOutput = "HEVC"
+            guard source?.video?.profile.value == "Main", source?.video?.pixelFormat.value == "yuv420p" else { return false }
+        }
+        #endif
+        guard engine == "Apple", codec == expectedOutput,
               let source, source.isNative, let v = source.video,
-              v.codec.value == "h264", v.bitDepth.value == 8, v.range.value == "tv",
+              v.codec.value == expectedInput, v.bitDepth.value == 8, v.range.value == "tv",
               v.primaries.value == "bt709", v.transfer.value == "bt709", v.matrix.value == "bt709",
               v.sideData.value == nil, v.decoded?.firstPTS == 0,
               source.audio == nil || source.audio?.codec.value == "aac" else { return false }
@@ -34,6 +43,12 @@ struct NativeArtifactValidator: ArtifactValidating {
         try trace?.begin(.integrity)
         var report = ArtifactValidator.evaluate(job: job, source: source, output: output)
         try policy.validateColor(output.video, report: &report)
+        #if DEBUG
+        if HEVCQualification.active {
+            report.record("HEVC Main", output.video?.profile.value == "Main" ? .passed : .failed,
+                          required: true, "Expected Main 8-bit, got " + (output.video?.profile.label ?? "unknown"))
+        }
+        #endif
         guard let video = output.video, let decoded = video.decoded, let clock = video.timeBase.value,
               let first = decoded.firstPTS, let finalPTS = decoded.lastPTS, let spanTicks = video.durationTicks.value,
               video.startPTS.value == 0 else {
@@ -171,6 +186,15 @@ extension NativeInspection {
             }
             return
         }
+        #if DEBUG
+        if HEVCQualification.active {
+            guard info.codec == "hevc", info.profile.value == "Main", info.depth.value == 8,
+                  let width = info.nalLength, CMSampleBufferGetNumSamples(sample) == 1 else {
+                throw StudioError.message("Missing HEVC Main sample framing.")
+            }
+            return try HEVCQualification.check(data, length: width)
+        }
+        #endif
         guard let length = info.nalLength, [1,2,4].contains(length), CMSampleBufferGetNumSamples(sample) == 1 else {
             throw StudioError.message("Unknown AVC sample framing.")
         }

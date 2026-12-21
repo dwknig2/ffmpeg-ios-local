@@ -2,7 +2,7 @@
 
 Build 23 at `94a2c24868fe7b9446ec7ffc4503e5035f09398f` is the accepted automated Phase 2 baseline. [Build 23 IPA](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50684290529/artifacts/17389943294) and [verification](NATIVE-VALIDATION.md). Build 18 remains the device-accepted development rollback. Keep v0.2.1 Build 4 as the release rollback. Keep PR #6 draft on its existing nonmergeable base.
 
-## Production scope
+## Historical scope through Build 27
 
 Build 23 passed physical qualification. The enabled production matrix stays at Build 23. Task-local qualification overrides are scoped to individual tests in Debug. They have no user-facing setting, launch argument or saved preference. Release builds omit the override. Passing an experimental gate permits the next isolated experiment only. Qualify each new combination separately before production expansion. Failed or unavailable evidence blocks the corresponding gate. No implicit switch to legacy execution.
 
@@ -21,7 +21,7 @@ The owner reported **8/8 passed** for Local Cut 0.3.0 Build 23. No observations 
 | AirPlay, PiP and independent external display behave correctly | PASS |
 | Sustained 720p/1080p processing remains stable and responsive | PASS |
 
-This closes the Build 23 prerequisite. The [Build 28 device candidate](BUILD-28-DEVICE.md) enables Phase 3A HEVC Main, 8-bit limited Rec.709 SDR only for that build number. Physical acceptance remains pending. Builds 24–27 retain simulator-only evidence for the new combinations.
+This closes the Build 23 prerequisite. The [Build 28 candidate](BUILD-28-DEVICE.md) passed all eight physical checks. [Build 29](BUILD-29.md) retains Phase 3A and makes Phase 3B–3D accessible through developer mode. Builds 24–27 retain simulator-only evidence for the new combinations.
 
 ### Qualification order
 

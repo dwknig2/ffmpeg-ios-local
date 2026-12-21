@@ -2,13 +2,21 @@
 
 ## Current direction · Apple-native processing
 
-[Architecture Baseline 1.1](docs/ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) governs new work. FFmpeg expansion is frozen immediately. Keep existing compatibility and regression paths. Add no FFmpeg dependencies, filters, processing paths or FFprobe requirements. New enhancements must use qualified Apple frameworks. The target is independent iOS operation without a bundled FFmpeg stack.
+[Architecture Baseline 1.1](docs/ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) governs new work. FFmpeg expansion is frozen immediately. Keep existing compatibility and regression paths. Add no FFmpeg dependencies, filters, processing paths or FFprobe requirements. New enhancements must use Apple frameworks. The target is independent iOS operation without a bundled FFmpeg stack.
 
-## Build 28 · Phase 3A device candidate
+## Development-first policy · Build 29
 
-Use the [Build 28 package, matching fixture and device checklist](docs/BUILD-28-DEVICE.md). The Apple HEVC Main path is enabled for this candidate only. Physical acceptance remains pending. Start with a cold launch and capture both legacy counters after export. Keep the accepted matrix at Build 23 until device results are reviewed. No Phase 3B–3D controls in Release.
+Private sideloading is the current objective. No App Store or TestFlight work is planned. The owner actively tests experimental and known-failing paths. Qualification defines support status and defaults. It does not prevent access to implemented experiments. The [permanent development policy](docs/ARCHITECTURE-BASELINE-1.1.md#development-first-policy) supersedes historical build holds below. Keep compatibility-aware defaults, explicit overrides, actionable diagnostics and exportable reports. Never substitute engines, silently change intent or publish a failed artifact.
 
-## Phase 3 · Build 23 device gate passed
+[Build 29 package, fixture matrix and concurrent device checklist](docs/BUILD-29.md). Select Export → Developer mode → Use Apple video only. Experimental writer choices are local to the editing session. Preserve the original and collect reports from the same build across 3A–3D. The full-range AVC diagnostic may fail validation. This is an expected engineering finding.
+
+[Build 28 passed all eight physical checks](docs/DEVICE-VALIDATION.md). It is the latest accepted development reference. Phase 3A now continues beyond Build 28. Keep Build 18 as the previous development rollback and v0.2.1 Build 4 as the release rollback. Retain draft PR #6 on its nonmergeable base. [LCUT-011](docs/LCUT-011.md) remains open. The additional literal comparison is evidence about two archives only.
+
+Qualified implementation `497eda330efa996b4c479b9d2a7c79ab61dfee09` passed [50781438704](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50781438704). 171 unit and 6 UI checks passed, plus one repeat of the new UI case in Release. [Unsigned ARM64 package 17432070966](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/50781438704/artifacts/17432070966). Physical Build 29 results pending.
+
+## Historical checkpoints
+
+### Phase 3 · Build 23 device gate passed
 
 Build 23 at `94a2c24868fe7b9446ec7ffc4503e5035f09398f` passed automation and [all eight owner-reported device checks](docs/PHASE-3.md#build-23-physical-qualification). No observations were recorded. Builds 24–27 contain separate simulator experiments, only accessible through Debug tests. The unsigned Release packages do not enable the experiments. Keep Build 18 as the accepted development rollback and v0.2.1 Build 4 as the release rollback.
 

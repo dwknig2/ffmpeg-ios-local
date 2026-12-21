@@ -4,6 +4,8 @@ First installable foundation, targeting iOS 17+. The existing browser studio is 
 
 [Build 23 passed all eight device checks](../docs/PHASE-3.md#build-23-physical-qualification). Builds 24–27 exercise native Phase 3 combinations only in Debug tests. The unsigned packages for those builds retain the Build 23 capability limits. For the bounded HEVC Main trial, use the [Build 28 device checklist and fixture](../docs/BUILD-28-DEVICE.md).
 
+[Build 29](../docs/BUILD-29.md) retains the accepted Build 28 HEVC route. Use Open VFR example → Export → Developer mode → Use Apple video only for native experiments. Share last report exports successful provenance or a separate failure report. Check paths and settings before sharing.
+
 ## Build and sideload without a Mac
 
 Open the repository's **Actions → Build iOS IPA**. A change to `ios/` on main also starts it automatically. When the run succeeds, download **LocalCut-unsigned-IPA**, extract the artifact ZIP, and sign/install `LocalCut-unsigned.ipa` using your existing personal signing tool. No Apple account, certificate, or signing secret is sent to GitHub. The IPA is not installable until your tool signs it. Your tool/account determines entitlements and renewal requirements. GitHub-hosted macOS build usage counts against your account's Actions allowance.

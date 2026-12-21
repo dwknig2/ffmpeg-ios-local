@@ -1,11 +1,36 @@
-#if DEBUG
 import CoreMedia
 import Foundation
 
-/// Only the qualification suite scopes this task-local. No persisted, launch,
-/// UI or Release switch. All other tasks retain the Build 23 capability set.
+/// Candidate only. A later build cannot inherit this route by accident.
 enum HEVCQualification {
-    @TaskLocal static var active = false
+    static let candidate = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String == "28"
+    static let provider = "NativeArtifactValidator / AVAssetReader / Core Media / Core Video · Phase 3A HEVC Main candidate"
+
+    static func matches(_ source: SourceDescriptor) -> Bool {
+        guard candidate, source.isNative, source.audio == nil, let v = source.video,
+              v.codec.value == "hevc", v.profile.value == "Main", v.pixelFormat.value == "yuv420p",
+              v.bitDepth.value == 8, v.range.value == "tv", v.sideData.value == nil,
+              v.primaries.value == "bt709", v.transfer.value == "bt709", v.matrix.value == "bt709",
+              v.decodedPixelFormat == "420v",
+              v.decodedColor == ["primaries":"bt709", "transfer":"bt709", "matrix":"bt709"],
+              v.displayTransform == [1,0,0,1,0,0], v.startPTS.value == 0,
+              let frames = v.decoded, frames.scope == .decodedWholeStream, frames.firstPTS == 0,
+              frames.classification == .uniformWithinOneTick, frames.minimumDelta != nil,
+              frames.minimumDelta == frames.maximumDelta else { return false }
+        return true
+    }
+
+    static func requireTrial(_ source: SourceDescriptor, graph: OperationGraph) throws {
+        guard matches(source) else {
+            throw StudioError.message("Build 28 requires silent HEVC Main, 8-bit limited Rec.709, upright constant-rate video starting at zero. Choose the Phase 3A fixture.")
+        }
+        for node in graph.nodes {
+            switch node.step {
+            case .trim, .video(.hevc), .audio(.encode), .container, .timing(.preserve), .color(.preserve): break
+            default: throw StudioError.message("Reset edits and preserve timing and color for the HEVC device trial.")
+            }
+        }
+    }
 
     static func check(_ data: CMBlockBuffer, length: Int) throws {
         guard [1, 2, 4].contains(length) else { throw StudioError.message("Invalid HEVC length width.") }
@@ -39,4 +64,3 @@ enum HEVCQualification {
         guard picture else { throw StudioError.message("Missing HEVC picture.") }
     }
 }
-#endif

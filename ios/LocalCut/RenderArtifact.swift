@@ -124,6 +124,10 @@ struct ArtifactValidator: ArtifactValidating {
     func validate(_ job: RenderJob) async throws -> RenderArtifact {
         try Task.checkCancellation()
         if NativeArtifactValidator.supports(job) { return try await NativeArtifactValidator().validate(job) }
+        if job.backend == .apple, job.recipe.codec == "HEVC", let source = job.descriptor,
+           HEVCQualification.matches(source) {
+            throw StudioError.message("Missing native HEVC validation clock. Compatibility fallback is disabled.")
+        }
         return try await validateCompatibility(job)
     }
 

@@ -25,7 +25,9 @@ struct ExportPanel: View {
             }
             if let source = choices.evidence?.source {
                 let native = NativeArtifactValidator.supports(source: source, engine: project.exportEngine, codec: project.codec)
-                Text(native ? "Output validation uses Apple frameworks." : "Compatibility validation uses FFprobe and FFmpeg.")
+                let candidate = native && project.codec == "HEVC"
+                Text(candidate ? "Build 28 HEVC Main device trial · " + HEVCQualification.provider :
+                    native ? "Output validation uses Apple frameworks." : "Compatibility validation uses FFprobe and FFmpeg.")
                     .font(.caption)
             }
             Text(status).font(.caption).foregroundStyle(.secondary)

@@ -193,6 +193,14 @@ struct ExecutionPlan: Codable, Sendable {
             }
         }
         if target == .apple {
+            var trial = HEVCQualification.candidate && source.isNative && video.codec.value == "hevc" && recipe.codec == "HEVC"
+            #if DEBUG
+            if graph.writerTrial != nil { trial = false }
+            #endif
+            if trial {
+                try HEVCQualification.requireTrial(source, graph: graph)
+                diagnostics.append(HEVCQualification.provider)
+            }
             switch timing {
             case .constantRate(let requested): rate = requested
             case .preserve:

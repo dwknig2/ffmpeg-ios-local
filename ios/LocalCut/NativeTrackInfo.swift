@@ -128,9 +128,7 @@ extension NativeInspection {
             let key = codec == "hevc" ? "hvcC" : "avcC"
             let config = container.config ?? atoms?[key].map { Array($0.prefix(32)) } ?? []
             if codec == "hevc", config.count >= 19, config[0] == 1 {
-                #if DEBUG
-                if HEVCQualification.active || WriterTrial.control?.experiment != nil, config.count >= 23 { nalLength = Int(config[21] & 3) + 1 }
-                #endif
+                if config.count >= 23 { nalLength = Int(config[21] & 3) + 1 }
                 let id = config[1] & 31
                 profile = .observed(id == 2 ? "Main 10" : id == 1 ? "Main" : "HEVC profile \(id)")
                 let bits = Int(config[17] & 7)+8

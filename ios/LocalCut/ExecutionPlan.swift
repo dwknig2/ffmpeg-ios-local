@@ -14,6 +14,9 @@ struct ExecutionPlan: Codable, Sendable {
         }
     }
     enum Adapter: String, Codable, Sendable {
+        #if DEBUG
+        case assetWriter
+        #endif
         case timeRange, coreImage, nativeAudioMix, nativePreset, compositionClock
         case videoFilters, audioFilters, softwareEncoder, hardwareEncoder, audioEncoder
         case audioCopy, removeAudio, noAudio, timestampControl, metadata, mux, confinedArguments
@@ -65,6 +68,15 @@ struct ExecutionPlan: Codable, Sendable {
             func reject(_ reason: String) -> StudioError {
                 .message("Operation \(index) (\(node.step)) on \(target.rawValue): \(reason)")
             }
+            #if DEBUG
+            if apple, graph.writerTrial != nil {
+                switch node.step {
+                case .audio(.remove): return Mapping(index: index, adapter: .removeAudio)
+                case .video, .timing, .color, .container, .trim: return Mapping(index: index, adapter: .assetWriter)
+                default: throw reject("The video-only writer requires explicit removal and no effects.")
+                }
+            }
+            #endif
             let adapter: Adapter
             switch node.step {
             case .trim: adapter = .timeRange
@@ -183,7 +195,16 @@ struct ExecutionPlan: Codable, Sendable {
             default: throw StudioError.message("Unsupported Apple timing policy.")
             }
             guard let rate, Int32(exactly: rate.numerator) != nil else { throw StudioError.message("Unsupported Apple clock.") }
+            #if DEBUG
+            if let control = graph.writerTrial {
+                let bps = try WriterTrial.resolve(control, source: source, recipe: recipe, rate: rate, test: test)
+                diagnostics.append("AVAssetWriter video only. Target average \(bps) bits/s.")
+            } else {
+                diagnostics.append("Native preset controls encoder quality and audio encoding. FFmpeg encoder preferences are inactive.")
+            }
+            #else
             diagnostics.append("Native preset controls encoder quality and audio encoding. FFmpeg encoder preferences are inactive.")
+            #endif
         } else {
             arguments = try options.arguments(input: input, output: output,
                 start: Double(recipe.trimStart!.ticks) / 1_000_000, duration: recipe.renderDuration(test: test),

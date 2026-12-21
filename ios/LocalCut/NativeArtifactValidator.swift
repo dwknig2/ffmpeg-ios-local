@@ -101,8 +101,8 @@ struct NativeArtifactValidator: ArtifactValidating {
             ? .passed : .indeterminate, required: true, "Expected 420v Rec.709, got \(video.decodedPixelFormat ?? "unknown") \(tags ?? [:])")
         report.record("display transform", video.displayTransform == [1,0,0,1,0,0] ? .passed : .failed,
             required: true, "Output pixels must have identity display transform")
-        report.record("audio presence", (source.audio == nil) == (output.audio == nil) ? .passed : .failed,
-            required: true, "Match original audio presence")
+        report.record("audio presence", (job.removesAudio || source.audio == nil) == (output.audio == nil) ? .passed : .failed,
+            required: true, "Match requested audio presence")
         if let audio = output.audio {
             guard let audioClock = audio.timeBase.value, let hz = audio.sampleRate.value,
                   let channels = audio.channels.value, let start = audio.decoded?.firstPTS,

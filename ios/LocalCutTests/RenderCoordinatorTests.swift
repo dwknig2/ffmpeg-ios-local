@@ -690,6 +690,45 @@ final class RenderCoordinatorTests: XCTestCase {
         }
     }
 
+    #if DEBUG
+    func testWriterControlsAndAudioRemoval() async throws {
+        let (renderer, project, _, source) = try await makeEditor()
+        defer { try? FileManager.default.removeItem(at: source) }
+        project.exportEngine = "Apple"
+        project.codec = "H.264"
+        project.ffmpeg.audio = "Remove"
+        NativeFFmpegRunner.didStart = { XCTFail("Legacy worker \($0)") }
+        defer { NativeFFmpegRunner.didStart = nil }
+        let baseline = await renderer.export(test: false)
+        XCTAssertNil(baseline, "Build 23 production gate must remain closed")
+        for control in [WriterTrial.Control.averageBitrate(250_000), .quality(.detail)] {
+            try await WriterTrial.$control.withValue(control) {
+                let result = await renderer.export(test: false)
+                let file = try XCTUnwrap(result, renderer.status)
+                defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+                let artifact = try XCTUnwrap(renderer.completedArtifact)
+                XCTAssertNotNil(artifact.source.audio)
+                XCTAssertNil(artifact.output.audio)
+                XCTAssertEqual(artifact.job.recipe.writerTrial, control)
+                XCTAssertTrue(artifact.job.executionPlan?.mappings.contains { $0.adapter == .removeAudio } == true)
+                XCTAssertEqual(artifact.output.video?.width.value, artifact.source.video?.width.value)
+                XCTAssertEqual(artifact.output.video?.height.value, artifact.source.video?.height.value)
+                XCTAssertEqual(artifact.output.video?.displayTransform, artifact.source.video?.displayTransform)
+                XCTAssertEqual(artifact.output.video?.range.value, "tv")
+                XCTAssertEqual(artifact.output.video?.decoded?.count, 24)
+                XCTAssertEqual(artifact.sha256, try ArtifactStorage.digest(file).1)
+                print("LCUT3B \(control) bytes=\(artifact.bytes)")
+            }
+        }
+        await WriterTrial.$control.withValue(.averageBitrate(-1)) {
+            let result = await renderer.export(test: false)
+            XCTAssertNil(result)
+            XCTAssertTrue(renderer.status.contains("bitrate"), renderer.status)
+        }
+        XCTAssertNil(WriterTrial.control)
+    }
+    #endif
+
     func testNativeValidationStageCosts() async throws {
         for seconds in [3, 120] {
             let (renderer, project, _, source) = try await makeEditor(seconds: seconds)

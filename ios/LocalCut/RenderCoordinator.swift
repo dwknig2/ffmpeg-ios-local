@@ -252,6 +252,16 @@ final class RenderCoordinator {
         }
 
         do {
+            #if DEBUG
+            if let control = recipe.writerTrial {
+                let trace = RenderTrace.current
+                try await WriterTrial.write(job, control: control) { trace?.report($0, during: .encoding) }
+                try checkOwnership(job)
+                try await publish(job)
+                status = "Video-only export ready."
+                return job.destination
+            }
+            #endif
             let preset = AppleExport.preset(recipe.codec)
             let compatible = try await AppleExport.available(recipe.codec, for: asset)
             try checkOwnership(job)

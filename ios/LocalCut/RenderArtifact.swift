@@ -210,7 +210,7 @@ struct ArtifactValidator: ArtifactValidating {
         let sourceAudio = source.streams.first { $0.kind.value == "audio" }
         report.record("container", output.format.value == nil ? .indeterminate : .passed, required: true, output.format.label)
         report.record("video", video == nil ? .failed : .passed, required: true, "Editor output requires video, including custom output")
-        let removeAudio = job.backend == .ffmpeg && job.recipe.options.audio == "Remove"
+        let removeAudio = job.removesAudio
         let audioOK = removeAudio ? audio == nil : (sourceAudio == nil || audio != nil)
         report.record("audio", custom ? .notApplicable : (audioOK ? .passed : .failed), required: !custom, "Standard recipe stream policy; custom stream selection is not inferred")
         let duration = output.duration.value

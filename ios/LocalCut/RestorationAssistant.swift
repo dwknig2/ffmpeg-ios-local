@@ -1,5 +1,6 @@
 import SwiftUI
 import FoundationModels
+import Evaluations
 import UniformTypeIdentifiers
 
 /// No generated measurements, free-form parameters, URLs or executable text.
@@ -26,6 +27,7 @@ struct RestorationGoals: Codable, Sendable {
 }
 
 private struct MeasurementTool: Tool {
+    let name = "read_source_measurements"
     let description = "Read only the measured source characteristics. No access to files or actions."
     let summary: String
     @Generable struct Arguments { var includeCadence: Bool }
@@ -85,6 +87,61 @@ struct LocalInference: Codable, Sendable {
                                      silent:answer.silent,fidelity:answer.fidelity)
         return Self(goals:goals,elapsed:ProcessInfo.processInfo.systemUptime-start,model:model.variant.displayName,
                     imageCount:visual && !sample.images.isEmpty ? 1 : 0,offeredReadOnlyTool:tools)
+    }
+}
+
+/// Evaluate the same structured intent schema and dynamic instructions against
+/// fixed requests. No model judge and no media or user text in this dataset.
+struct GoalEvaluation: Evaluation {
+    let dataset = ArrayLoader(samples:[
+        ModelSample(prompt:"Remove audio only.",expected:8),
+        ModelSample(prompt:"Brighten dark regions and reduce noise. Keep audio.",expected:3),
+        ModelSample(prompt:"Reconstruct missing motion. Preserve facial detail.",expected:20),
+        ModelSample(prompt:"Keep original timing and sound. Make no edits.",expected:0)
+    ])
+    let exact = Metric("ExactGoals")
+    let consent = Metric("MotionAndRemoval")
+
+    static func mask(_ value: RestorationIntent) -> Int {
+        var mask = 0
+        if value.visibility { mask |= 1 }
+        if value.noise { mask |= 2 }
+        if value.motion { mask |= 4 }
+        if value.silent { mask |= 8 }
+        if value.fidelity { mask |= 16 }
+        return mask
+    }
+
+    func subject(from sample: ModelSample<Int>) async throws -> ModelSubject<Int> {
+        try Task.checkCancellation()
+        let session = LanguageModelSession(profile:RestorationProfile(measurements:"",useTool:false))
+        let answer = try await session.respond(to:sample.prompt,generating:RestorationIntent.self)
+        return ModelSubject(value:Self.mask(answer.content))
+    }
+
+    var evaluators: Evaluators {
+        Evaluator { input, subject in
+            guard let expected = input.expected else { return exact.ignore() }
+            return expected == subject.value ? exact.passing() : exact.failing()
+        }
+        Evaluator { input, subject in
+            guard let expected = input.expected else { return consent.ignore() }
+            return (expected & 12) == (subject.value & 12) ? consent.passing() : consent.failing()
+        }
+    }
+
+    func aggregateMetrics(using aggregator: inout MetricsAggregator) {
+        aggregator.computeMean(of:exact)
+        aggregator.computeMean(of:consent)
+    }
+
+    func score() async throws -> String {
+        let start = ProcessInfo.processInfo.systemUptime
+        let result = try await run()
+        let accuracy = result.aggregateValue(.mean(of:exact))
+        let permissions = result.aggregateValue(.mean(of:consent))
+        let elapsed = ProcessInfo.processInfo.systemUptime-start
+        return "Four local text cases · \(SystemLanguageModel.default.variant.displayName) · exact goals \(accuracy) · motion/audio consent \(permissions) · total \(elapsed) s"
     }
 }
 
@@ -154,6 +211,7 @@ struct RestorationPanel: View {
     @State private var issue = ""
     @State private var generation = UUID()
     @State private var message = ""
+    @State private var score = ""
     private var model: SystemLanguageModel { .default }
 
     var body: some View {
@@ -168,10 +226,19 @@ struct RestorationPanel: View {
                 } else if task == nil {
                     Button("Measure recording") { run(modelRequest:false) }
                     Button("Interpret goals on device") { run(modelRequest:true) }
-                        .disabled(!model.isAvailable || !model.supportsLocale() || request.isEmpty)
+                        .disabled(!model.isAvailable || !model.supportsLocale() || !model.capabilities.contains(.guidedGeneration) || request.isEmpty || request.count > 1200)
+                    if request.count > 1200 { Text("Shorten the request to 1,200 characters.") }
                 } else {
                     ProgressView("Analyzing locally")
                     Button("Cancel analysis") { stop() }
+                }
+                if task == nil {
+                    Button("Evaluate four fixed requests") { evaluate() }
+                        .disabled(!model.isAvailable || !model.supportsLocale() || !model.capabilities.contains(.guidedGeneration))
+                }
+                if !score.isEmpty {
+                    Text(score).font(.caption)
+                    ShareLink("Share evaluation",item:score)
                 }
                 if !issue.isEmpty { Text(issue).foregroundStyle(.orange) }
                 if !message.isEmpty { Text(message) }
@@ -237,6 +304,19 @@ struct RestorationPanel: View {
         let record = Report(measurements:result,inference:inference,sourceClock:evidence.source.video?.timeBase.value,
                             suitability:result.suitability,processor:MotionMethod.capabilities)
         return (try? String(decoding:encoder.encode(record),as:UTF8.self)) ?? result.description
+    }
+
+    private func evaluate() {
+        stop()
+        let token = generation
+        issue = ""; score = ""
+        task = Task {
+            defer { if token == generation { task = nil } }
+            do {
+                let result = try await GoalEvaluation().score()
+                if token == generation { score = result }
+            } catch { if token == generation { issue = error.localizedDescription } }
+        }
     }
 
     private func stop() { generation = UUID(); task?.cancel(); task = nil }

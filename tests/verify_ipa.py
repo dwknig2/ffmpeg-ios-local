@@ -19,6 +19,23 @@ def digest(stream):
     return value.hexdigest()
 
 
+def verify_deployment(executable):
+    commands, total = struct.unpack_from('<II', executable, 16)
+    offset = 32
+    versions = []
+    for _ in range(commands):
+        cmd, size = struct.unpack_from('<II', executable, offset)
+        assert size >= 8 and offset + size <= 32 + total <= len(executable)
+        if cmd == 0x32:  # LC_BUILD_VERSION in the app, independent of vendor frameworks
+            assert size >= 24
+            versions.append(struct.unpack_from('<III', executable, offset + 8))
+        offset += size
+    assert offset == 32 + total and len(versions) == 1
+    platform, minimum, sdk = versions[0]
+    assert platform == 2 and minimum == 27 << 16 and sdk >> 16 == 27, versions
+    return f'{sdk >> 16}.{sdk >> 8 & 255}'
+
+
 def verify(path):
     project = (ROOT / 'ios/project.yml').read_text()
     expected = {key: re.search(key + r": '([^']+)'", project)[1]
@@ -35,7 +52,8 @@ def verify(path):
         executable = ipa.read(prefix + info['CFBundleExecutable'])
         magic, cpu = struct.unpack_from('<II', executable)
         assert (magic, cpu) == (0xFEEDFACF, 0x0100000C), 'Expected thin ARM64 Mach-O'
-        if info['CFBundleVersion'] == '29':
+        sdk = verify_deployment(executable)
+        if int(info['CFBundleVersion']) >= 29:
             sample = 'variable22.mp4'
             assert ipa.read(prefix + sample) == (ROOT / 'ios/LocalCutTests/Fixtures' / sample).read_bytes()
             for marker in [b'developmentControls', b'enableNativeWriter', b'Ready for native validation',
@@ -62,7 +80,7 @@ def verify(path):
     with open(path, 'rb') as stream:
         sha256 = digest(stream)
     return {'version': info['CFBundleShortVersionString'], 'build': info['CFBundleVersion'],
-            'architecture': 'arm64', 'scenes': 'primary and external', 'ipa_sha256': sha256,
+            'minimum': info['MinimumOSVersion'], 'sdk': sdk, 'architecture': 'arm64', 'scenes': 'primary and external', 'ipa_sha256': sha256,
             'frameworks': checked}
 
 

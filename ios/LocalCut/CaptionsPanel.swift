@@ -8,21 +8,16 @@ struct CaptionsPanel: View {
     var body: some View {
         Form {
             Section("Native transcription") {
-                if #available(iOS 26.0, *) {
-                    Text("Apple Speech transcribes locally using the device language. The first use may download its speech model.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if captions.isGenerating {
-                        ProgressView().accessibilityLabel("Generating captions")
-                        Button("Cancel transcription", role: .destructive) { captions.cancelGeneration() }
-                    } else {
-                        Button(action: onGenerate) {
-                            Label(captions.cues.isEmpty ? "Generate captions" : "Regenerate captions", systemImage: "waveform.badge.mic")
-                        }
-                        .disabled(!canGenerate)
-                    }
+                Text("Apple Speech transcribes locally using the device language. The first use may download its speech model.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if captions.isGenerating {
+                    ProgressView().accessibilityLabel("Generating captions")
+                    Button("Cancel transcription", role: .destructive) { captions.cancelGeneration() }
                 } else {
-                    Text("On-device transcription requires iOS 26 or later.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Button(action: onGenerate) {
+                        Label(captions.cues.isEmpty ? "Generate captions" : "Regenerate captions", systemImage: "waveform.badge.mic")
+                    }
+                    .disabled(!canGenerate)
                 }
                 Text(captions.status).font(.caption).foregroundStyle(.secondary)
             }

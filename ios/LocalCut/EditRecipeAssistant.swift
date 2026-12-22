@@ -1,9 +1,7 @@
 import SwiftUI
 
-#if canImport(FoundationModels)
 import FoundationModels
 
-@available(iOS 26.0, *)
 @Generable
 private enum SuggestedDeinterlace {
     case off
@@ -11,7 +9,6 @@ private enum SuggestedDeinterlace {
     case bwdifTwoX
 }
 
-@available(iOS 26.0, *)
 @Generable
 private enum SuggestedDenoise {
     case off
@@ -21,7 +18,6 @@ private enum SuggestedDenoise {
     case combined
 }
 
-@available(iOS 26.0, *)
 @Generable
 private enum SuggestedWidth {
     case keep
@@ -36,7 +32,6 @@ private enum SuggestedWidth {
     case w3840
 }
 
-@available(iOS 26.0, *)
 @Generable
 private enum SuggestedScaleFilter {
     case lanczos
@@ -47,7 +42,6 @@ private enum SuggestedScaleFilter {
     case nearest
 }
 
-@available(iOS 26.0, *)
 @Generable
 private struct SuggestedEditRecipe {
     @Guide(description: "Use BWDIF only when the request asks to deinterlace interlaced footage. Choose double rate only when preserving field motion is requested.")
@@ -75,7 +69,6 @@ private struct SuggestedEditRecipe {
     @Guide(description: "Give one short sentence describing the proposed settings and any important limitation.")
     var explanation: String
 }
-#endif
 
 /// Optional natural-language front end for the existing, explicit FFmpeg edit controls.
 /// Foundation Models interprets requests; it never creates FFmpeg arguments or runs filters.
@@ -89,10 +82,7 @@ struct EditRecipeAssistant: View {
     @State private var isGenerating = false
     @State private var errorMessage: String?
 
-    #if canImport(FoundationModels)
-    // Keep the iOS 26-only generated type out of this iOS 17 view's stored-property signature.
-    @State private var suggestion: Any?
-    #endif
+    @State private var suggestion: SuggestedEditRecipe?
 
     var body: some View {
         Form {
@@ -105,7 +95,7 @@ struct EditRecipeAssistant: View {
                     .foregroundStyle(.secondary)
             }
 
-            assistantContent
+            foundationModelsContent
 
             if let errorMessage {
                 Section {
@@ -120,29 +110,6 @@ struct EditRecipeAssistant: View {
     @Environment(\.dismiss) private var dismiss
 
     @ViewBuilder
-    private var assistantContent: some View {
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *) {
-            foundationModelsContent
-        } else {
-            Section("Availability") {
-                Text("Edit Assistant requires iOS 26 or later. Your manual editing controls remain available.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        #else
-        Section("Availability") {
-            Text("This build does not include Apple Foundation Models. Your manual editing controls remain available.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        #endif
-    }
-
-    #if canImport(FoundationModels)
-    @available(iOS 26.0, *)
-    @ViewBuilder
     private var foundationModelsContent: some View {
         if !SystemLanguageModel.default.supportsLocale() {
             Section("Availability") {
@@ -154,7 +121,6 @@ struct EditRecipeAssistant: View {
         }
     }
 
-    @available(iOS 26.0, *)
     @ViewBuilder
     private var modelAvailabilityContent: some View {
         switch SystemLanguageModel.default.availability {
@@ -174,7 +140,7 @@ struct EditRecipeAssistant: View {
                 Text("Runs locally when Apple Intelligence is available. Generated values are limited to Local Cut's supported edit settings.")
             }
 
-            if let suggestion = suggestion as? SuggestedEditRecipe {
+            if let suggestion {
                 Section("Review suggestion") {
                     Text(suggestion.explanation)
                         .font(.subheadline)
@@ -223,7 +189,6 @@ struct EditRecipeAssistant: View {
         }
     }
 
-    @available(iOS 26.0, *)
     @MainActor
     private func generateSuggestion() async {
         errorMessage = nil
@@ -245,7 +210,6 @@ struct EditRecipeAssistant: View {
         }
     }
 
-    @available(iOS 26.0, *)
     private func proposal(_ recipe: SuggestedEditRecipe) -> EditRecipeProposal {
         EditRecipeProposal(
             deinterlace: proposalDeinterlace(recipe.deinterlace),
@@ -261,7 +225,6 @@ struct EditRecipeAssistant: View {
         )
     }
 
-    @available(iOS 26.0, *)
     private func proposalDeinterlace(_ value: SuggestedDeinterlace) -> EditRecipeProposal.Deinterlace {
         switch value {
         case .off: .off
@@ -270,7 +233,6 @@ struct EditRecipeAssistant: View {
         }
     }
 
-    @available(iOS 26.0, *)
     private func proposalDenoise(_ value: SuggestedDenoise) -> EditRecipeProposal.Denoise {
         switch value {
         case .off: .off
@@ -281,7 +243,6 @@ struct EditRecipeAssistant: View {
         }
     }
 
-    @available(iOS 26.0, *)
     private func proposalWidth(_ value: SuggestedWidth) -> EditRecipeProposal.Width {
         switch value {
         case .keep: .keep
@@ -297,7 +258,6 @@ struct EditRecipeAssistant: View {
         }
     }
 
-    @available(iOS 26.0, *)
     private func proposalScaleFilter(_ value: SuggestedScaleFilter) -> EditRecipeProposal.ScaleFilter {
         switch value {
         case .lanczos: .lanczos
@@ -309,7 +269,6 @@ struct EditRecipeAssistant: View {
         }
     }
 
-    @available(iOS 26.0, *)
     private func deinterlaceLabel(_ value: SuggestedDeinterlace) -> String {
         switch value {
         case .off: "Off"
@@ -318,7 +277,6 @@ struct EditRecipeAssistant: View {
         }
     }
 
-    @available(iOS 26.0, *)
     private func denoiseLabel(_ value: SuggestedDenoise) -> String {
         switch value {
         case .off: "Off"
@@ -329,7 +287,6 @@ struct EditRecipeAssistant: View {
         }
     }
 
-    @available(iOS 26.0, *)
     private func widthLabel(_ value: SuggestedWidth) -> String {
         switch value {
         case .keep: "Keep cropped size"
@@ -345,7 +302,6 @@ struct EditRecipeAssistant: View {
         }
     }
 
-    @available(iOS 26.0, *)
     private func scaleLabel(_ value: SuggestedScaleFilter) -> String {
         switch value {
         case .lanczos: "Lanczos"
@@ -356,5 +312,4 @@ struct EditRecipeAssistant: View {
         case .nearest: "Nearest"
         }
     }
-    #endif
 }

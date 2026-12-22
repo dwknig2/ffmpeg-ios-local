@@ -71,10 +71,6 @@ final class CaptionStore {
         if let makeTranscriber {
             worker = makeTranscriber()
         } else {
-            guard #available(iOS 26.0, *) else {
-                status = "Native transcription requires iOS 26 or later."
-                return
-            }
             guard SpeechTranscriber.isAvailable else {
                 status = "Apple's on-device transcription is unavailable on this device."
                 return
@@ -171,7 +167,6 @@ final class CaptionStore {
     }
 }
 
-@available(iOS 26.0, *)
 @MainActor
 private final class NativeCaptionTranscriber: CaptionTranscribing {
     private var exporter: AVAssetExportSession?

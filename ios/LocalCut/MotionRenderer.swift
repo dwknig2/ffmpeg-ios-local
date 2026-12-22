@@ -40,7 +40,7 @@ final class MotionRenderer {
     struct Picture {
         let image: CVPixelBuffer
         let decision: String
-        var confidence: Double = 1
+        var confidence: Double? = nil
         var generated: Bool = false
     }
     private let config: MotionSettings
@@ -105,7 +105,8 @@ final class MotionRenderer {
         summary.decisions[p.decision, default: 0] += 1
         if summary.count % 8 == 1 { summary.peakRSS = max(summary.peakRSS, PerformanceSample.residentBytes()) }
         let end = right ?? left
-        let line = "\(output.value),\(output.timescale),\(left.value),\(left.timescale),\(end.value),\(end.timescale),\(p.decision),\(p.confidence)\n"
+        let score = p.confidence.map { String($0) } ?? ""
+        let line = "\(output.value),\(output.timescale),\(left.value),\(left.timescale),\(end.value),\(end.timescale),\(p.decision),\(score)\n"
         try log?.write(contentsOf: Data(line.utf8))
     }
 
@@ -153,7 +154,7 @@ final class MotionRenderer {
             if blocks == nil { blocks = try BlockMotion(a, b, estimate: config.method == .adaptive) }
             guard let blocks else { throw StudioError.message("Missing motion field.") }
             try blocks.synthesize(a, b, out, phase: t)
-            return Picture(image: out, decision: config.method.rawValue, confidence: blocks.confidence, generated: true)
+            return Picture(image: out, decision: config.method.rawValue, confidence: config.method == .adaptive ? blocks.confidence : nil, generated: true)
         case .duplicate: throw StudioError.message("Unexpected duplication phase.")
         }
         try Task.checkCancellation()

@@ -33,7 +33,7 @@ final class RenderCoordinator {
     private(set) var stage: RenderTrace.Stage = .staging
     private(set) var stageStarted = Date()
     private(set) var scanBytes = 0
-    @ObservationIgnored private(set) var lastPerformance: PerformanceSample?
+    private(set) var lastPerformance: PerformanceSample?
     @ObservationIgnored private var activeTrace: RenderTrace?
 
     func reportScan(_ bytes: Int) { scanBytes = bytes }

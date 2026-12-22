@@ -88,7 +88,7 @@ struct DevelopmentPanel: View {
                     )) {
                         Text("Preserve timestamps").tag("")
                         ForEach(EngineProfile.rates, id: \.description) { Text("CFR " + $0.description).tag($0.description) }
-                    }
+                    }.accessibilityIdentifier("presentationGrid")
                     if current.rate != nil {
                         Picker("Between captures", selection: settings.motion.method) {
                             ForEach(MotionMethod.allCases, id: \.rawValue) { Text($0.rawValue).tag($0) }

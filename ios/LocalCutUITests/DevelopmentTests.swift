@@ -20,11 +20,16 @@ final class DevelopmentTests: XCTestCase {
         let measure = app.buttons["Measure recording"]
         XCTAssertTrue(measure.waitForExistence(timeout:10))
         measure.tap()
+        app.swipeUp()
         XCTAssertTrue(app.buttons["Share local analysis"].waitForExistence(timeout:30))
         XCTAssertFalse(app.buttons["Watch result"].exists)
     }
 
-    func testVideoOnlyWriterFromLandingScreen() {
+    func testVideoOnlyWriterFromLandingScreen() { exerciseWriter(interpolate:false) }
+
+    func testExplicitInterpolationFromLandingScreen() { exerciseWriter(interpolate:true) }
+
+    private func exerciseWriter(interpolate: Bool) {
         let app = XCUIApplication()
         app.launch()
         func tap(_ element: XCUIElement, _ timeout: TimeInterval = 20) -> Bool {
@@ -47,6 +52,16 @@ final class DevelopmentTests: XCTestCase {
         XCTAssertTrue(app.buttons["HEVC Main10 · PQ"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["AVC · known range failure"].exists)
         guard tap(app.buttons["AVC · average bitrate"]) else { return }
+        if interpolate {
+            guard tap(app.descendants(matching:.any)["presentationGrid"].firstMatch),
+                  tap(app.buttons["CFR 24/1"]) else { return }
+            let motion = app.descendants(matching:.any)["motionMethod"].firstMatch
+            guard tap(motion) else { return }
+            XCTAssertTrue(app.buttons["Vision flow + Metal"].waitForExistence(timeout:10))
+            XCTAssertTrue(app.buttons["VideoToolbox interpolation"].exists)
+            XCTAssertTrue(app.buttons["Adaptive block motion"].exists)
+            guard tap(app.buttons["Frame blending"]) else { return }
+        }
         app.navigationBars.buttons.element(boundBy: 0).tap()
         guard tap(app.buttons["Export selected range"]) else { return }
         XCTAssertTrue(app.buttons["Watch result"].waitForExistence(timeout: 60))

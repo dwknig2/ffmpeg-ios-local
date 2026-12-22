@@ -11,7 +11,11 @@ enum MotionMethod: String, Codable, CaseIterable, Sendable {
     case adaptive = "Adaptive block motion"
 
     static var capabilities: String {
+        #if targetEnvironment(simulator)
+        let vt = false
+        #else
         let vt = VTFrameRateConversionConfiguration.isSupported
+        #endif
         let gpu = MTLCreateSystemDefaultDevice()
         let mps = gpu.map { MPSSupportsMTLDevice($0) } ?? false
         return "VT frame conversion: \(vt ? "available" : "unavailable") · Vision flow revisions: \(VNGenerateOpticalFlowRequest.supportedRevisions.count) · Metal: \(gpu?.name ?? "unavailable") · MPS: \(mps). Format and session support checked at execution."
@@ -73,6 +77,9 @@ final class MotionRenderer {
             try log?.seekToEnd()
         }
         if settings.method == .toolbox {
+            #if targetEnvironment(simulator)
+            throw StudioError.message("VideoToolbox frame-rate conversion requires a supported physical device.")
+            #else
             guard VTFrameRateConversionConfiguration.isSupported,
                   let setup = VTFrameRateConversionConfiguration(frameWidth: width, frameHeight: height,
                     usePrecomputedFlow: false, qualityPrioritization: .quality, revision: VTFrameRateConversionConfiguration.defaultRevision),
@@ -82,6 +89,7 @@ final class MotionRenderer {
             let session = VTFrameProcessor()
             try session.startSession(configuration: setup)
             processor = session
+            #endif
         }
         if settings.method == .vision { metal = try VisionSynthesis(width: width, height: height) }
     }
@@ -139,6 +147,9 @@ final class MotionRenderer {
         CVBufferPropagateAttachments(a, out)
         switch config.method {
         case .toolbox:
+            #if targetEnvironment(simulator)
+            throw StudioError.message("VideoToolbox interpolation is unavailable in the simulator.")
+            #else
             guard let processor, let first = VTFrameProcessorFrame(buffer: a, presentationTimeStamp: left),
                   let next = VTFrameProcessorFrame(buffer: b, presentationTimeStamp: right),
                   let dest = VTFrameProcessorFrame(buffer: out, presentationTimeStamp: target),
@@ -147,6 +158,7 @@ final class MotionRenderer {
                 throw StudioError.message("VideoToolbox rejected the selected frame pair or phase.")
             }
             let _: any VTFrameProcessorParameters = try await processor.process(parameters: params)
+            #endif
         case .vision:
             guard let metal else { throw StudioError.message("Vision synthesis unavailable.") }
             try await metal.apply(a, b, out, phase: Float(t))

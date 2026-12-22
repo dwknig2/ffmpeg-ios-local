@@ -39,6 +39,8 @@ jobs:
         run: xcodegen generate
       - name: Verify Xcode and iOS 27 SDK and select simulator
         run: python3 tools/ios27_preflight.py
+      - name: Build unsigned device app
+        run: fastlane ios unsigned_app
       - name: Run geometry, trim and UI launch tests
         run: fastlane ios test
       - name: Exercise development controls in the Release simulator app
@@ -50,8 +52,6 @@ jobs:
             -only-testing:LocalCutUITests/DevelopmentTests CODE_SIGNING_ALLOWED=NO
           xcrun xcresulttool get test-results summary --path build/DevelopmentUI.xcresult | \
             python3 -c 'import json,sys; s=json.load(sys.stdin); print(s); assert s["passedTests"] >= 3 and s["failedTests"] == 0'
-      - name: Build unsigned device app
-        run: fastlane ios unsigned_app
       - name: Package unsigned IPA
         run: |
           mkdir -p build/package/Payload

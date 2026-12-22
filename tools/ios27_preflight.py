@@ -44,3 +44,12 @@ if __name__ == "__main__":
         if not (root / (framework + ".framework")).is_dir():
             raise SystemExit(f"Missing {framework}")
         print("SDK framework:", framework)
+
+    for platform in ("iphoneos", "iphonesimulator"):
+        frameworks = Path(run("xcrun", "--sdk", platform, "--show-sdk-path")) / "System/Library/Frameworks"
+        headers = frameworks / "VideoToolbox.framework/Headers"
+        for path in sorted(headers.glob("*FrameRateConversion*.h")):
+            print(platform, path.name)
+            for line in path.read_text().splitlines():
+                if line.startswith(("#if", "@interface", "API_AVAILABLE", "API_UNAVAILABLE")):
+                    print(line)

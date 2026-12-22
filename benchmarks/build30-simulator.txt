@@ -1,0 +1,21 @@
+Run 51029755813 attempt 2, 78ebe4d7b88bc13efe34bec0f3176643059e07bd, iPhone Air simulator iOS 27.2.
+LCUT008A cancel=Checking capabilities seconds=0.0025424166666425663
+LCUT008A cancel=Checking output frames seconds=0.0034410833333140545
+LCUT008A cancel=Computing SHA-256 seconds=0.0038905416665784287
+LCUT008A cancel=Decoding full output seconds=0.007534541666586847
+LCUT008A cancel=Encoding seconds=0.20180216666665274
+LCUT008A cancel=Inspecting source seconds=0.0018336250000174914
+LCUT008A cancel=Preparing staging seconds=0.08281062500009284
+LCUT008A cancel=Publishing seconds=0.008213666666620156
+LCUT008A cancel=Resolving plan seconds=0.0038377500000024156
+LCUT008A cancel=Scanning source frames seconds=0.002834999999890897
+LCUT008A cancel=Validating streams seconds=0.011449541666706864
+LCUT008A cancel=Writing provenance seconds=0.003911166666625832
+LCUT009 VideoToolbox interpolation unavailable: VideoToolbox frame-rate conversion requires a supported physical device.
+LCUT009 Vision flow + Metal unavailable: Failed to create motion flow estimator
+LCUT009 fixture lowlight-30 0d0abbcc33fdc61e0cea9f511a44fd1cc2be2a7658c04e6b3728d6324c97a8b0
+LCUT009 fixture lowlight-vfr eb4baa3b2a9779085ddca61d8e794d582791760c82ce66e1975e05bf08b4d4cb
+LCUT009 {"severePercent":12.29809141995614,"summary":{"fps":14.711751776356165,"thermalStart":0,"manifestSHA256":"","captured":0,"decisions":{"Frame blending":12,"cutHold":2,"gapHold":5},"synthesized":12,"seconds":1.2914845416665912,"duplicated":7,"peakRSS":509509632,"thermalEnd":0},"mae":21.850137061403508,"method":"Frame blending","temporalError":23.40875018084491,"detailPercent":90.12969852915609}
+LCUT009 {"severePercent":12.722553453947368,"summary":{"synthesized":12,"thermalEnd":0,"peakRSS":509231104,"captured":0,"seconds":1.8776160416666698,"decisions":{"cutHold":2,"gapHold":5,"Adaptive block motion":12},"duplicated":7,"thermalStart":0,"fps":10.119214780000819,"manifestSHA256":""},"mae":21.70559810169956,"method":"Adaptive block motion","temporalError":24.642298719618054,"detailPercent":101.01290030946834}
+LCUT009 {"severePercent":13.20655153508772,"detailPercent":103.70152725137251,"summary":{"synthesized":0,"captured":0,"duplicated":19,"peakRSS":509411328,"thermalStart":0,"thermalEnd":0,"manifestSHA256":"","fps":19.789010095128962,"seconds":0.9601288750000094,"decisions":{"hold":19}},"mae":23.109994346217107,"method":"Frame duplication","temporalError":25.03247703269676}
+LCUT010 {"revision":{"modified":819628593.9317089,"bytes":9465},"selection":{"generation":"F767B4AF-67BE-4E34-94C7-EA329E014C59","mediaID":"9449F5BD-1639-4779-8A50-4B95696922CD"},"shadowFraction":0.23929306794783803,"flatResidual":0.821501590186279,"largeSampleChanges":0,"blockBoundaryExcess":6.117810569663691,"cadence":"irregular","minIntervalMS":41.666666666666664,"maxIntervalMS":125,"softEdgeFraction":0.47200791295746786,"faceSamples":0,"meanLuma":98.93627316403568,"presentationSeconds":[0,0.4166666666666667,0.5416666666666666,0.75,0.9166666666666666],"seconds":1.6629531666666253,"detail":10.711221688400824,"recentToInitialInterval":0.8230293617350982}

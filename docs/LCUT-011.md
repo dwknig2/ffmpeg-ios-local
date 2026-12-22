@@ -2,6 +2,10 @@
 
 The qualification workflow checks the four Git HEADs of the actual native build against the reviewed pins. It exports source tar files, tracked changes, application code and notices, patch utilities, workflow and SHA-256 manifest. Keep the separate toolchain and provenance files with this bundle. A CI artifact has limited retention. Before distribution, retain the matching kit alongside each exact binary in durable storage and arrange equivalent source access for recipients.
 
+## Build 30 continuity
+
+The application now targets iOS 27.0 with Xcode 27.2. The historical rebuild instructions describe the earlier dependency evidence. No new FFmpeg feature, source pin or framework was added for motion or intelligence. Re-running native_inventory.py against the installed archive and compare_native_sections.py and compare_native_literals.py against the retained run 50613987173 candidate reproduced the three checked-in JSON records byte for byte. This preserves the unresolved binary differences. Matching the promoted framework hashes inside an app verifies packaging only. Retain the source kit, notices and corresponding-source, license and installation obligations.
+
 ## Rebuilding
 
 Use an Apple Silicon Mac with Xcode 26.6, its iOS SDK, command line tools, Nix and XcodeGen. Refer to toolchain.txt from the same run for versions. Inspect manifest.json and verify the SHA-256 of each file before use. Extract each tar into an empty workspace. LocalCut.tar contains the iOS project sources. The four upstream archives each contain a named top-level directory. The wrapper includes its locked Nix dependencies.

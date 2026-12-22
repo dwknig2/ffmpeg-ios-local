@@ -4,6 +4,16 @@
 
 [Architecture Baseline 1.1](docs/ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) governs new work. FFmpeg expansion is frozen immediately. Keep existing compatibility and regression paths. Add no FFmpeg dependencies, filters, processing paths or FFprobe requirements. New enhancements must use Apple frameworks. The target is independent iOS operation without a bundled FFmpeg stack.
 
+## Build 30 · iOS 27 native motion and local restoration
+
+[Matrix, benchmark, SDK findings and device checklist](docs/BUILD-30.md) · [reference ZIP](docs/fixtures/LocalCut-30.zip). Use Xcode 27.2 with both SDKs and a matching iOS 27 simulator. Require iOS 27.0 in Info.plist and the app's Mach-O. The physical test pair runs 27.3. Build 28 is still the accepted device reference. Keep Build 18 and v0.2.1 Build 4 intact. No release or signing change. Draft PR #6 retains the conflicting rewrite/from-feature-request base.
+
+- **Motion** — Export → Developer mode → Use Apple video only → AVC quality or bitrate → Presentation → explicit rate → Between captures. Compare with the original clock, export the processing report and frame origins, then share performance. A runtime rejection must never trigger another processor.
+- **Intelligence** — Edit assistant → Measure and review restoration. Measure locally even without Apple Intelligence. When supported, interpret goals and evaluate four fixed requests. Review each proposed replacement in the shared planner before applying. Nothing exports automatically.
+- **Verification** — Run the normal ios-ipa.yml dispatch from development/v0.3.0. The device build comes before the full simulator suite and three Release UI exercises. Check the actual artifact and test bundle. Do not install a preflight-only package or infer hardware performance from simulator tests.
+
+[CI 51029755813 attempt 2](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/51029755813/attempts/2) passed at `78ebe4d7b88bc13efe34bec0f3176643059e07bd` with 177 unit passes, one unavailable local-model skip, 8 UI passes and 3 Release repeats. [Unsigned IPA 17537979995](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/51029755813/artifacts/17537979995) extracted SHA-256 `0aade960cb627e649d6e8dd853a6b3840247d8346fb85a7cb03d96af7074df01`. Test the two physical devices next. The simulator cannot execute VT conversion and Vision could not create its estimator. Measure local model accuracy, latency, thermal cost and cancellation on device. Investigate the inspection QoS diagnostic. No new support or default promotion.
+
 ## Development-first policy · Build 29
 
 Private sideloading is the current objective. No App Store or TestFlight work is planned. The owner actively tests experimental and known-failing paths. Qualification defines support status and defaults. It does not prevent access to implemented experiments. The [permanent development policy](docs/ARCHITECTURE-BASELINE-1.1.md#development-first-policy) supersedes historical build holds below. Keep compatibility-aware defaults, explicit overrides, actionable diagnostics and exportable reports. Never substitute engines, silently change intent or publish a failed artifact.

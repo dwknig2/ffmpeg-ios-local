@@ -23,6 +23,14 @@ The owner develops and tests Local Cut as a private sideloaded engineering app. 
 - Require the same ownership, source integrity, cancellation, bounded analysis, complete validation and atomic publication rules in every mode. Preserve failures as separate shareable engineering reports. Never publish failed media or retry using another engine automatically. Device testing informs support status and replacement decisions.
 - The long-term engine uses AVFoundation, Core Media, Core Video, VideoToolbox and Core Image, with Vision, Metal, MPS and Core ML for future acceleration and restoration. An API name or successful simulator result is insufficient evidence of hardware acceleration.
 
+## Build 30 amendment · iOS 27 and local intelligence
+
+Deploy to iOS 27.0. The [Build 30 record](BUILD-30.md) describes the Xcode 27.2 build and device checks. Require matching device and simulator SDKs, an available iOS 27 iPhone runtime, and independent checks of MinimumOSVersion and the ARM64 executable's platform and minimum OS. Guard newer APIs at their actual introduction. Keep processor, language, locale, format, session and device checks independent of OS version.
+
+**LCUT-009.** The Apple video-only writer owns interpolation. Freeze the selected method, rational output clock and maximum gap with the recipe and operation graph. Preserve, resample and synthesize are distinct decisions. No speed change or input reinterpretation follows from a grid selection. Derive interpolation phases from adjacent source presentations. Keep bounded processing, require explicit selection, record holds and synthesized frames, and validate against the requested clock. Published grid outputs include an origin manifest checked against its digest and decoded frame count. Existing native validation, source revision checks and exclusive directory publication remain mandatory.
+
+**LCUT-010A.** Measure the original locally. Present the scope and limitations of each observation. The only model permitted here is the on-device system language model. No network inference, remote tools, external model, model-generated measurements, executable commands or autonomous edits. Dynamic profiles expose at most a read-only measurement tool. Map typed goals to bounded alternatives on disposable projects, check the same graph, plan and validator used by export, and require deliberate application to the matching revision and selection. A recommendation cannot approve its own render. A benchmark or evaluation score never changes defaults.
+
 ## Apple-native direction
 
 Effective immediately by owner directive. This amendment to Baseline 1.1 supersedes earlier expansion plans. It applies to Local Cut for iOS, including prototypes intended for production. The existing browser and a-Shell records are historical context and provide no authority to expand FFmpeg.
@@ -103,8 +111,8 @@ Lifecycle governance: ISO/IEC/IEEE 12207, Agile/DevSecOps, Scrumban, risk-driven
 | LCUT-007 | HDR/rational timing | A/B/C automated gates passed, Builds 8–10. Final suite 110 unit + 1 UI. [Evidence](LCUT-007-VERIFICATION.md) |
 | LCUT-006 | Typed operations/planner | Builds 11–13 passed sequential automated gates. [Evidence and limits](LCUT-006-VERIFICATION.md) |
 | LCUT-008 | Native performance and independence | [008A/B](LCUT-008.md) remain comparison evidence. Prioritize native inspection, validation, encoding and preview cost. The FFmpeg 008C proposal is closed. Any synthesis study must use Apple frameworks and independent native evidence. |
-| LCUT-009 | Metal acceleration | Profile native CPU and Core Image first. Qualify only measured bottlenecks against reference pixels, timing, memory, sustained energy and frame budgets on supported devices. No production Metal path yet. |
-| LCUT-010 | Intelligent restoration | Evaluate Apple Vision, MPS or Core ML only for qualified native operations. Test low-light VFR, noise, blur, detail, motion, occlusion, cuts, temporal stability and invented detail. Require model provenance, device budgets and explicit opt-in before activation. |
+| LCUT-009 | Native interpolation | [Build 30](BUILD-30.md) exposes hold, blend, VTFrameProcessor, Vision/Metal/MPS and adaptive CPU reconstruction. Device-specific accuracy, thermal and throughput qualification remains open. |
+| LCUT-010A | Intelligent restoration | [Build 30](BUILD-30.md) adds sampled measurements, structured local proposals and evaluations. Temporal denoising, facial reconstruction and learned restoration remain open. |
 | LCUT-011 | Dependency/security/license governance | [Source capture and isolated CI permissions](LCUT-011.md) implemented. Distribution approval and historical source correspondence remain open |
 
 ## Verification

@@ -1,6 +1,5 @@
 import SwiftUI
 import FoundationModels
-import Evaluations
 import UniformTypeIdentifiers
 
 /// No generated measurements, free-form parameters, URLs or executable text.
@@ -34,7 +33,7 @@ private struct MeasurementTool: Tool {
     func call(arguments: Arguments) async throws -> String { summary }
 }
 
-private struct RestorationProfile: LanguageModelSession.DynamicProfile {
+struct RestorationProfile: LanguageModelSession.DynamicProfile {
     let measurements: String
     let useTool: Bool
     var body: some LanguageModelSession.DynamicProfile {
@@ -92,15 +91,13 @@ struct LocalInference: Codable, Sendable {
 
 /// Evaluate the same structured intent schema and dynamic instructions against
 /// fixed requests. No model judge and no media or user text in this dataset.
-struct GoalEvaluation: Evaluation {
-    let dataset = ArrayLoader(samples:[
-        ModelSample(prompt:"Remove audio only.",expected:8),
-        ModelSample(prompt:"Brighten dark regions and reduce noise. Keep audio.",expected:3),
-        ModelSample(prompt:"Reconstruct missing motion. Preserve facial detail.",expected:20),
-        ModelSample(prompt:"Keep original timing and sound. Make no edits.",expected:0)
-    ])
-    let exact = Metric("ExactGoals")
-    let consent = Metric("MotionAndRemoval")
+struct GoalEvaluation {
+    static let cases: [(String,Int)] = [
+        ("Remove audio only.",8),
+        ("Brighten dark regions and reduce noise. Keep audio.",3),
+        ("Reconstruct missing motion. Preserve facial detail.",20),
+        ("Keep original timing and sound. Make no edits.",0)
+    ]
 
     static func mask(_ value: RestorationIntent) -> Int {
         var mask = 0
@@ -112,36 +109,20 @@ struct GoalEvaluation: Evaluation {
         return mask
     }
 
-    func subject(from sample: ModelSample<Int>) async throws -> ModelSubject<Int> {
-        try Task.checkCancellation()
-        let session = LanguageModelSession(profile:RestorationProfile(measurements:"",useTool:false))
-        let answer = try await session.respond(to:sample.prompt,generating:RestorationIntent.self)
-        return ModelSubject(value:Self.mask(answer.content))
-    }
-
-    var evaluators: Evaluators {
-        Evaluator { input, subject in
-            guard let expected = input.expected else { return exact.ignore() }
-            return expected == subject.value ? exact.passing() : exact.failing()
-        }
-        Evaluator { input, subject in
-            guard let expected = input.expected else { return consent.ignore() }
-            return (expected & 12) == (subject.value & 12) ? consent.passing() : consent.failing()
-        }
-    }
-
-    func aggregateMetrics(using aggregator: inout MetricsAggregator) {
-        aggregator.computeMean(of:exact)
-        aggregator.computeMean(of:consent)
-    }
-
     func score() async throws -> String {
         let start = ProcessInfo.processInfo.systemUptime
-        let result = try await run()
-        let accuracy = result.aggregateValue(.mean(of:exact))
-        let permissions = result.aggregateValue(.mean(of:consent))
+        var exact = 0, consent = 0
+        for (request, expected) in Self.cases {
+            try Task.checkCancellation()
+            let session = LanguageModelSession(profile:RestorationProfile(measurements:"",useTool:false))
+            let answer = try await session.respond(to:request,generating:RestorationIntent.self)
+            let actual = Self.mask(answer.content)
+            if expected == actual { exact += 1 }
+            if (expected & 12) == (actual & 12) { consent += 1 }
+        }
+        try Task.checkCancellation()
         let elapsed = ProcessInfo.processInfo.systemUptime-start
-        return "Four local text cases · \(SystemLanguageModel.default.variant.displayName) · exact goals \(accuracy) · motion/audio consent \(permissions) · total \(elapsed) s"
+        return "Four local text cases · \(SystemLanguageModel.default.variant.displayName) · exact goals \(exact)/4 · motion/audio consent \(consent)/4 · total \(elapsed) s"
     }
 }
 

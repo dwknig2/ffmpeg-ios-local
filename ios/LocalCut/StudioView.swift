@@ -339,15 +339,6 @@ struct StudioView: View {
                     ShareLink(item: result) { Label("Share or save to Files", systemImage: "square.and.arrow.up") }
                 }
             }
-            if let trace = composition.renderCoordinator.lastPerformance,
-               let data = try? JSONEncoder().encode(trace) {
-                Section("Last render performance") {
-                    if let seconds = trace.cancellationToCleanup {
-                        Text("Cancellation to cleanup · \(seconds.formatted()) s")
-                    }
-                    ShareLink("Share performance", item:String(decoding:data,as:UTF8.self))
-                }
-            }
             if let report = composition.renderCoordinator.lastReportURL {
                 Section("Processing report") {
                     ShareLink(item: report) { Label("Share last report", systemImage: "doc.text") }
@@ -358,6 +349,15 @@ struct StudioView: View {
                         }
                     }
                     Text("Review before sharing. Reports can include local file paths and processing settings.").font(.caption)
+                }
+            }
+            if let trace = composition.renderCoordinator.lastPerformance,
+               let data = try? JSONEncoder().encode(trace) {
+                Section("Last render performance") {
+                    if let seconds = trace.cancellationToCleanup {
+                        Text("Cancellation to cleanup · \(seconds.formatted()) s")
+                    }
+                    ShareLink("Share performance", item:String(decoding:data,as:UTF8.self))
                 }
             }
             if composition.editProject.development == nil { advancedFFmpegControls.disabled(busy) }

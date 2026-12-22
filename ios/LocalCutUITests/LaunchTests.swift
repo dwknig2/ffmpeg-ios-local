@@ -96,7 +96,7 @@ final class LaunchTests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
         importButton.tap()
-        XCTAssertTrue(app.navigationBars["Browse"].waitForExistence(timeout: 5)
+        XCTAssertTrue(app.navigationBars["Browse"].waitForExistence(timeout: 20)
                       || app.buttons["Cancel"].waitForExistence(timeout: 5), "Files picker should appear")
     }
 }

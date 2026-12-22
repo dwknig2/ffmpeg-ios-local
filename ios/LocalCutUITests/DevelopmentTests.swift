@@ -23,6 +23,9 @@ final class DevelopmentTests: XCTestCase {
         app.swipeUp()
         XCTAssertTrue(app.buttons["Share local analysis"].waitForExistence(timeout:30))
         XCTAssertFalse(app.buttons["Watch result"].exists)
+        app.navigationBars.buttons.element(boundBy:0).tap()
+        XCTAssertTrue(analysis.waitForExistence(timeout:10))
+        app.buttons["Done"].tap()
     }
 
     func testVideoOnlyWriterFromLandingScreen() { exerciseWriter(interpolate:false) }
@@ -65,6 +68,7 @@ final class DevelopmentTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         guard tap(app.buttons["Export selected range"]) else { return }
         XCTAssertTrue(app.buttons["Watch result"].waitForExistence(timeout: 60))
+        if !app.buttons["Share last report"].exists { app.swipeUp() }
         XCTAssertTrue(app.buttons["Share last report"].waitForExistence(timeout: 10))
     }
 }

@@ -63,7 +63,7 @@ enum WriterTrial {
         return try control.bitrate(width: w, height: h, rate: estimate)
     }
 
-    static func write(_ job: RenderJob, control: Control, progress: @escaping NativeInspection.Progress) async throws {
+    static func write(_ job: RenderJob, control: Control, progress: @escaping NativeInspection.Progress) async throws -> MotionSummary? {
         guard let source = job.descriptor, let v = source.video, let width = v.width.value,
               let height = v.height.value, let policy = job.policy,
               let base = v.timeBase.value, let scale = Int32(exactly: base.denominator) else {
@@ -78,11 +78,14 @@ enum WriterTrial {
             throw StudioError.message("Missing video.")
         }
         if control == .copyFullRange {
-            return try await FullRangeTrial.copy(asset, track: track, job: job, progress: progress)
+            try await FullRangeTrial.copy(asset, track: track, job: job, progress: progress)
+            return nil
         }
         guard let bps = resolved else { throw StudioError.message("Missing bitrate.") }
         let reader = try AVAssetReader(asset: asset)
         let frames = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferMetalCompatibilityKey as String: true,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
             kCVPixelBufferPixelFormatTypeKey as String: control.experiment?.inputFormat ?? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
         frames.alwaysCopiesSampleData = false
         guard reader.canAdd(frames) else { throw StudioError.message("Reader cannot decode the selected video format.") }
@@ -93,9 +96,10 @@ enum WriterTrial {
             guard let rate, v.decoded?.minimumDelta == v.decoded?.maximumDelta else {
                 throw StudioError.message("Full-range trial requires uniform timing.")
             }
-            return try await FullRangeTrial.write(reader, frames, writer, width: width, height: height,
+            try await FullRangeTrial.write(reader, frames, writer, width: width, height: height,
                 bitrate: bps, rate: rate, duration: job.recipe.renderTicks(test: job.test),
                 expected: v.decoded?.count, progress: progress)
+            return nil
         }
         var settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
@@ -113,7 +117,13 @@ enum WriterTrial {
         }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         let cfr: MediaRatio?
-        if case .constantRate(let requested) = policy.timing { cfr = requested } else { cfr = nil }
+        switch policy.timing {
+        case .constantRate(let requested), .interpolate(let requested): cfr = requested
+        default: cfr = nil
+        }
+        let renderer = try job.recipe.motion.map {
+            try MotionRenderer(width: width, height: height, settings: $0, directory: job.stagingDirectory)
+        }
         input.mediaTimeScale = cfr.flatMap { Int32(exactly: $0.numerator) } ?? scale
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         input.transform = try await track.load(.preferredTransform)
@@ -144,16 +154,19 @@ enum WriterTrial {
             }
             emitted += 1
         }
-        // Sample-and-hold. A grid point at exactly the next PTS belongs
-        // to the next frame. No input reinterpretation or interpolation.
-        func drain(before next: CMTime) async throws {
+        var left = CMTime.zero
+        // Half-open presentation intervals. The next source owns equality.
+        func drain(before next: CMTime, image: CVPixelBuffer? = nil) async throws {
             guard let cfr, let held, let hz = Int32(exactly: cfr.numerator) else { return }
             while true {
                 let ticks = emitted.multipliedReportingOverflow(by: cfr.denominator)
                 guard !ticks.overflow else { throw StudioError.message("CFR position overflow.") }
                 let position = CMTime(value: ticks.partialValue, timescale: hz)
                 guard position < end, CMTimeAdd(cut, position) < next else { return }
-                try await append(held, at: position)
+                guard let renderer else { throw StudioError.message("Missing output frame policy.") }
+                let picture = try await renderer.render(held, image, left: left, right: next, target: CMTimeAdd(cut,position))
+                try await append(picture.image, at: position)
+                try renderer.record(picture, at: position, left: left, right: image == nil ? nil : next)
             }
         }
         while let frame = autoreleasepool(invoking: { frames.copyNextSampleBuffer() }) {
@@ -164,7 +177,8 @@ enum WriterTrial {
             }
             try timeline?.consume(ticks)
             if cfr != nil {
-                try await drain(before: pts)
+                try await drain(before: pts, image: image)
+                left = pts
                 held = image
             } else {
                 try await append(image, at: pts)
@@ -185,5 +199,6 @@ enum WriterTrial {
         try Task.checkCancellation()
         guard writer.status == .completed else { throw writer.error ?? StudioError.message("Incomplete writer output.") }
         await progress(1)
+        return try renderer?.finish()
     }
 }

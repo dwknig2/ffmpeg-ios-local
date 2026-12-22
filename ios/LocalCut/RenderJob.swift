@@ -32,6 +32,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
     let test: Bool
     let destination: URL
     private(set) var encoderDigest: String?
+    var motionSummary: MotionSummary?
 
     /// Capture the finished writer's bytes before handing staging to the validator.
     func recordingEncoderDigest() async throws -> Self {
@@ -96,7 +97,13 @@ struct RenderJob: Identifiable, Sendable, Codable {
         let crop: CropMode
         let cropPosition: Double
         let options: FFmpegOptions
-        var timingPolicy: TimingPolicy { options.timingPolicy }
+        let motion: MotionSettings?
+        var timingPolicy: TimingPolicy {
+            if let motion, motion.method != .duplicate, case .constantRate(let rate) = options.timingPolicy {
+                return .interpolate(rate)
+            }
+            return options.timingPolicy
+        }
 
         @MainActor
         init(project: EditingProject, profile: EngineProfile? = nil, proposedCrop: CropMode? = nil) {
@@ -115,6 +122,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
                 #endif
             }
             writerTrial = writer
+            motion = writer != nil && settings.rate != nil ? project.development?.motion ?? MotionSettings() : nil
             engine = settings.engine
             codec = settings.codec
             let clock = MediaRatio(1, 1_000_000)!

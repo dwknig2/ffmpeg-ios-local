@@ -341,6 +341,12 @@ struct StudioView: View {
             if let report = composition.renderCoordinator.lastReportURL {
                 Section("Processing report") {
                     ShareLink(item: report) { Label("Share last report", systemImage: "doc.text") }
+                    if let artifact = composition.renderCoordinator.completedArtifact,
+                       artifact.job.motionSummary != nil, report.deletingLastPathComponent() == artifact.job.destination.deletingLastPathComponent() {
+                        ShareLink(item: report.deletingLastPathComponent().appendingPathComponent("frames.csv")) {
+                            Label("Share frame origins", systemImage: "tablecells")
+                        }
+                    }
                     Text("Review before sharing. Reports can include local file paths and processing settings.").font(.caption)
                 }
             }

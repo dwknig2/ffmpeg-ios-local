@@ -103,6 +103,14 @@ struct NativeArtifactValidator: ArtifactValidating {
         }
         report.record("last buffer duration", finalEnd == nil ? .indeterminate : .passed,
             "Missing video durations use adjacent grid positions and the track end")
+        if job.recipe.motion != nil {
+            guard let motion = job.motionSummary else { throw StudioError.message("Missing frame manifest.") }
+            let url = job.stagingDirectory.appendingPathComponent("frames.csv")
+            let check = Task.detached { try ArtifactStorage.digest(url).1 }
+            let digest = try await withTaskCancellationHandler { try await check.value } onCancel: { check.cancel() }
+            report.record("frame provenance", motion.count == decoded.count && digest == motion.manifestSHA256 ? .passed : .failed,
+                          required: true, "Verified manifest and decoded count. Synthesized \(motion.synthesized), held \(motion.duplicated), captured \(motion.captured)")
+        }
         let tags = video.decodedColor
         var expectedTags = ["primaries": "bt709", "transfer": "bt709", "matrix": "bt709"]
         var expectedFormat = "420v"

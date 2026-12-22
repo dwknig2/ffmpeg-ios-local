@@ -1,0 +1,162 @@
+import AVFoundation
+import VideoToolbox
+import Vision
+import MetalPerformanceShaders
+
+enum MotionMethod: String, Codable, CaseIterable, Sendable {
+    case duplicate = "Frame duplication"
+    case blend = "Frame blending"
+    case toolbox = "VideoToolbox interpolation"
+    case vision = "Vision flow + Metal"
+    case adaptive = "Adaptive block motion"
+
+    static var capabilities: String {
+        let vt = VTFrameRateConversionConfiguration.isSupported
+        let gpu = MTLCreateSystemDefaultDevice()
+        let mps = gpu.map { MPSSupportsMTLDevice($0) } ?? false
+        return "VT frame conversion: \(vt ? "available" : "unavailable") · Vision flow revisions: \(VNGenerateOpticalFlowRequest.supportedRevisions.count) · Metal: \(gpu?.name ?? "unavailable") · MPS: \(mps). Format and session support checked at execution."
+    }
+}
+
+struct MotionSettings: Codable, Equatable, Sendable {
+    var method: MotionMethod = .duplicate
+    var gapMS = 125
+}
+
+struct MotionSummary: Codable, Sendable {
+    var captured = 0, duplicated = 0, synthesized = 0
+    var decisions: [String:Int] = [:]
+    var seconds = 0.0, fps = 0.0
+    var peakRSS: UInt64 = 0
+    var thermalStart = ProcessInfo.processInfo.thermalState.rawValue
+    var thermalEnd = 0
+    var manifestSHA256 = ""
+    var count: Int { captured + duplicated + synthesized }
+}
+
+/// Each writer owns one processor, one frame pair and a streaming decision file.
+/// Source and output clocks are preserved separately, including fractional trims.
+final class MotionRenderer {
+    struct Picture {
+        let image: CVPixelBuffer
+        let decision: String
+        var confidence: Double = 1
+        var generated: Bool = false
+    }
+    private let config: MotionSettings
+    private let pool: CVPixelBufferPool
+    private var processor: VTFrameProcessor?
+    private var metal: VisionSynthesis?
+    private let manifest: URL?
+    private var log: FileHandle?
+    private var summary = MotionSummary()
+    private let start = ProcessInfo.processInfo.systemUptime
+    private var cut: Bool?
+    private var blocks: BlockMotion?
+    private var previousPair: CMTime?
+
+    init(width: Int, height: Int, settings: MotionSettings, directory: URL? = nil) throws {
+        config = settings
+        let format = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let attrs: [String:Any] = [kCVPixelBufferWidthKey as String: width,
+            kCVPixelBufferHeightKey as String: height, kCVPixelBufferPixelFormatTypeKey as String: format,
+            kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String:Any]]
+        var buffers: CVPixelBufferPool?
+        guard CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &buffers) == kCVReturnSuccess, let buffers else {
+            throw StudioError.message("Cannot create interpolation buffers.")
+        }
+        pool = buffers
+        manifest = directory?.appendingPathComponent("frames.csv")
+        if let manifest {
+            try Data("outputTicks,outputScale,leftTicks,leftScale,rightTicks,rightScale,decision,confidence\n".utf8).write(to: manifest, options: .withoutOverwriting)
+            log = try FileHandle(forWritingTo: manifest)
+            try log?.seekToEnd()
+        }
+        if settings.method == .toolbox {
+            guard VTFrameRateConversionConfiguration.isSupported,
+                  let setup = VTFrameRateConversionConfiguration(frameWidth: width, frameHeight: height,
+                    usePrecomputedFlow: false, qualityPrioritization: .quality, revision: VTFrameRateConversionConfiguration.defaultRevision),
+                  setup.supportedPixelFormats.contains(format) else {
+                throw StudioError.message("VT interpolation unavailable for this device, size or 420v format. Choose Adaptive or Blend explicitly.")
+            }
+            let session = VTFrameProcessor()
+            try session.startSession(configuration: setup)
+            processor = session
+        }
+        if settings.method == .vision { metal = try VisionSynthesis(width: width, height: height) }
+    }
+
+    deinit { processor?.endSession(); try? log?.close() }
+
+    func finish() throws -> MotionSummary {
+        try log?.close()
+        log = nil
+        summary.seconds = ProcessInfo.processInfo.systemUptime - start
+        summary.fps = Double(summary.count) / max(0.000001, summary.seconds)
+        summary.thermalEnd = ProcessInfo.processInfo.thermalState.rawValue
+        if let manifest { summary.manifestSHA256 = try ArtifactStorage.digest(manifest).1 }
+        return summary
+    }
+
+    func record(_ p: Picture, at output: CMTime, left: CMTime, right: CMTime?) throws {
+        if p.generated { summary.synthesized += 1 }
+        else if p.decision == "capture" { summary.captured += 1 }
+        else { summary.duplicated += 1 }
+        summary.decisions[p.decision, default: 0] += 1
+        if summary.count % 8 == 1 { summary.peakRSS = max(summary.peakRSS, PerformanceSample.residentBytes()) }
+        let end = right ?? left
+        let line = "\(output.value),\(output.timescale),\(left.value),\(left.timescale),\(end.value),\(end.timescale),\(p.decision),\(p.confidence)\n"
+        try log?.write(contentsOf: Data(line.utf8))
+    }
+
+    func render(_ a: CVPixelBuffer, _ b: CVPixelBuffer?, left: CMTime, right: CMTime, target: CMTime) async throws -> Picture {
+        try Task.checkCancellation()
+        guard target >= left, target < right else { throw StudioError.message("Output point is outside the decoded pair.") }
+        if target == left { return Picture(image: a, decision: "capture") }
+        guard let b, config.method != .duplicate else { return Picture(image: a, decision: "hold") }
+        let span = CMTimeSubtract(right, left)
+        guard span <= CMTime(value: Int64(config.gapMS), timescale: 1000) else { return Picture(image: a, decision: "gapHold", confidence: 0) }
+        if previousPair != left {
+            previousPair = left
+            blocks = nil
+            cut = try BlockMotion.isCut(a, b)
+            metal?.resetPair()
+        }
+        if cut == true { return Picture(image: a, decision: "cutHold", confidence: 0) }
+        let t = CMTimeSubtract(target, left).seconds / span.seconds
+        guard t.isFinite, t > 0, t < 1 else { throw StudioError.message("Invalid interpolation fraction.") }
+        var image: CVPixelBuffer?
+        let limit = [kCVPixelBufferPoolAllocationThresholdKey as String: 12] as CFDictionary
+        for _ in 0..<200 {
+            try Task.checkCancellation()
+            let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limit, &image)
+            if status == kCVReturnSuccess { break }
+            guard status == kCVReturnWouldExceedAllocationThreshold else { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        guard let out = image else { throw StudioError.message("Writer retained all interpolation buffers. Try a lower rate or resolution.") }
+        CVBufferPropagateAttachments(a, out)
+        switch config.method {
+        case .toolbox:
+            guard let processor, let first = VTFrameProcessorFrame(buffer: a, presentationTimeStamp: left),
+                  let next = VTFrameProcessorFrame(buffer: b, presentationTimeStamp: right),
+                  let dest = VTFrameProcessorFrame(buffer: out, presentationTimeStamp: target),
+                  let params = VTFrameRateConversionParameters(sourceFrame: first, nextFrame: next, opticalFlow: nil,
+                    interpolationPhase: [Float(t)], submissionMode: .random, destinationFrames: [dest]) else {
+                throw StudioError.message("VideoToolbox rejected the selected frame pair or phase.")
+            }
+            let _: any VTFrameProcessorParameters = try await processor.process(parameters: params)
+        case .vision:
+            guard let metal else { throw StudioError.message("Vision synthesis unavailable.") }
+            try await metal.apply(a, b, out, phase: Float(t))
+        case .blend, .adaptive:
+            if blocks == nil { blocks = try BlockMotion(a, b, estimate: config.method == .adaptive) }
+            guard let blocks else { throw StudioError.message("Missing motion field.") }
+            try blocks.synthesize(a, b, out, phase: t)
+            return Picture(image: out, decision: config.method.rawValue, confidence: blocks.confidence, generated: true)
+        case .duplicate: throw StudioError.message("Unexpected duplication phase.")
+        }
+        try Task.checkCancellation()
+        return Picture(image: out, decision: config.method.rawValue, generated: true)
+    }
+}

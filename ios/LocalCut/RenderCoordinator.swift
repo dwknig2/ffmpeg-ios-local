@@ -276,10 +276,14 @@ final class RenderCoordinator {
         do {
             if let control = recipe.writerTrial {
                 let trace = RenderTrace.current
-                try await WriterTrial.write(job, control: control) { trace?.report($0, during: .encoding) }
-                try checkOwnership(job)
-                try await publish(job)
+                var completed = job
+                completed.motionSummary = try await WriterTrial.write(job, control: control) { trace?.report($0, during: .encoding) }
+                try checkOwnership(completed)
+                try await publish(completed)
                 status = "Video-only export ready. Native validation passed. " + HEVCQualification.audit
+                if let summary = completed.motionSummary {
+                    status += " · \(summary.synthesized) synthesized, \(summary.duplicated) held, \(summary.captured) original · \(Int(summary.fps)) fps"
+                }
                 return job.destination
             }
             let preset = AppleExport.preset(recipe.codec)

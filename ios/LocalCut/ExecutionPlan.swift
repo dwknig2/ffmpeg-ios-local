@@ -168,7 +168,7 @@ struct ExecutionPlan: Codable, Sendable {
                 color = try mode.plan(source, recipe: recipe)
             } else { color = try standard() }
         }
-        let timing: TimingPolicy? = custom ? nil : options.timingPolicy
+        let timing: TimingPolicy? = custom ? nil : recipe.timingPolicy
         if timing == .preserve && options.deinterlace == "BWDIF 2x" {
             throw StudioError.message("Select an explicit output rate for double-rate deinterlacing.")
         }
@@ -190,6 +190,14 @@ struct ExecutionPlan: Codable, Sendable {
                 diagnostics.append(HEVCQualification.provider)
             }
             switch timing {
+            case .interpolate(let requested):
+                guard let motion = graph.motion, (25...500).contains(motion.gapMS),
+                      let writer = graph.writerTrial, writer.experiment == nil,
+                      EngineProfile.rates.contains(requested) else {
+                    throw StudioError.message("Select limited AVC video only and an explicit output rate for interpolation.")
+                }
+                diagnostics.append("Intermediate frames: " + motion.method.rawValue + ", gap limit " + String(motion.gapMS) + " ms")
+                rate = requested
             case .constantRate(let requested): rate = requested
             case .preserve:
                 if let writer = graph.writerTrial, evidence.classification == .irregular {

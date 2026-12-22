@@ -37,6 +37,7 @@ struct OperationGraph: Codable, Sendable, Equatable {
         let inputs: [Int]
     }
     let writerTrial: WriterTrial.Control?
+    let motion: MotionSettings?
     let version: Int
     let nodes: [Node]
 
@@ -50,6 +51,7 @@ struct OperationGraph: Codable, Sendable, Equatable {
 
     init(recipe: RenderJob.Recipe, test: Bool) throws {
         writerTrial = recipe.writerTrial
+        motion = recipe.motion
         version = 1
         guard recipe.hasValidRange, let start = recipe.trimStart, let end = recipe.trimEnd,
               start.timeBase == MediaRatio(1, 1_000_000), end.timeBase == start.timeBase,
@@ -104,7 +106,7 @@ struct OperationGraph: Codable, Sendable, Equatable {
         }
         if o.width > 0 { append(.scale(width: o.width, filter: scaler), to: &video) }
         if o.sharpen > 0 { append(.sharpen(o.sharpen), to: &video) }
-        append(.timing(o.timingPolicy), to: &video)
+        append(.timing(recipe.timingPolicy), to: &video)
         append(.video(codec), to: &video)
         switch o.audio {
         case "Remove": append(.audio(.remove), to: &audio)

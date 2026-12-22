@@ -19,6 +19,7 @@ struct DevelopmentSettings: Equatable, Sendable {
     var quality: WriterTrial.Quality = .balanced
     var kbps = "4000"
     var rate: MediaRatio?
+    var motion = MotionSettings()
 
     var control: WriterTrial.Control {
         let bits = Int(kbps).flatMap { (64...80_000).contains($0) ? $0 * 1000 : nil } ?? 0
@@ -88,7 +89,18 @@ struct DevelopmentPanel: View {
                         Text("Preserve timestamps").tag("")
                         ForEach(EngineProfile.rates, id: \.description) { Text("CFR " + $0.description).tag($0.description) }
                     }
-                    Text("Preservation uses the whole source, including variable intervals for limited AVC. CFR holds the last source frame at each rational grid point. No change of playback speed.").font(.caption)
+                    if current.rate != nil {
+                        Picker("Between captures", selection: settings.motion.method) {
+                            ForEach(MotionMethod.allCases, id: \.rawValue) { Text($0.rawValue).tag($0) }
+                        }.accessibilityIdentifier("motionMethod")
+                        if current.motion.method != .duplicate {
+                            Stepper("Maximum gap · \(current.motion.gapMS) ms", value: settings.motion.gapMS, in: 25...500, step: 5)
+                            Text("Experimental. Cuts, long gaps and the final tail hold the preceding capture. Adaptive checks forward and reverse block matches. Vision uses Metal and MPS. No automatic processor substitution.").font(.caption)
+                        }
+                    }
+                    Text("Preservation keeps original positions across the whole source. An explicit rate samples a new grid without changing speed. Interpolation creates intermediate pictures only between captures.").font(.caption)
+                    Text(MotionMethod.capabilities).font(.caption)
+                    MotionBenchPanel()
                     TextField("Start seconds", text: $start).keyboardType(.decimalPad)
                     TextField("End seconds", text: $end).keyboardType(.decimalPad)
                     Button("Apply trim in seconds") {
@@ -131,7 +143,7 @@ struct DevelopmentPanel: View {
                 }
             }
             Section("Unimplemented in the native writer") {
-                Text("Input-rate reinterpretation replaces timestamps. Interpolation synthesizes pictures. Neither is CFR conversion. Retaining audio, rotated input, dynamic HDR and GPU or ML restoration are unavailable here.")
+                Text("Input-rate reinterpretation replaces timestamps and is separate from interpolation. Retaining audio, rotated input, dynamic HDR and ML restoration are unavailable here.")
             }
         }
         .navigationTitle("Developer mode")

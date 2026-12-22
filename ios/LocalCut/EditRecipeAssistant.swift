@@ -73,6 +73,7 @@ private struct SuggestedEditRecipe {
 /// Optional natural-language front end for the existing, explicit FFmpeg edit controls.
 /// Foundation Models interprets requests; it never creates FFmpeg arguments or runs filters.
 struct EditRecipeAssistant: View {
+    let studio: StudioCompositionRoot
     let canGenerate: Bool
     let canApply: Bool
     let problem: (EditRecipeProposal) -> String?
@@ -86,7 +87,18 @@ struct EditRecipeAssistant: View {
 
     var body: some View {
         Form {
-            Section("Describe the edit") {
+            Section("Apple · local analysis") {
+                NavigationLink("Measure and review restoration") { RestorationPanel(studio:studio) }
+                    .accessibilityIdentifier("localRestoration")
+            }
+            if studio.editProject.exportEngine == "FFmpeg" && !studio.editProject.ffmpeg.useCustom {
+                legacyContent
+            }
+        }
+    }
+
+    @ViewBuilder private var legacyContent: some View {
+            Section("Existing FFmpeg recipe assistant") {
                 TextField("For example: Deinterlace this tape and make a 1080p test", text: $request, axis: .vertical)
                     .lineLimit(3...6)
                     .textInputAutocapitalization(.sentences)
@@ -104,7 +116,6 @@ struct EditRecipeAssistant: View {
                         .foregroundStyle(.secondary)
                 }
             }
-        }
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -203,7 +214,7 @@ struct EditRecipeAssistant: View {
         """
 
         do {
-            let response = try await LanguageModelSession().respond(to: prompt, generating: SuggestedEditRecipe.self)
+            let response = try await LanguageModelSession(model: SystemLanguageModel.default).respond(to: prompt, generating: SuggestedEditRecipe.self)
             suggestion = response.content
         } catch {
             errorMessage = "Couldn't create a suggestion: \(error.localizedDescription)"

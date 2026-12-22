@@ -100,6 +100,13 @@ struct CadenceEvidence: Codable, Sendable {
     private(set) var lastPTS: Int64?
     private(set) var firstDTS: Int64?
     private(set) var lastDTS: Int64?
+    private(set) var initialMeanTicks: Double?
+    private(set) var recentMeanTicks: Double?
+    var intervalTrend: Double? {
+        guard scope == .decodedWholeStream, count >= 18, classification != .malformed,
+              let first = initialMeanTicks, let last = recentMeanTicks else { return nil }
+        return last/first
+    }
     private var previousDTS: Int64?
     mutating func consume(pts: Int64?, dts: Int64?, duration: Int64? = nil) {
         if let duration, duration > 0 {
@@ -119,6 +126,14 @@ struct CadenceEvidence: Codable, Sendable {
             else if delta == 0 { duplicates += 1 }
             else if delta < 0 { if scope != .decodedWholeStream { reordered += 1 } else { discontinuities += 1 } }
             else {
+                if scope == .decodedWholeStream {
+                    if count <= 9 {
+                        let mean = initialMeanTicks ?? 0
+                        initialMeanTicks = mean + (Double(delta)-mean)/Double(count-1)
+                    }
+                    let previous = recentMeanTicks ?? Double(delta)
+                    recentMeanTicks = previous + (Double(delta)-previous)*0.25
+                }
                 minimumDelta = min(minimumDelta ?? delta, delta)
                 maximumDelta = max(maximumDelta ?? delta, delta)
             }

@@ -3,6 +3,27 @@ import XCTest
 /// Identical application entry point, bundled sample and controls in both
 /// simulator configurations. No special launch arguments or injected jobs.
 final class DevelopmentTests: XCTestCase {
+    func testLocalMeasurementsWithoutModelOrExport() {
+        let app = XCUIApplication()
+        app.launch()
+        let example = app.buttons["Open VFR example"]
+        XCTAssertTrue(example.waitForExistence(timeout:20))
+        example.tap()
+        let assistant = app.buttons["Edit assistant"]
+        XCTAssertTrue(assistant.waitForExistence(timeout:20))
+        let ready = XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:assistant)
+        guard XCTWaiter.wait(for:[ready],timeout:30) == .completed else { return XCTFail("Assistant unavailable") }
+        assistant.tap()
+        let analysis = app.descendants(matching:.any)["localRestoration"].firstMatch
+        XCTAssertTrue(analysis.waitForExistence(timeout:10))
+        analysis.tap()
+        let measure = app.buttons["Measure recording"]
+        XCTAssertTrue(measure.waitForExistence(timeout:10))
+        measure.tap()
+        XCTAssertTrue(app.buttons["Share local analysis"].waitForExistence(timeout:30))
+        XCTAssertFalse(app.buttons["Watch result"].exists)
+    }
+
     func testVideoOnlyWriterFromLandingScreen() {
         let app = XCUIApplication()
         app.launch()

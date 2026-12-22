@@ -82,7 +82,7 @@ struct StudioView: View {
                     HStack(spacing: 18) {
                         Button { panel = .assistant } label: { Image(systemName: "sparkles") }
                             .accessibilityLabel("Edit assistant")
-                            .disabled(!composition.libraryStore.isLoaded || busy || choices.expert || composition.editProject.exportEngine != "FFmpeg" || choices.evidence == nil)
+                            .disabled(!composition.libraryStore.isLoaded || busy || choices.evidence == nil)
                         Menu {
                             PhotosPicker(selection: $photo, matching: .videos, preferredItemEncoding: .current) {
                                 Label("Photos", systemImage: "photo.on.rectangle")
@@ -270,6 +270,7 @@ struct StudioView: View {
                     exportPanel
                 case .assistant:
                     EditRecipeAssistant(
+                        studio: composition,
                         canGenerate: composition.libraryStore.isLoaded && !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
                         canApply: !composition.renderCoordinator.isExporting && !composition.renderCoordinator.isInspecting,
                         problem: choices.proposalProblem,

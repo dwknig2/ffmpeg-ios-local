@@ -327,6 +327,12 @@ struct StudioView: View {
 
     private var exportPanel: some View {
         Form {
+            if let result = composition.renderCoordinator.result {
+                Section("Rendered result") {
+                    Button { composition.playback.select(.output); composition.playback.play(); panel = nil } label: { Label("Watch result", systemImage: "play.rectangle") }
+                    ShareLink(item: result) { Label("Share or save to Files", systemImage: "square.and.arrow.up") }
+                }
+            }
             ExportPanel(
                 capabilities: composition.capabilities,
                 project: composition.editProject,
@@ -338,12 +344,6 @@ struct StudioView: View {
                 onTestRender: renderTestPreview,
                 onExport: { Task { await composition.renderCoordinator.export(test: false) } }
             )
-            if let result = composition.renderCoordinator.result {
-                Section("Rendered result") {
-                    Button { composition.playback.select(.output); composition.playback.play(); panel = nil } label: { Label("Watch result", systemImage: "play.rectangle") }
-                    ShareLink(item: result) { Label("Share or save to Files", systemImage: "square.and.arrow.up") }
-                }
-            }
             if let report = composition.renderCoordinator.lastReportURL {
                 Section("Processing report") {
                     ShareLink(item: report) { Label("Share last report", systemImage: "doc.text") }

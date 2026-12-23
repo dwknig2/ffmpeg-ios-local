@@ -6,6 +6,7 @@ import Observation
 /// The native subset of an edit recipe shared by source preview and Apple export.
 /// Unsupported FFmpeg filters remain available in the FFmpeg render path.
 struct LivePreviewSettings: Equatable {
+    var effects: [FilterStep] = []
     let crop: CropMode
     let cropPosition: Double
     let rotation: String
@@ -55,7 +56,7 @@ struct LivePreviewSettings: Equatable {
     var appliesNativeImageAdjustments: Bool { exportEngine == "Apple" || usesFFmpegSettings }
 
     var hasNativeEffects: Bool {
-        rotation != "None" || flip != "None"
+        effects.contains(where: \.enabled) || rotation != "None" || flip != "None"
             || (crop != .original && appliesNativeImageAdjustments) || (appliesNativeImageAdjustments && (
             brightness != 0 || contrast != 1 || gamma != 1 || saturation != 1
                 || denoise != "Off" || sharpen > 0
@@ -88,13 +89,16 @@ final class LivePreviewCoordinator {
         self.playback = playback
     }
 
+    var comparing = false
     var currentSettings: LivePreviewSettings {
-        LivePreviewSettings(
+        var settings = LivePreviewSettings(
             crop: project.crop,
             cropPosition: project.cropPosition,
             exportEngine: project.exportEngine,
             options: project.ffmpeg
         )
+        settings.effects = project.effects
+        return settings
     }
 
     func refresh() {
@@ -102,6 +106,13 @@ final class LivePreviewCoordinator {
         let token = UUID()
         updateToken = token
 
+        if comparing {
+            playback.setSourceVideoComposition(nil)
+            isActive = false
+            isUpdating = false
+            label = "Before · original"
+            return
+        }
         guard library.isLoaded, let asset = library.asset else {
             playback.setSourceVideoComposition(nil)
             isActive = false
@@ -182,7 +193,7 @@ final class LivePreviewCoordinator {
             verticalPosition: settings.cropPosition
         )
         let context: CIContext
-        if color != nil {
+        if color != nil || !settings.effects.isEmpty {
             context = CIContext(options: [.workingColorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
                 .outputColorSpace: CGColorSpace(name: CGColorSpace.itur_709)!, .workingFormat: CIFormat.RGBAh.rawValue])
         } else { context = CIContext() }
@@ -270,7 +281,7 @@ final class LivePreviewCoordinator {
         return output.transformed(by: CGAffineTransform(translationX: -finalExtent.minX, y: -finalExtent.minY))
     }
 
-    private static func applyCoreImageAdjustments(_ image: CIImage, settings: LivePreviewSettings) throws -> CIImage {
+    nonisolated static func applyCoreImageAdjustments(_ image: CIImage, settings: LivePreviewSettings) throws -> CIImage {
         func required(_ name: String) throws -> CIFilter {
             guard let filter = CIFilter(name: name) else { throw StudioError.message("Unavailable Core Image filter: " + name) }
             return filter
@@ -314,7 +325,7 @@ final class LivePreviewCoordinator {
             output = try result(filter)
         }
 
-        return output
+        return try RuntimeFilters.apply(settings.effects,to:output)
     }
 }
 
@@ -345,7 +356,9 @@ extension OperationGraph {
             default: break
             }
         }
-        return LivePreviewSettings(crop: crop, cropPosition: position, exportEngine: recipe.engine, options: options)
+        var settings = LivePreviewSettings(crop: crop, cropPosition: position, exportEngine: recipe.engine, options: options)
+        settings.effects = recipe.effects ?? []
+        return settings
     }
 }
 

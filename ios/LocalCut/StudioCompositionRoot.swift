@@ -78,6 +78,7 @@ final class StudioCompositionRoot {
 
     private func beginSelection(_ selection: MediaSelection) {
         guard libraryStore.currentSelection == selection else { return }
+        livePreview.comparing = false
         capabilities.invalidate()
         renderCoordinator.result = nil
         editProject.reset(for: 0)

@@ -69,6 +69,9 @@ struct ExecutionPlan: Codable, Sendable {
             if apple, graph.writerTrial != nil {
                 switch node.step {
                 case .audio(.remove): return Mapping(index: index, adapter: .removeAudio)
+                case .denoise(.spatial,_,_), .adjust, .sharpen, .filter:
+                    guard graph.writerTrial?.experiment == nil else { throw reject("Use the AVC SDR writer for image effects.") }
+                    return Mapping(index:index,adapter:.coreImage)
                 case .video, .timing, .color, .container, .trim: return Mapping(index: index, adapter: .assetWriter)
                 default: throw reject("The video-only writer requires explicit removal and no effects.")
                 }
@@ -76,7 +79,7 @@ struct ExecutionPlan: Codable, Sendable {
             let adapter: Adapter
             switch node.step {
             case .trim: adapter = .timeRange
-            case .color, .crop, .rotate, .mirror, .adjust, .sharpen:
+            case .filter, .color, .crop, .rotate, .mirror, .adjust, .sharpen:
                 adapter = apple ? .coreImage : .videoFilters
             case .denoise(let mode, _, _):
                 guard !apple || mode == .spatial else { throw reject("Select native noise reduction or FFmpeg.") }
@@ -142,6 +145,12 @@ struct ExecutionPlan: Codable, Sendable {
         }
         if source.isNative, video.sideData.value != nil {
             throw StudioError.message("Additional HDR metadata requires explicit compatibility inspection.")
+        }
+        if recipe.effects?.contains(where: \.enabled) == true {
+            guard source.isNative, video.bitDepth.value == 8, video.color.classification == .sdr,
+                  video.transfer.value == "bt709", video.primaries.value == "bt709", video.range.value == "tv" else {
+                throw StudioError.message("Runtime effects require native inspection of limited 8-bit Rec.709 SDR.")
+            }
         }
         let mappings = try map(graph, target: target, hasAudio: source.audio != nil)
         let options = recipe.options

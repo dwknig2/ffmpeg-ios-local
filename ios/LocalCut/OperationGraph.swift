@@ -23,6 +23,7 @@ struct OperationGraph: Codable, Sendable, Equatable {
         case adjust(brightness: Double, contrast: Double, gamma: Double, saturation: Double)
         case scale(width: Int, filter: Scaler)
         case sharpen(Double)
+        case filter(FilterStep)
         case timing(TimingPolicy)
         case video(Codec)
         case reduceNoise(decibels: Double), normalize, gain(decibels: Double)
@@ -44,7 +45,7 @@ struct OperationGraph: Codable, Sendable, Equatable {
     /// Rebuild from the frozen recipe at trust boundaries. This also rejects cycles,
     /// duplicates, missing inputs, stale parameters and reordered decoded graphs.
     func validate(against recipe: RenderJob.Recipe, test: Bool) throws {
-        guard version == 1, self == (try Self(recipe: recipe, test: test)) else {
+        guard (1...2).contains(version), self == (try Self(recipe: recipe, test: test)) else {
             throw StudioError.message("Unsupported operation version, order, parameter or dependency.")
         }
     }
@@ -52,7 +53,14 @@ struct OperationGraph: Codable, Sendable, Equatable {
     init(recipe: RenderJob.Recipe, test: Bool) throws {
         writerTrial = recipe.writerTrial
         motion = recipe.motion
-        version = 1
+        let effects = recipe.effects ?? []
+        version = effects.isEmpty ? 1 : 2
+        if !effects.isEmpty {
+            try RuntimeFilters.validate(effects)
+            if effects.contains(where: \.enabled), recipe.engine != "Apple" || recipe.writerTrial?.experiment != nil {
+                throw StudioError.message("Use Apple SDR preset or AVC writer for active Core Image effects.")
+            }
+        }
         guard recipe.hasValidRange, let start = recipe.trimStart, let end = recipe.trimEnd,
               start.timeBase == MediaRatio(1, 1_000_000), end.timeBase == start.timeBase,
               start.ticks == Int64(exactly: (recipe.start * 1_000_000).rounded()),
@@ -106,6 +114,7 @@ struct OperationGraph: Codable, Sendable, Equatable {
         }
         if o.width > 0 { append(.scale(width: o.width, filter: scaler), to: &video) }
         if o.sharpen > 0 { append(.sharpen(o.sharpen), to: &video) }
+        for step in effects where step.enabled { append(.filter(step), to:&video) }
         append(.timing(recipe.timingPolicy), to: &video)
         append(.video(codec), to: &video)
         switch o.audio {

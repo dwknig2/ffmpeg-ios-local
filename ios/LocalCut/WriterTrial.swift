@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import VideoToolbox
 
 /// Native video-only writer. Execution receives exclusively the frozen job settings.
@@ -125,7 +126,13 @@ enum WriterTrial {
             try MotionRenderer(width: width, height: height, settings: $0, directory: job.stagingDirectory)
         }
         input.mediaTimeScale = cfr.flatMap { Int32(exactly: $0.numerator) } ?? scale
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        let adjustments = policy.plan.graph.previewSettings(job.recipe)
+        let processor = adjustments.hasNativeEffects ? WriterEffects(settings:adjustments) : nil
+        let attributes: [String:Any] = [kCVPixelBufferWidthKey as String:width,kCVPixelBufferHeightKey as String:height,
+            kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,
+            kCVPixelBufferIOSurfacePropertiesKey as String:[String:Any]()]
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,
+            sourcePixelBufferAttributes:processor == nil ? nil : attributes)
         input.transform = try await track.load(.preferredTransform)
         guard writer.canAdd(input) else { throw StudioError.message("Cannot add video.") }
         writer.add(input)
@@ -148,7 +155,10 @@ enum WriterTrial {
                 try await Task.sleep(for: .milliseconds(2))
             }
             try Task.checkCancellation()
-            let processed = try control.experiment?.process(buffer) ?? buffer
+            let processed: CVPixelBuffer
+            if let processor {
+                processed = try autoreleasepool { try processor.render(buffer,pool:adaptor.pixelBufferPool) }
+            } else { processed = try control.experiment?.process(buffer) ?? buffer }
             guard adaptor.append(processed, withPresentationTime: position) else {
                 throw writer.error ?? StudioError.message("Video append failed.")
             }
@@ -200,5 +210,30 @@ enum WriterTrial {
         guard writer.status == .completed else { throw writer.error ?? StudioError.message("Incomplete writer output.") }
         await progress(1)
         return try renderer?.finish()
+    }
+}
+
+private final class WriterEffects {
+    let settings: LivePreviewSettings
+    let space = CGColorSpace(name:CGColorSpace.itur_709)!
+    let context = CIContext(options:[.cacheIntermediates:false,
+        .workingColorSpace:CGColorSpace(name:CGColorSpace.extendedLinearSRGB)!,
+        .workingFormat:CIFormat.RGBAh.rawValue])
+    init(settings: LivePreviewSettings) { self.settings = settings }
+
+    func render(_ input:CVPixelBuffer,pool:CVPixelBufferPool?) throws -> CVPixelBuffer {
+        try Task.checkCancellation()
+        var destination: CVPixelBuffer?
+        let limits = [kCVPixelBufferPoolAllocationThresholdKey as String:12] as CFDictionary
+        guard let pool, CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil,pool,limits,&destination) == kCVReturnSuccess,
+              let destination else { throw StudioError.message("Writer effect pool exhausted.") }
+        let source = CIImage(cvPixelBuffer:input,options:[.colorSpace:space])
+        let result = try LivePreviewCoordinator.applyCoreImageAdjustments(source,settings:settings)
+        let target = CIRenderDestination(pixelBuffer:destination)
+        target.colorSpace = space
+        let task = try context.startTask(toRender:result,to:target)
+        _ = try task.waitUntilCompleted()
+        try Task.checkCancellation()
+        return destination
     }
 }

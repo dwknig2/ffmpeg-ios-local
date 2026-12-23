@@ -140,6 +140,7 @@ struct RestorationChoice {
         copy.reset(for:project.duration)
         copy.start = project.start; copy.end = project.end
         copy.crop = project.crop; copy.cropPosition = project.cropPosition
+        copy.effects = project.effects
         copy.activate(profile)
         copy.development = development
         let recipe = RenderJob.Recipe(project:copy)

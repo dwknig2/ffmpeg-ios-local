@@ -140,6 +140,7 @@ struct RestorationChoice {
         copy.reset(for:project.duration)
         copy.start = project.start; copy.end = project.end
         copy.crop = project.crop; copy.cropPosition = project.cropPosition
+        copy.bypass = project.bypass
         copy.effects = project.effects
         copy.activate(profile)
         copy.development = development
@@ -257,8 +258,13 @@ struct RestorationPanel: View {
                 if let conflict { Text(conflict).foregroundStyle(.orange) }
                 Button("Apply " + choice.title) {
                     guard problem(choice,result,evidence) == nil else { return }
-                    studio.editProject.activate(choice.profile)
-                    studio.editProject.development = choice.development
+                    var document = studio.editProject.document()
+                    if document.exportEngine != "Apple" { document.inactiveProfile = studio.editProject.profile }
+                    document.exportEngine = "Apple"
+                    document.ffmpeg = choice.profile.options
+                    document.codec = choice.profile.codec
+                    document.writer = choice.development
+                    studio.editProject.install(document,origin:.assistant)
                     message = "Applied. Review Export before rendering."
                 }.disabled(conflict != nil || task != nil)
             }

@@ -6,18 +6,43 @@ struct EffectsPanel: View {
     @Environment(\.dismiss) private var close
     @State private var search = ""
     @State private var issue = ""
+    @AppStorage("LocalCut.favorites") private var favorites = ""
+    @AppStorage("LocalCut.recentFilters") private var recent = ""
+    @State private var category = "All"
+    @State private var snapshot: [FilterStep]?
     @State private var catalog = [FilterDefinition]()
     private static let favorites = ["CIExposureAdjust","CIHighlightShadowAdjust","CITemperatureAndTint","CIWhitePointAdjust",
         "CIVibrance","CIColorControls","CIToneCurve","CINoiseReduction","CISharpenLuminance","CIUnsharpMask",
         "CIGammaAdjust","CIColorMonochrome","CILanczosScaleTransform"]
     private var matches: [FilterDefinition] {
-        catalog.filter { search.isEmpty || $0.id.localizedCaseInsensitiveContains(search) ||
-            $0.title.localizedCaseInsensitiveContains(search) }
+        catalog.filter { spec in
+            let visible = category == "All" || spec.categories.contains(category) ||
+                (category == "Favorites" && favorites.split(separator:",").contains(Substring(spec.id))) ||
+                (category == "Recent" && recent.split(separator:",").contains(Substring(spec.id))) ||
+                (category == "Implemented" && spec.limitation == nil) ||
+                (category == "Adapter required" && spec.limitation != nil)
+            return visible && (search.isEmpty || (spec.id+" "+spec.title+" "+spec.framework+" "+spec.status).localizedCaseInsensitiveContains(search))
+        }
     }
 
     var body: some View {
         List {
             Section {
+                HStack {
+                    Button("Undo") { project.undo() }.disabled(project.undoStack.isEmpty)
+                    Button("Redo") { project.redo() }.disabled(project.redoStack.isEmpty)
+                    Spacer()
+                    Menu("Stack") {
+                        Button(project.bypass ? "Use effects" : "Bypass all effects") { project.bypass.toggle() }
+                        Button("Capture A") { snapshot = project.effects }
+                        if let snapshot {
+                            Button("Swap A/B") { self.snapshot = project.effects; project.effects = snapshot }
+                            Button("Copy A to current") { project.effects = snapshot }
+                        }
+                        Button("Reset parameters") { project.effects = project.effects.map { var s = $0; s.values = [:]; return s } }
+                    }
+                }.buttonStyle(.borderless)
+                if project.bypass { Text("Runtime effects bypassed").foregroundStyle(.orange) }
                 Menu("Quick filters") {
                     ForEach(Self.favorites,id:\.self) { id in
                         if let spec = catalog.first(where:{ $0.id == id }), spec.limitation == nil {
@@ -59,6 +84,11 @@ struct EffectsPanel: View {
                 .onMove { project.effects.move(fromOffsets:$0,toOffset:$1) }
             }
             Section("Core Image · \(matches.count) discovered") {
+                Picker("Category",selection:$category) {
+                    ForEach(["All","Favorites","Recent","Implemented","Adapter required"] + Set(catalog.flatMap(\.categories)).sorted(),id:\.self) { key in
+                        Text(key.replacingOccurrences(of:"CICategory",with:"")).tag(key)
+                    }
+                }
                 TextField("Search filters",text:$search).autocorrectionDisabled().textInputAutocapitalization(.never)
                 ForEach(matches) { spec in
                     NavigationLink {
@@ -66,12 +96,24 @@ struct EffectsPanel: View {
                     } label: {
                         VStack(alignment:.leading) {
                             Text(spec.title)
+                                .accessibilityIdentifier("filter." + spec.id)
                             Text(spec.id).font(.caption.monospaced())
                             if let reason = spec.limitation { Text(reason).font(.caption).foregroundStyle(.secondary) }
                         }
                     }
+                    .swipeActions {
+                        Button("Favorite") {
+                            var ids = Set(favorites.split(separator:",").map(String.init))
+                            if !ids.insert(spec.id).inserted { ids.remove(spec.id) }
+                            favorites = ids.sorted().joined(separator:",")
+                        }.tint(.orange)
+                    }
                 }
             }
+        }
+        .onChange(of:project.effects.map(\.id)) { _,_ in
+            guard let name = project.effects.last?.name else { return }
+            recent = ([name]+recent.split(separator:",").map(String.init).filter { $0 != name }).prefix(16).joined(separator:",")
         }
         .task { catalog = await Task.detached { RuntimeFilters.all }.value }
     }
@@ -110,6 +152,8 @@ private struct FilterDetail: View {
         Form {
             Text(spec.id).font(.headline.monospaced())
             Text(spec.status)
+            Text(spec.summary)
+            if spec.adapter == "generator" { Text("Generator replaces the incoming image.") }
             if spec.limitation == nil {
                 Button("Add to stack") {
                     do {
@@ -139,8 +183,11 @@ private struct FilterControls: View {
             if !issue.isEmpty { Text(issue).foregroundStyle(.orange) }
             if let spec = RuntimeFilters.index[step.name.lowercased()] {
                 ForEach(spec.inputs) { input in
-                    Section(input.id + " · " + input.kind.rawValue) {
-                        controls(input)
+                    Section(input.id + " · " + input.kind.rawValue + " · " + input.units) {
+                        if step.values[input.id] == nil || step.values[input.id]?.count == input.initial.count {
+                            controls(input)
+                        }
+                        Button("Reset " + input.id) { step.values[input.id] = nil; issue = "" }
                     }
                 }
             }

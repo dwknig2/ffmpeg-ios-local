@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// Trim and crop stay shared. A parked profile is never part of a RenderJob.
-struct EngineProfile: Codable, Sendable {
+struct EngineProfile: Codable, Sendable, Equatable {
     var engine: String
     var codec: String
     var options: FFmpegOptions
@@ -25,8 +25,14 @@ struct EngineProfile: Codable, Sendable {
 final class EditingProject {
     // Experimental overrides belong only to this editor session. Never serialize
     // them into an existing per-media preset or another engine's parked profile.
+    private(set) var origins = [String:SettingOrigin]()
+    var bypass = false { didSet { saveRecipe() } }
+    private(set) var undoStack = [ProcessingRecipe]()
+    private(set) var redoStack = [ProcessingRecipe]()
+    @ObservationIgnored private var previous: ProcessingRecipe?
+    @ObservationIgnored private var restoring = false
     var effects: [FilterStep] = [] { didSet { saveRecipe() } }
-    var development: DevelopmentSettings?
+    var development: DevelopmentSettings? { didSet { saveRecipe() } }
     private(set) var duration: Double = 0
     var start = 0.0 { didSet { saveRecipe() } }
     var end = 0.0 { didSet { saveRecipe() } }
@@ -48,6 +54,7 @@ final class EditingProject {
         if next.engine != exportEngine { inactiveProfile = profile }
         if reset {
             effects = []
+            bypass = false
             start = 0
             end = duration
             crop = .original
@@ -79,6 +86,7 @@ final class EditingProject {
             inactiveProfile = recipe.inactiveProfile
         }
         activeMediaID = mediaID
+        previous = document()
     }
 
     /// Resets editor settings without associating them with a media item. Used by tests
@@ -138,6 +146,11 @@ final class EditingProject {
     }
 
     private func resetSettings() {
+        previous = nil
+        undoStack = []
+        redoStack = []
+        origins = ["engine":.appDefault,"timing":.source,"color":.source,"codec":.source]
+        bypass = false
         development = nil
         effects = []
         inactiveProfile = nil
@@ -152,6 +165,8 @@ final class EditingProject {
     }
 
     private func restore(_ recipe: ProcessingRecipe) {
+        origins = recipe.origins ?? [:]
+        bypass = recipe.bypass ?? false
         effects = recipe.effects ?? []
         let minimumRange = min(0.1, duration)
         let restoredStart = min(max(0, recipe.start), max(0, duration - minimumRange))
@@ -167,21 +182,54 @@ final class EditingProject {
 
     func document() -> ProcessingRecipe {
         ProcessingRecipe(start:start,end:end,crop:crop,cropPosition:cropPosition,codec:codec,
-            exportEngine:exportEngine,ffmpeg:ffmpeg,inactiveProfile:inactiveProfile,effects:effects,writer:development)
+            exportEngine:exportEngine,ffmpeg:ffmpeg,inactiveProfile:inactiveProfile,effects:effects,writer:development,
+            bypass:bypass,origins:origins,wholeSource:start == 0 && end == duration)
     }
 
-    func install(_ recipe: ProcessingRecipe) {
+    func undo() {
+        guard let value = undoStack.popLast() else { return }
+        redoStack.append(document())
+        restoring = true
+        install(value)
+        restoring = false
+    }
+
+    func redo() {
+        guard let value = redoStack.popLast() else { return }
+        undoStack.append(document())
+        restoring = true
+        install(value)
+        restoring = false
+    }
+
+    func install(_ recipe: ProcessingRecipe, origin:SettingOrigin? = nil) {
         let media = activeMediaID
         activeMediaID = nil
         restore(recipe)
         inactiveProfile = recipe.inactiveProfile
         development = recipe.writer
         activeMediaID = media
-        saveRecipe()
+        saveRecipe(origin:origin)
     }
 
-    private func saveRecipe() {
+    private func saveRecipe(origin:SettingOrigin? = nil) {
         guard let activeMediaID else { return }
+        if !restoring, let old = previous, old != document() {
+            undoStack.append(old)
+            if undoStack.count > 40 { undoStack.removeFirst() }
+            redoStack.removeAll()
+            let value = origin ?? .explicit
+            if old.exportEngine != exportEngine { origins["engine"] = value }
+            if old.codec != codec { origins["codec"] = value }
+            if old.start != start || old.end != end { origins["trim"] = value }
+            if old.crop != crop || old.cropPosition != cropPosition { origins["geometry"] = value }
+            if old.effects != effects || old.bypass != bypass { origins["effects"] = value }
+            if old.writer != development { origins["writer"] = value }
+            if old.ffmpeg != ffmpeg { origins["options"] = value }
+            if old.ffmpeg.colorPolicy != ffmpeg.colorPolicy { origins["color"] = value }
+            if old.writer?.rate != development?.rate || old.ffmpeg.timingPolicy != ffmpeg.timingPolicy { origins["timing"] = value }
+        }
+        previous = document()
         var recipe = document()
         recipe.writer = nil // session overrides travel in explicit JSON only
         guard let data = try? JSONEncoder().encode(recipe) else { return }

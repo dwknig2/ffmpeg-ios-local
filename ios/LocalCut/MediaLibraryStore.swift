@@ -111,7 +111,7 @@ final class MediaLibraryStore {
         sourceDescriptor = nil
         inspectionProgress = 0
         inspectionStatus = compatibility ? "Inspecting original with FFprobe…" : "Inspecting original with Apple…"
-        inspection = Task { [weak self] in
+        inspection = Task(priority: .utility) { [weak self] in
             defer {
                 if self?.inspectionID == id {
                     self?.inspectionProgress = nil

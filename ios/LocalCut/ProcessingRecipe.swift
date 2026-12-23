@@ -9,23 +9,38 @@ struct FilterStep: Codable, Equatable, Identifiable, Sendable {
 }
 
 struct FilterDefinition: Codable, Sendable, Identifiable {
-    enum Kind: String, Codable { case scalar, integer, toggle, angle, position, vector, color, image, unsupported }
+    enum Kind: String, Codable { case scalar, integer, toggle, angle, position, vector, color, image, affine, distance, unsupported }
     struct Input: Codable, Identifiable {
         let id: String
         let kind: Kind
         let type: String
+        let nativeClass: String
+        let units: String
         let initial: [Double]
         let min, max, sliderMin, sliderMax: Double?
     }
     let id: String
     let title: String
+    let categories: [String]
+    let summary: String
+    let adapter: String
+    let framework: String
+    let extent: String
+    let classification: String
+    let preview: Bool
+    let export: Bool
+    let requirements: [String]
     let inputs: [Input]
     let limitation: String?
     var status: String { limitation ?? "Experimental · fixed canvas" }
 }
 
 /// Portable document. Preserve v1 per-media keys and restore their inactive profile.
-struct ProcessingRecipe: Codable, Sendable {
+enum SettingOrigin: String, Codable, Sendable {
+    case source, appDefault, resolved, explicit, imported, assistant
+}
+
+struct ProcessingRecipe: Codable, Sendable, Equatable {
     var version: Int? = 2
     var start, end: Double
     var crop: CropMode
@@ -35,6 +50,16 @@ struct ProcessingRecipe: Codable, Sendable {
     var inactiveProfile: EngineProfile?
     var effects: [FilterStep]?
     var writer: DevelopmentSettings?
+    var bypass: Bool?
+    var origins: [String:SettingOrigin]?
+    var wholeSource: Bool?
+
+    func rebased(to duration:Double) -> Self {
+        var copy = self
+        if wholeSource == true && start == 0 { copy.end = duration }
+        return copy
+    }
+
 
     static func read(_ data: Data) throws -> Self {
         guard data.count <= 524288 else { throw StudioError.message("Recipe exceeds 512 KiB.") }

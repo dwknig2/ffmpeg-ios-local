@@ -99,7 +99,7 @@ final class LivePreviewCoordinator {
             options: project.ffmpeg
         )
         settings.outputWidth = project.development?.outputWidth ?? 0
-        settings.effects = project.effects
+        settings.effects = project.bypass ? [] : project.effects
         return settings
     }
 
@@ -160,6 +160,7 @@ final class LivePreviewCoordinator {
         label = "Updating live preview…"
         updateTask = Task { @MainActor [weak self] in
             do {
+                try await Task.sleep(for:.milliseconds(110))
                 let composition = try await Self.makeComposition(asset: asset, settings: settings)
                 try Task.checkCancellation()
                 guard let self, self.updateToken == token else { return }

@@ -97,6 +97,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
         let crop: CropMode
         let cropPosition: Double
         let options: FFmpegOptions
+        let requested: ProcessingRecipe?
         let keyInterval: Int?
         let effects: [FilterStep]?
         let motion: MotionSettings?
@@ -128,7 +129,8 @@ struct RenderJob: Identifiable, Sendable, Codable {
                 #endif
             }
             keyInterval = writer == nil ? nil : project.development?.keyInterval
-            effects = project.effects
+            requested = project.document()
+            effects = project.bypass ? [] : project.effects
             writerTrial = writer
             motion = writer != nil && settings.rate != nil ? project.development?.motion ?? MotionSettings() : nil
             engine = settings.engine

@@ -97,7 +97,8 @@ struct ConsolePanel: View {
         return "\(recipe.exportEngine) · \(mode) · audio \(audio) · timing \(timing) · \(recipe.effects?.count ?? 0) effects · \(recipe.start)–\(recipe.end) s"
     }
 
-    private func review(_ recipe:ProcessingRecipe) throws {
+    private func review(_ incoming:ProcessingRecipe) throws {
+        let recipe = incoming.rebased(to:studio.editProject.duration)
         _ = try ProcessingAPI.plan(recipe,studio:studio)
         selection = studio.libraryStore.currentSelection
         pending = recipe
@@ -110,7 +111,7 @@ struct ConsolePanel: View {
                 throw StudioError.message("Source changed or busy.")
             }
             _ = try ProcessingAPI.plan(recipe,studio:studio)
-            studio.editProject.install(recipe)
+            studio.editProject.install(recipe,origin:.imported)
             output = "Applied. " + summary(recipe)
         } catch { output = error.localizedDescription }
     }

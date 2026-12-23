@@ -91,7 +91,7 @@ enum NativeOutput {
         else if !p.hasSavedRecipe { let defaults = choices.defaults(for:"Apple"); p.exportEngine = "Apple"; p.activate(defaults) }
         guard p.exportEngine == "Apple", !choices.canRender, !choices.hasAudio,
               let candidate = try? resolve(choices), candidate.changes.isEmpty else { return }
-        p.install(candidate.recipe)
+        p.install(candidate.recipe,origin:.resolved)
     }
 }
 
@@ -131,7 +131,7 @@ struct OutputActions: View {
         .confirmationDialog("Apply these changes?",isPresented:Binding(get:{pending != nil},set:{ if !$0 { pending = nil } }),
                             titleVisibility:.visible,presenting:pending) { item in
             Button("Apply changes") {
-                if item.selection == capabilities.evidence?.source.selection { choices.project.install(item.recipe) }
+                if item.selection == capabilities.evidence?.source.selection { choices.project.install(item.recipe,origin:.resolved) }
             }
             Button("Cancel",role:.cancel) {}
         } message: { item in Text(item.changes.joined(separator:"\n")) }
@@ -148,7 +148,7 @@ struct OutputActions: View {
     private func choose(_ make:() throws -> NativeOutput.Proposal) {
         do {
             let item = try make()
-            if item.changes.isEmpty { choices.project.install(item.recipe) }
+            if item.changes.isEmpty { choices.project.install(item.recipe,origin:.resolved) }
             else { pending = item }
         } catch { issue = error.localizedDescription }
     }

@@ -13,13 +13,14 @@ struct ExportPanel: View {
 
     var body: some View {
         Section {
-            NavigationLink("Developer mode") {
+            OutputActions(capabilities:capabilities)
+            NavigationLink("Detailed output settings") {
                 DevelopmentPanel(project: project, capabilities: capabilities)
             }.accessibilityIdentifier("developmentControls")
             if let dev = project.development {
                 Text("Apple · video only · " + dev.mode.rawValue)
                 Text(dev.rate.map { "CFR " + $0.description } ?? "Preserve source timestamps")
-                Button("Restore Apple preset") { project.development = nil }
+                if dev.rate != nil { Text(dev.motion.method.rawValue) }
             }
         }.disabled(isExporting || choices.evidence == nil)
         if project.development == nil {

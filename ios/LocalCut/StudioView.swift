@@ -214,7 +214,7 @@ struct StudioView: View {
         case .captions: return !choices.hasAudio || busy
         case .export: return false
         case .crop: return busy || !choices.canCrop(.original)
-        case .audio: return busy || !choices.hasAudio || choices.expert || !choices.canRender
+        case .audio: return busy || !choices.hasAudio || choices.expert
         case .color: return busy || !choices.allows(\.brightness, 0.1)
         case .cleanup: return busy || !choices.allows(\.sharpen, 0.5)
         case .assistant: return busy || choices.expert
@@ -259,6 +259,7 @@ struct StudioView: View {
                 case .audio:
                     Form {
                         engineNotice
+                        OutputActions(capabilities:composition.capabilities)
                         AudioPanel(
                             project: composition.editProject, choices: choices,
                             exportEngine: composition.editProject.exportEngine,
@@ -305,7 +306,7 @@ struct StudioView: View {
                 Button("Reset to Defaults", role: .destructive) { composition.resetEdits() }
                 Button("Cancel", role: .cancel) { }
             } message: {
-                Text("Restores full trim, original crop and defaults for this engine. Other engine settings stay saved. \(choices.resetProfile.summary)")
+                Text("Restores full trim, original crop and source-aware Apple defaults. Clears the effect stack.")
             }
         }
         .presentationDetents(selected == .console || selected == .export || selected == .assistant || selected == .captions ? [.large] : [.medium, .large])
@@ -337,9 +338,6 @@ struct StudioView: View {
                 onTestRender: renderTestPreview,
                 onExport: { Task { await composition.renderCoordinator.export(test: false) } }
             )
-            Section("Advanced · compatibility") {
-                EnginePicker(capabilities:composition.capabilities).disabled(busy)
-            }
             if let result = composition.renderCoordinator.result {
                 Section("Rendered result") {
                     Button { composition.playback.select(.output); composition.playback.play(); panel = nil } label: { Label("Watch result", systemImage: "play.rectangle") }
@@ -367,7 +365,10 @@ struct StudioView: View {
                     ShareLink("Share performance", item:String(decoding:data,as:UTF8.self))
                 }
             }
-            if composition.editProject.development == nil { advancedFFmpegControls.disabled(busy) }
+            Section("Advanced · compatibility") {
+                EnginePicker(capabilities:composition.capabilities).disabled(busy)
+            }
+            if composition.editProject.exportEngine == "FFmpeg" { advancedFFmpegControls.disabled(busy) }
         }
     }
 

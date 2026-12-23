@@ -48,8 +48,8 @@ final class DevelopmentTests: XCTestCase {
             return true
         }
         guard tap(app.buttons["Open VFR example"]), tap(app.buttons["Export"]),
-              tap(app.descendants(matching: .any)["developmentControls"].firstMatch),
-              tap(app.buttons["enableNativeWriter"]) else { return }
+              tap(app.descendants(matching: .any)["developmentControls"].firstMatch) else { return }
+        if app.buttons["enableNativeWriter"].exists { guard tap(app.buttons["enableNativeWriter"]) else { return } }
         let writer = app.descendants(matching: .any)["nativeWriter"].firstMatch
         guard tap(writer) else { return }
         XCTAssertTrue(app.buttons["HEVC Main10 · PQ"].waitForExistence(timeout: 10))

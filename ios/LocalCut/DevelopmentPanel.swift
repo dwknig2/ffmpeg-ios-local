@@ -79,7 +79,7 @@ struct DevelopmentPanel: View {
                     } else if current.mode == .copy {
                         Text("Remux full-range AVC without re-encoding. No bitrate or quality change.")
                     }
-                    Text("No audio, effects or resizing. Use upright video with zero start. Main10 and range modes require the entire constant-rate clip without supplemental HDR metadata.").font(.caption)
+                    Text("Video only. Limited AVC supports native adjustments and the effect stack. Use upright video with zero start. Main10 and range modes require the entire constant-rate clip without supplemental HDR metadata.").font(.caption)
                 }
                 Section("Timing") {
                     Picker("Presentation", selection: Binding(
@@ -146,7 +146,7 @@ struct DevelopmentPanel: View {
                 Text("Input-rate reinterpretation replaces timestamps and is separate from interpolation. Retaining audio, rotated input, dynamic HDR and ML restoration are unavailable here.")
             }
         }
-        .navigationTitle("Developer mode")
+        .navigationTitle("Output settings")
         .onAppear { syncTrim() }
     }
 

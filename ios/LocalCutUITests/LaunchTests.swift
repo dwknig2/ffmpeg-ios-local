@@ -5,17 +5,26 @@ final class LaunchTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-exercise-editor"]
         app.launch()
+        let export = app.buttons["Export"]
+        XCTAssertTrue(export.waitForExistence(timeout:60))
+        export.tap()
+        app.swipeUp()
         let engine = app.descendants(matching: .any)["processingEngine"].firstMatch
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true"), object: engine)
         guard XCTWaiter.wait(for: [ready], timeout: 60) == .completed else {
             return XCTFail("Source evidence unavailable")
         }
+        XCTAssertEqual(engine.value as? String, "Apple")
+        engine.tap()
+        app.buttons["Switch to FFmpeg"].tap()
+        if app.buttons["Use FFmpeg"].exists { app.buttons["Use FFmpeg"].tap() }
+        XCTAssertEqual(engine.value as? String, "FFmpeg")
         engine.tap()
         let apple = app.buttons["Switch to Apple"]
         guard apple.waitForExistence(timeout: 10) else { return XCTFail("Apple should accept this H.264 CFR fixture") }
         apple.tap()
         XCTAssertEqual(engine.value as? String, "Apple")
-        app.buttons["Export"].tap()
+        app.swipeDown()
         let render = app.buttons["Export selected range"]
         XCTAssertTrue(render.waitForExistence(timeout: 10))
         XCTAssertTrue(render.isEnabled)

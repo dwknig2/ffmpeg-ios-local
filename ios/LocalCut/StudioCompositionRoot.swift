@@ -114,7 +114,7 @@ final class StudioCompositionRoot {
     func resetEdits() {
         guard libraryStore.isLoaded && !renderCoordinator.isExporting && !renderCoordinator.isInspecting else { return }
         guard capabilities.evidence != nil else { return }
-        editProject.activate(capabilities.choices.resetProfile, reset: true)
+        NativeOutput.configure(capabilities.choices,reset:true)
         livePreview.refresh()
     }
     func generateCaptions() async {

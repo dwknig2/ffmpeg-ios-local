@@ -15,6 +15,7 @@ struct EffectsPanel: View {
     var body: some View {
         List {
             Section {
+                OutputActions(capabilities:studio.capabilities)
                 HStack {
                     Button("Before") { show(true) }
                     Spacer()

@@ -1,6 +1,8 @@
 # Local Cut — rebuild handoff
 
-## Current checkpoint · Build 31
+## Current checkpoint · Build 31.7
+
+Automated candidate `770fd08ba844d6913e2155da35e49df4788bddff` passed [run 51265089021](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/51265089021). [Unsigned ARM64](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/51265089021/artifacts/17635253440) · extracted SHA-256 `43322b9b1f416ee4d26d12ed9641589ed996dd1659b12a618c8b2684c413bcfe`. 183 unit passes, one model skip, 9 UI passes, 4 Release repeats. Start with [device evaluation](docs/BUILD-31.md#physical-evaluation), [commands and Files](docs/CONSOLE-31.md) and [runtime inventory](docs/RUNTIME-31.md). Physical acceptance pending. Check long-clip inspection QoS, generated control ergonomics and decoded output on actual hardware. Keep PR #6 draft with the conflicting rewrite/from-feature-request base unchanged.
 
 [Architecture Baseline 1.2](docs/ARCHITECTURE-BASELINE-1.2.md) now governs. Read [Build 31](docs/BUILD-31.md) and AGENTS.md. Build 30 passed automation but its physical evaluation was interrupted by the usability failure. Do not restore mandatory engine selection. Apple is the default, with FFmpeg preserved under advanced compatibility. Keep development functionality in Release, including partial experiments. Build 28 remains physically accepted. Preserve Build 18 and v0.2.1 Build 4.
 

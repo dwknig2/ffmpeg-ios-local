@@ -15,3 +15,28 @@ Started from the owner's quick looks and selective reset at d8c4c77dded8d62d14d8
 - `a8286c1e0558e06d49360ed5207d8d7c63ee0ef5` 31G.1 isolate early development candidate 31.1 and test dependency review, cancellation and retry
 - `79143c3fd1f5454f59b735a66fa28d2bc582977a` 31G.2 add origin tracking, bounded undo and redo, bypass, favorites and typed affine and generator adapters
 - `2a0a8d657ef97636396cfc2f6c698e83eb7ea9c5` 31G.3 add structured jobs, script transactions, VT probes and synchronized frame analysis
+- `9eed0f8964ff72d5e3b011c23063511fac99e3ad` architecture checkpoint and working agreement
+- `ff9d9fb94f712f133a462bd1fe8ef4d6b641f1ad` 31H cross-recording, frame study, transaction and Release UI coverage
+- `ea094e377ebae621c987f7fb6d56379d93d6056e` 31.3 custom writer grids, reviewed repairs, Files workspace and examples
+- `7d6a2a971d86cdc60341a90e3298777864fcbc14` 31.4 motion threshold controls, encoder reordering requests and executable examples
+
+## Use it
+
+[Capability inventory, registry and limitations](RUNTIME-31.md) · [Console and external automation](CONSOLE-31.md) · [Recipe schema](RECIPE-31.schema.json) · [Request schema](JOB-31.schema.json) · [Reference files](examples/31)
+
+Start with Open VFR example. Use Effects or Console and then Export. Motion, quality & audio opens native choices with related controls resolved together. Silent compatible VFR can use the AVC writer directly. For sound and irregular timing, choose explicitly between a compatible preset clock and video-only preservation. Inspect the plan before running. The advanced compatibility picker still offers the frozen legacy path. Runtime effects need a native adapter. Bypass explicitly to compare with legacy.
+
+## Physical evaluation
+
+1. Keep Build 28 and a copy of your project data. Check the candidate version, device, OS, thermal state and free space. Use a copy of a short recording. Save its digest.
+2. Open the VFR example. Search for CIExposureAdjust in Effects, check its metadata, add it and set inputEV to −2. In Console read `get 1 inputEV`. Set it to −1. Verify the generated slider changed. Add CIColorControls with inputSaturation=0.1. Move, duplicate, disable, undo, redo, reset a parameter and re-enable. Check global bypass.
+3. Use Before and After. Inspect the same PTS with wipe, difference, edge and pair modes. Zoom and pan a textured region. Capture a snapshot. Check short-loop playback. Record any preview mismatch. Recheck after changing preview size.
+4. Restore the two-step stack, darken by two stops, validate and export. Check visibly darker and desaturated output. Compare decoded frames at matching timestamps and inspect the digest and report. The actual saved video must show the change. Verify the original and a prior successful export are intact.
+5. Save JSON and a preset. Clear the stack, restore JSON, then apply it to another compatible recording. Import lowlight.txt and test transaction rollback with an invalid key. Try a missing filter in a copy of the JSON. Confirm repair retains it disabled, other steps survive and no job starts automatically.
+6. Import the example validation and execution requests. Confirm review and cancellation work before applying. Save a result and match request, job and output digest. Save a workspace and inspect the files externally. Confirm there are no copied recordings or private databases.
+7. Select a clip with audio. Request motion and check the combined audio, codec and timing changes. Cancel once and check prior settings. Try an explicit custom grid, adaptive thresholds, Lanczos and keyframe interval on suitable AVC. Verify frame provenance. Try a rejected combination, cancel a long render during validation and retry. Confirm no stale publication.
+8. Repeat normal H.264, accepted HEVC Main, FFmpeg compatibility, VFR, HDR trials, captions, AirPlay, PiP and independent display checks. Run a sustained low-light Android recording. Log processor failures, memory, heat, preview latency and cancellation response. Record device observations separately from automation.
+
+## Roadmap
+
+Prioritize device findings and usability. Measure representative filters on long footage before changing preview caching. Add typed LUT and auxiliary-file adapters, session-specific encoder controls and native PCM processing as demand warrants. Validate any broader HDR surface separately. Keep LCUT-011 evidence work independent. A future worker requires durable ownership transfer and single-writer publication before any entitlement change.

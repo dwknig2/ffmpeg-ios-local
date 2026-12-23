@@ -54,6 +54,21 @@ final class PlatformTests: XCTestCase {
         await studio.importFile(url)
         await studio.capabilities.waitForChecks()
         XCTAssertEqual(project.exportEngine,"Apple")
+        func example(_ name:String,_ type:String) throws -> Data {
+            try Data(contentsOf:XCTUnwrap(Bundle(for:Self.self).url(forResource:name,withExtension:type)))
+        }
+        let demo = try ProcessingRecipe.read(example("lowlight","json")).rebased(to:project.duration)
+        _ = try ProcessingAPI.plan(demo,studio:studio)
+        let steps = try ProcessingAPI.transaction(String(decoding:example("lowlight","txt"),as:UTF8.self)
+            .split(whereSeparator: \.isNewline).dropFirst().dropLast().map(String.init),initial:[])
+        XCTAssertEqual(steps.map(\.name),demo.effects?.map(\.name))
+        XCTAssertEqual(steps.map(\.values),demo.effects?.map(\.values))
+        let execution = try WorkflowRequest.decode(example("pipeline.execute","json"))
+        XCTAssertEqual(execution.recipe?.effects,demo.effects)
+        var thresholds = MotionSettings(method:.adaptive,cutLimit:32,confidencePercent:60,occlusionLimit:26)
+        XCTAssertNoThrow(try thresholds.validate())
+        thresholds.confidencePercent = -1
+        XCTAssertThrowsError(try thresholds.validate())
         _ = try ProcessingAPI.run("ci add CIExposureAdjust inputEV=-1",studio:studio)
         XCTAssertEqual(project.effects.first?.values["inputEV"],[-1])
         project.effects[0].values["inputEV"] = [-2]

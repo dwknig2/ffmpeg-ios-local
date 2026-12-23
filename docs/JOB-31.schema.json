@@ -1,0 +1,50 @@
+{
+  "type": "object",
+  "required": [
+    "version",
+    "id",
+    "method"
+  ],
+  "properties": {
+    "version": {
+      "enum": [
+        1
+      ]
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "method": {
+      "enum": [
+        "capabilities.list",
+        "operation.describe",
+        "media.inspect",
+        "media.analyze",
+        "recipe.create",
+        "recipe.import",
+        "recipe.export",
+        "pipeline.validate",
+        "pipeline.resolve",
+        "pipeline.preview",
+        "pipeline.compare",
+        "pipeline.execute",
+        "job.status",
+        "job.cancel",
+        "job.result"
+      ]
+    },
+    "operation": {
+      "type": "string"
+    },
+    "target": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "recipe": {
+      "$ref": "RECIPE-31.schema.json"
+    }
+  },
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

@@ -39,6 +39,7 @@ struct OperationGraph: Codable, Sendable, Equatable {
     }
     let writerTrial: WriterTrial.Control?
     let keyInterval: Int?
+    let allowReordering:Bool?
     let motion: MotionSettings?
     let version: Int
     let nodes: [Node]
@@ -54,7 +55,16 @@ struct OperationGraph: Codable, Sendable, Equatable {
     init(recipe: RenderJob.Recipe, test: Bool) throws {
         writerTrial = recipe.writerTrial
         keyInterval = recipe.keyInterval
+        allowReordering = recipe.allowReordering
+        if recipe.allowReordering == true && (recipe.writerTrial == nil || recipe.writerTrial?.experiment != nil) {
+            throw StudioError.message("Frame reordering needs the AVC SDR writer. Clear the encoder override or select AVC.")
+        }
         motion = recipe.motion
+        try motion?.validate()
+        if writerTrial != nil, let request = recipe.requested?.writer,
+           request.rate == nil && request.motion.method != .duplicate {
+            throw StudioError.message("Choose a CFR grid for interpolation or clear the interpolation method.")
+        }
         let effects = recipe.effects ?? []
         version = effects.isEmpty && keyInterval == nil && writerTrial == nil ? 1 : 2
         if !effects.isEmpty {

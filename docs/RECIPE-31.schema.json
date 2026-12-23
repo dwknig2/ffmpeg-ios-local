@@ -1,0 +1,388 @@
+{
+  "type": "object",
+  "required": [
+    "start",
+    "end",
+    "crop",
+    "cropPosition",
+    "codec",
+    "exportEngine",
+    "ffmpeg"
+  ],
+  "properties": {
+    "version": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "start": {
+      "type": "number",
+      "minimum": 0
+    },
+    "end": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "crop": {
+      "enum": [
+        "Original",
+        "16:9",
+        "9:16",
+        "Square"
+      ]
+    },
+    "cropPosition": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "codec": {
+      "enum": [
+        "H.264",
+        "HEVC"
+      ]
+    },
+    "exportEngine": {
+      "enum": [
+        "Apple",
+        "FFmpeg"
+      ]
+    },
+    "ffmpeg": {
+      "$ref": "#/$defs/options"
+    },
+    "inactiveProfile": {
+      "type": "object",
+      "required": [
+        "engine",
+        "codec",
+        "options"
+      ],
+      "properties": {
+        "engine": {
+          "enum": [
+            "Apple",
+            "FFmpeg"
+          ]
+        },
+        "codec": {
+          "type": "string"
+        },
+        "options": {
+          "$ref": "#/$defs/options"
+        }
+      },
+      "additionalProperties": false
+    },
+    "effects": {
+      "type": "array",
+      "maxItems": 24,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "id",
+          "enabled",
+          "values"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              "minItems": 1,
+              "maxItems": 16
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "writer": {
+      "type": "object",
+      "required": [
+        "mode",
+        "quality",
+        "kbps",
+        "motion"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "AVC · quality tier",
+            "AVC · average bitrate",
+            "HEVC Main10 · SDR",
+            "HEVC Main10 · PQ",
+            "HEVC Main10 · HLG",
+            "AVC · copy full range",
+            "AVC · full to limited",
+            "PQ to SDR · Reinhard",
+            "AVC · known range failure"
+          ]
+        },
+        "quality": {
+          "enum": [
+            "compact",
+            "balanced",
+            "detail"
+          ]
+        },
+        "kbps": {
+          "type": "string"
+        },
+        "rate": {
+          "type": "object",
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "properties": {
+            "numerator": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "denominator": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "motion": {
+          "type": "object",
+          "required": [
+            "method",
+            "gapMS"
+          ],
+          "properties": {
+            "method": {
+              "enum": [
+                "Frame duplication",
+                "Frame blending",
+                "VideoToolbox interpolation",
+                "Vision flow + Metal",
+                "Adaptive block motion"
+              ]
+            },
+            "gapMS": {
+              "type": "integer",
+              "minimum": 25,
+              "maximum": 500
+            },
+            "cutLimit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 255
+            },
+            "confidencePercent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "occlusionLimit": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          },
+          "additionalProperties": false
+        },
+        "outputWidth": {
+          "type": "integer"
+        },
+        "keyInterval": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600
+        },
+        "allowReordering": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "bypass": {
+      "type": "boolean"
+    },
+    "wholeSource": {
+      "type": "boolean"
+    },
+    "origins": {
+      "type": "object",
+      "additionalProperties": {
+        "enum": [
+          "source",
+          "appDefault",
+          "resolved",
+          "explicit",
+          "imported",
+          "assistant"
+        ]
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "options": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "codec": {
+          "type": "string"
+        },
+        "encoder": {
+          "type": "string"
+        },
+        "crf": {
+          "type": "number"
+        },
+        "preset": {
+          "type": "string"
+        },
+        "bitrate": {
+          "type": "number"
+        },
+        "rateControl": {
+          "type": "string"
+        },
+        "threads": {
+          "type": "integer"
+        },
+        "denoise": {
+          "type": "string"
+        },
+        "strength": {
+          "type": "number"
+        },
+        "temporalWindow": {
+          "type": "integer"
+        },
+        "deinterlace": {
+          "type": "string"
+        },
+        "deblock": {
+          "type": "boolean"
+        },
+        "deband": {
+          "type": "boolean"
+        },
+        "deflicker": {
+          "type": "boolean"
+        },
+        "stabilize": {
+          "type": "boolean"
+        },
+        "brightness": {
+          "type": "number"
+        },
+        "contrast": {
+          "type": "number"
+        },
+        "gamma": {
+          "type": "number"
+        },
+        "saturation": {
+          "type": "number"
+        },
+        "sharpen": {
+          "type": "number"
+        },
+        "width": {
+          "type": "integer"
+        },
+        "scaleFilter": {
+          "type": "string"
+        },
+        "fps": {
+          "type": "integer"
+        },
+        "colorPolicy": {
+          "enum": [
+            "Preserve source color",
+            "Rec.709 SDR",
+            "Interpret unknown as Rec.709 SDR",
+            "PQ to SDR · 1000 nit Reinhard",
+            "BT.2020 PQ · HEVC Main10",
+            "BT.2020 HLG · HEVC Main10"
+          ]
+        },
+        "fractionalRate": {
+          "type": "object",
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "properties": {
+            "numerator": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "denominator": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "rotation": {
+          "type": "string"
+        },
+        "flip": {
+          "type": "string"
+        },
+        "audio": {
+          "type": "string"
+        },
+        "audioBitrate": {
+          "type": "integer"
+        },
+        "audioDenoise": {
+          "type": "boolean"
+        },
+        "audioNoiseReduction": {
+          "type": "number"
+        },
+        "volume": {
+          "type": "number"
+        },
+        "normalize": {
+          "type": "boolean"
+        },
+        "channels": {
+          "type": "integer"
+        },
+        "stripMetadata": {
+          "type": "boolean"
+        },
+        "customInput": {
+          "type": "string"
+        },
+        "custom": {
+          "type": "string"
+        },
+        "useCustom": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local Cut portable recipe v2 and legacy input"
+}

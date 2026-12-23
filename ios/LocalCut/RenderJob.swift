@@ -99,6 +99,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
         let options: FFmpegOptions
         let requested: ProcessingRecipe?
         let keyInterval: Int?
+        let allowReordering:Bool?
         let effects: [FilterStep]?
         let motion: MotionSettings?
         var timingPolicy: TimingPolicy {
@@ -129,7 +130,10 @@ struct RenderJob: Identifiable, Sendable, Codable {
                 #endif
             }
             keyInterval = writer == nil ? nil : project.development?.keyInterval
-            requested = project.document()
+            allowReordering = writer == nil ? nil : project.development?.allowReordering
+            var active = project.document()
+            active.inactiveProfile = nil
+            requested = active
             effects = project.bypass ? [] : project.effects
             writerTrial = writer
             motion = writer != nil && settings.rate != nil ? project.development?.motion ?? MotionSettings() : nil

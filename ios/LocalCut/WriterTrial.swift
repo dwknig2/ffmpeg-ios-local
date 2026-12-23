@@ -124,7 +124,7 @@ enum WriterTrial {
                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
             AVVideoCompressionPropertiesKey: [
                 AVVideoProfileLevelKey: kVTProfileLevel_H264_High_AutoLevel as String,
-                AVVideoAverageBitRateKey: bps, AVVideoAllowFrameReorderingKey: false]
+                AVVideoAverageBitRateKey: bps, AVVideoAllowFrameReorderingKey: job.recipe.allowReordering ?? false]
         ]
         if let interval = job.recipe.keyInterval, var compression = settings[AVVideoCompressionPropertiesKey] as? [String:Any] {
             compression[AVVideoMaxKeyFrameIntervalKey] = interval

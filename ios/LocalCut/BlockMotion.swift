@@ -33,7 +33,7 @@ struct BlockMotion {
         }
     }
 
-    static func isCut(_ first: CVPixelBuffer, _ next: CVPixelBuffer) throws -> Bool {
+    static func isCut(_ first: CVPixelBuffer, _ next: CVPixelBuffer, limit:Int = 58) throws -> Bool {
         try lock(first); defer { CVPixelBufferUnlockBaseAddress(first, .readOnly) }
         try lock(next); defer { CVPixelBufferUnlockBaseAddress(next, .readOnly) }
         let a = try Plane(first,0), b = try Plane(next,0)
@@ -47,7 +47,7 @@ struct BlockMotion {
                 distance += abs(u-v); n += 1
             }
         }
-        return distance > n*58 || (distance > n*19 && hist.reduce(0) { $0+abs($1) } > n)
+        return distance > n*limit || (distance > n*(limit/3) && hist.reduce(0) { $0+abs($1) } > n)
     }
 
     init(_ first: CVPixelBuffer, _ next: CVPixelBuffer, estimate: Bool) throws {
@@ -90,7 +90,7 @@ struct BlockMotion {
         confidence = sum / Double(max(tiles.count,1))
     }
 
-    func synthesize(_ first: CVPixelBuffer, _ next: CVPixelBuffer, _ out: CVPixelBuffer, phase: Double) throws {
+    func synthesize(_ first: CVPixelBuffer, _ next: CVPixelBuffer, _ out: CVPixelBuffer, phase: Double, confidenceFloor:Double = 0.35, occlusion:Int = 36) throws {
         try Self.lock(first); defer { CVPixelBufferUnlockBaseAddress(first,.readOnly) }
         try Self.lock(next); defer { CVPixelBufferUnlockBaseAddress(next,.readOnly) }
         try Self.lock(out, []); defer { CVPixelBufferUnlockBaseAddress(out,[]) }
@@ -110,7 +110,7 @@ struct BlockMotion {
                     let by = y + Int((Double(tile.dy)*(1-phase)/Double(step)).rounded())
                     let u = a.value(ax,ay), v = b.value(bx,by)
                     let invalid = ax < 0 || bx < 0 || ay < 0 || by < 0 || ax >= a.width || bx >= a.width || ay >= a.height || by >= a.height
-                    let blocked = !field.isEmpty && (invalid || tile.weight < 0.35 || abs(u-v) > 36)
+                    let blocked = !field.isEmpty && (invalid || tile.weight < confidenceFloor || abs(u-v) > occlusion)
                     let code = blocked ? (phase < 0.5 ? a.value(x,y) : b.value(x,y)) : Int((Double(u)+Double(v-u)*phase).rounded())
                     dest.base.storeBytes(of: UInt8(code), toByteOffset: y*dest.strideBytes+x, as: UInt8.self)
                 }

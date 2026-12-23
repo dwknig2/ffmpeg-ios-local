@@ -22,6 +22,7 @@ struct DevelopmentSettings: Equatable, Codable, Sendable {
     var motion = MotionSettings()
     var outputWidth: Int?
     var keyInterval: Int?
+    var allowReordering:Bool?
 
     var control: WriterTrial.Control {
         let bits = Int(kbps).flatMap { (64...80_000).contains($0) ? $0 * 1000 : nil } ?? 0
@@ -59,6 +60,22 @@ struct DevelopmentPanel: View {
     private var settings: Binding<DevelopmentSettings> {
         Binding(get: { project.development ?? DevelopmentSettings() },
                 set: { project.development = $0 })
+    }
+
+    private func thresholds(_ current:MotionSettings) -> some View {
+        Section {
+            Stepper("Cut luma delta · \(current.cutLimit ?? 58)",value:Binding(
+                get:{current.cutLimit ?? 58},set:{project.development?.motion.cutLimit = $0}),in:1...255)
+            if current.method == .adaptive {
+                Stepper("Confidence floor · \(current.confidencePercent ?? 35)%",value:Binding(
+                    get:{current.confidencePercent ?? 35},set:{project.development?.motion.confidencePercent = $0}),in:0...100)
+                Stepper("Occlusion delta · \(current.occlusionLimit ?? 36)",value:Binding(
+                    get:{current.occlusionLimit ?? 36},set:{project.development?.motion.occlusionLimit = $0}),in:0...255)
+            }
+            Button("Reset motion thresholds") {
+                project.development?.motion = MotionSettings(method:current.method,gapMS:current.gapMS)
+            }
+        }
     }
 
     var body: some View {
@@ -117,12 +134,18 @@ struct DevelopmentPanel: View {
                         }
                         if !gridError.isEmpty { Text(gridError) }
                     }
+                    if current.rate == nil && current.motion.method != .duplicate {
+                        Button("Clear interpolation and preserve timestamps") {
+                            project.development?.motion = MotionSettings()
+                        }
+                    }
                     if current.rate != nil {
                         Picker("Between captures", selection: settings.motion.method) {
                             ForEach(MotionMethod.allCases, id: \.rawValue) { Text($0.rawValue).tag($0) }
                         }.accessibilityIdentifier("motionMethod")
                         if current.motion.method != .duplicate {
                             Stepper("Maximum gap · \(current.motion.gapMS) ms", value: settings.motion.gapMS, in: 25...500, step: 5)
+                            thresholds(current.motion)
                             Text("Experimental. Cuts, long gaps and the final tail hold the preceding capture. Adaptive checks forward and reverse block matches. Vision uses Metal and MPS. No automatic processor substitution.").font(.caption)
                         }
                     }
@@ -136,6 +159,8 @@ struct DevelopmentPanel: View {
                                 Text("\(w) px").tag(Optional(w))
                             }
                         }
+                        Toggle("Allow encoder frame reordering",isOn:Binding(
+                            get:{current.allowReordering ?? false},set:{project.development?.allowReordering = $0}))
                         Picker("Maximum keyframe interval",selection:settings.keyInterval) {
                             Text("Encoder default").tag(Int?.none)
                             ForEach([1,12,24,30,60,120,240],id:\.self) { n in
@@ -143,10 +168,11 @@ struct DevelopmentPanel: View {
                             }
                         }
                         Text("The encoder can insert earlier keyframes. Output height follows the source aspect, rounded to even pixels.").font(.caption)
-                    } else if current.outputWidth != nil || current.keyInterval != nil {
-                        Button("Clear AVC size and keyframe overrides") {
+                    } else if current.outputWidth != nil || current.keyInterval != nil || current.allowReordering == true {
+                        Button("Clear AVC size and frame overrides") {
                             project.development?.outputWidth = nil
                             project.development?.keyInterval = nil
+                            project.development?.allowReordering = nil
                         }
                     }
                     TextField("Start seconds", text: $start).keyboardType(.decimalPad)

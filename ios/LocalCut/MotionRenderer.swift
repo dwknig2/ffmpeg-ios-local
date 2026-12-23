@@ -25,6 +25,16 @@ enum MotionMethod: String, Codable, CaseIterable, Sendable {
 struct MotionSettings: Codable, Equatable, Sendable {
     var method: MotionMethod = .duplicate
     var gapMS = 125
+    var cutLimit:Int?
+    var confidencePercent:Int?
+    var occlusionLimit:Int?
+
+    func validate() throws {
+        guard (25...500).contains(gapMS), (1...255).contains(cutLimit ?? 58),
+              (0...100).contains(confidencePercent ?? 35), (0...255).contains(occlusionLimit ?? 36) else {
+            throw StudioError.message("Motion needs a 25–500 ms gap, 1–255 cut, 0–100% confidence and 0–255 occlusion threshold.")
+        }
+    }
 }
 
 struct MotionSummary: Codable, Sendable {
@@ -60,7 +70,8 @@ final class MotionRenderer {
     private var previousPair: CMTime?
 
     init(width: Int, height: Int, settings: MotionSettings, directory: URL? = nil) throws {
-        config = settings
+        try settings.validate()
+        self.config = settings
         let format = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         let attrs: [String:Any] = [kCVPixelBufferWidthKey as String: width,
             kCVPixelBufferHeightKey as String: height, kCVPixelBufferPixelFormatTypeKey as String: format,
@@ -128,7 +139,7 @@ final class MotionRenderer {
         if previousPair != left {
             previousPair = left
             blocks = nil
-            cut = try BlockMotion.isCut(a, b)
+            cut = try BlockMotion.isCut(a, b, limit:config.cutLimit ?? 58)
             metal?.resetPair()
         }
         if cut == true { return Picture(image: a, decision: "cutHold", confidence: 0) }
@@ -165,7 +176,7 @@ final class MotionRenderer {
         case .blend, .adaptive:
             if blocks == nil { blocks = try BlockMotion(a, b, estimate: config.method == .adaptive) }
             guard let blocks else { throw StudioError.message("Missing motion field.") }
-            try blocks.synthesize(a, b, out, phase: t)
+            try blocks.synthesize(a, b, out, phase: t, confidenceFloor:Double(config.confidencePercent ?? 35)/100, occlusion:config.occlusionLimit ?? 36)
             return Picture(image: out, decision: config.method.rawValue, confidence: config.method == .adaptive ? blocks.confidence : nil, generated: true)
         case .duplicate: throw StudioError.message("Unexpected duplication phase.")
         }

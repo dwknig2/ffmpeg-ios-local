@@ -2,8 +2,8 @@ import SwiftUI
 
 /// The editor may try an unqualified configuration. Its output must still
 /// satisfy the frozen contract. Never change mode based on an encoder result.
-struct DevelopmentSettings: Equatable, Sendable {
-    enum Mode: String, CaseIterable, Sendable {
+struct DevelopmentSettings: Equatable, Codable, Sendable {
+    enum Mode: String, Codable, CaseIterable, Sendable {
         case quality = "AVC · quality tier"
         case bitrate = "AVC · average bitrate"
         case main10 = "HEVC Main10 · SDR"

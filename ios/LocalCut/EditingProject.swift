@@ -25,6 +25,7 @@ struct EngineProfile: Codable, Sendable {
 final class EditingProject {
     // Experimental overrides belong only to this editor session. Never serialize
     // them into an existing per-media preset or another engine's parked profile.
+    var effects: [FilterStep] = [] { didSet { saveRecipe() } }
     var development: DevelopmentSettings?
     private(set) var duration: Double = 0
     var start = 0.0 { didSet { saveRecipe() } }
@@ -46,6 +47,7 @@ final class EditingProject {
         if next.engine != exportEngine || reset { development = nil }
         if next.engine != exportEngine { inactiveProfile = profile }
         if reset {
+            effects = []
             start = 0
             end = duration
             crop = .original
@@ -71,7 +73,7 @@ final class EditingProject {
         resetSettings()
 
         if let data = defaults.data(forKey: recipeKey(for: mediaID)),
-           let recipe = try? JSONDecoder().decode(EditRecipe.self, from: data) {
+           let recipe = try? ProcessingRecipe.read(data) {
             restore(recipe)
             hasSavedRecipe = true
             inactiveProfile = recipe.inactiveProfile
@@ -137,6 +139,7 @@ final class EditingProject {
 
     private func resetSettings() {
         development = nil
+        effects = []
         inactiveProfile = nil
         hasSavedRecipe = false
         start = 0
@@ -148,7 +151,8 @@ final class EditingProject {
         ffmpeg = FFmpegOptions()
     }
 
-    private func restore(_ recipe: EditRecipe) {
+    private func restore(_ recipe: ProcessingRecipe) {
+        effects = recipe.effects ?? []
         let minimumRange = min(0.1, duration)
         let restoredStart = min(max(0, recipe.start), max(0, duration - minimumRange))
         let restoredEnd = min(duration, max(restoredStart + minimumRange, recipe.end))
@@ -161,17 +165,25 @@ final class EditingProject {
         ffmpeg = recipe.ffmpeg
     }
 
+    func document() -> ProcessingRecipe {
+        ProcessingRecipe(start:start,end:end,crop:crop,cropPosition:cropPosition,codec:codec,
+            exportEngine:exportEngine,ffmpeg:ffmpeg,inactiveProfile:inactiveProfile,effects:effects,writer:development)
+    }
+
+    func install(_ recipe: ProcessingRecipe) {
+        let media = activeMediaID
+        activeMediaID = nil
+        restore(recipe)
+        inactiveProfile = recipe.inactiveProfile
+        development = recipe.writer
+        activeMediaID = media
+        saveRecipe()
+    }
+
     private func saveRecipe() {
         guard let activeMediaID else { return }
-        let recipe = EditRecipe(
-            start: start,
-            end: end,
-            crop: crop,
-            cropPosition: cropPosition,
-            codec: codec,
-            exportEngine: exportEngine,
-            ffmpeg: ffmpeg, inactiveProfile: inactiveProfile
-        )
+        var recipe = document()
+        recipe.writer = nil // session overrides travel in explicit JSON only
         guard let data = try? JSONEncoder().encode(recipe) else { return }
         defaults.set(data, forKey: recipeKey(for: activeMediaID))
         hasSavedRecipe = true
@@ -180,15 +192,4 @@ final class EditingProject {
     private func recipeKey(for mediaID: UUID) -> String {
         "LocalCut.editRecipe.v1.\(mediaID.uuidString)"
     }
-}
-
-private struct EditRecipe: Codable {
-    let start: Double
-    let end: Double
-    let crop: CropMode
-    let cropPosition: Double
-    let codec: String
-    let exportEngine: String
-    let ffmpeg: FFmpegOptions
-    let inactiveProfile: EngineProfile?
 }

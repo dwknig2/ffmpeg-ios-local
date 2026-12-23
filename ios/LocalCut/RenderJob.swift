@@ -97,6 +97,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
         let crop: CropMode
         let cropPosition: Double
         let options: FFmpegOptions
+        let effects: [FilterStep]?
         let motion: MotionSettings?
         var timingPolicy: TimingPolicy {
             if let motion, motion.method != .duplicate, case .constantRate(let rate) = options.timingPolicy {
@@ -121,6 +122,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
                 if writer == nil { writer = WriterTrial.control }
                 #endif
             }
+            effects = project.effects
             writerTrial = writer
             motion = writer != nil && settings.rate != nil ? project.development?.motion ?? MotionSettings() : nil
             engine = settings.engine

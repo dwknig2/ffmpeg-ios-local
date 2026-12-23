@@ -1,8 +1,12 @@
 # Local Cut — rebuild handoff
 
-## Current direction · Apple-native processing
+## Current checkpoint · Build 31
 
-[Architecture Baseline 1.1](docs/ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) governs new work. FFmpeg expansion is frozen immediately. Keep existing compatibility and regression paths. Add no FFmpeg dependencies, filters, processing paths or FFprobe requirements. New enhancements must use Apple frameworks. The target is independent iOS operation without a bundled FFmpeg stack.
+[Architecture Baseline 1.2](docs/ARCHITECTURE-BASELINE-1.2.md) now governs. Read [Build 31](docs/BUILD-31.md) and AGENTS.md. Build 30 passed automation but its physical evaluation was interrupted by the usability failure. Do not restore mandatory engine selection. Apple is the default, with FFmpeg preserved under advanced compatibility. Keep development functionality in Release, including partial experiments. Build 28 remains physically accepted. Preserve Build 18 and v0.2.1 Build 4.
+
+## Continuing direction · Apple-native processing
+
+[Architecture Baseline 1.1](docs/ARCHITECTURE-BASELINE-1.1.md#apple-native-direction) continues under 1.2. FFmpeg expansion is frozen immediately. Keep existing compatibility and regression paths. Add no FFmpeg dependencies, filters, processing paths or FFprobe requirements. New enhancements must use Apple frameworks. The target is independent iOS operation without a bundled FFmpeg stack.
 
 ## Build 30 · iOS 27 native motion and local restoration
 

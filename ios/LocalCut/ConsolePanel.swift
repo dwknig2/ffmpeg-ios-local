@@ -21,6 +21,7 @@ struct ConsolePanel: View {
     @State var importing = false
     @State var exporting = false
     @State var document: RecipeFile?
+    @State private var reviewWarning = ""
     @State var pending: ProcessingRecipe?
     @State var selection: MediaSelection?
     @State var name = ""
@@ -60,6 +61,8 @@ struct ConsolePanel: View {
                 Button("Save result JSON") { saveResult() }
             }
             Section("Files · recipe, job or text commands") {
+                WorkspaceExport(studio:studio,commands:command,output:$output)
+                Button("Clear frame render cache") { FrameStudy.context.clearCaches(); output = "Released reusable frame resources." }
                 Button("Save history") { saveJSON(history) }
                 Button("Save commands") { saveJSON(["commands":command]) }
                 Button("Save job request") {
@@ -125,6 +128,7 @@ struct ConsolePanel: View {
                     List {
                         Text("This replaces trim, crop, effects, engine, audio and writer settings. Review the complete proposal.")
                         Text(summary(pending))
+                        if !reviewWarning.isEmpty { Text(reviewWarning).foregroundStyle(.orange) }
                         if let request { Text(request.method.rawValue + " · " + request.id.uuidString) }
                         Button(request?.method == .execute ? "Apply and export" : "Apply request") { apply(pending) }
                         Button("Cancel",role:.cancel) { self.pending = nil }
@@ -144,7 +148,23 @@ struct ConsolePanel: View {
     }
 
     private func review(_ incoming:ProcessingRecipe) throws {
-        let recipe = incoming.rebased(to:studio.editProject.duration)
+        var recipe = incoming.rebased(to:studio.editProject.duration)
+        reviewWarning = ""
+        if let steps = recipe.effects {
+            var unsupported = [String]()
+            recipe.effects = steps.map { step in
+                do { try RuntimeFilters.validate([step]); return step }
+                catch {
+                    var disabled = step
+                    disabled.enabled = false
+                    unsupported.append(step.name + " · " + error.localizedDescription)
+                    return disabled
+                }
+            }
+            if !unsupported.isEmpty {
+                reviewWarning = "Review only. These operations will be retained disabled. No automatic export.\n" + unsupported.joined(separator:"\n")
+            }
+        }
         _ = try ProcessingAPI.plan(recipe,studio:studio)
         selection = studio.libraryStore.currentSelection
         pending = recipe
@@ -195,9 +215,9 @@ struct ConsolePanel: View {
                     studio.playback.select(.source)
                     studio.livePreview.comparing = original
                     studio.livePreview.refresh()
-                    close()
-                    return
-                case .export: execute(test:false,id:responseID); return
+                    if i == lines.count-1 { close(); return }
+                    messages.append(original ? "Original selected" : "Preview requested")
+                case .export: execute(test:false,id:nil); return
                 case .sample: execute(test:true,id:nil); return
                 case .analyze: measure(nil); return
                 case .hardware(let experiment): measure(experiment); return
@@ -252,7 +272,7 @@ extension ConsolePanel {
         switch job.method {
         case .load,.preview,.compare,.execute:
             try review(value)
-            request = job
+            if reviewWarning.isEmpty { request = job }
         case .validate,.resolve: output = try ProcessingAPI.json(ProcessingAPI.plan(value,studio:studio))
         case .describe:
             guard let name = job.operation,let spec = RuntimeFilters.index[name.lowercased()] else { throw StudioError.message("Unknown operation.") }
@@ -270,7 +290,7 @@ extension ConsolePanel {
             guard let target = job.target, studio.renderCoordinator.activeJob?.id == target else {
                 throw StudioError.message("Target is not the running job.")
             }
-            command = "cancel"
+            command = "cancel " + target.uuidString
             output = "Review cancellation of " + target.uuidString + " and press Run."
         }
     }

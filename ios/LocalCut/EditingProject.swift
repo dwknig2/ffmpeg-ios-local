@@ -186,6 +186,14 @@ final class EditingProject {
             bypass:bypass,origins:origins,wholeSource:start == 0 && end == duration)
     }
 
+    func finishDefaults() {
+        origins = ["engine":.appDefault,"timing":.source,"color":.source,"codec":.source,"writer":.resolved]
+        undoStack = []
+        redoStack = []
+        previous = document()
+        saveRecipe()
+    }
+
     func undo() {
         guard let value = undoStack.popLast() else { return }
         redoStack.append(document())

@@ -213,10 +213,10 @@ struct StudioView: View {
         case .effects: return busy
         case .captions: return !choices.hasAudio || busy
         case .export: return false
-        case .crop: return busy || !choices.canCrop(.original)
+        case .crop: return busy
         case .audio: return busy || !choices.hasAudio || choices.expert
-        case .color: return busy || !choices.allows(\.brightness, 0.1)
-        case .cleanup: return busy || !choices.allows(\.sharpen, 0.5)
+        case .color: return busy
+        case .cleanup: return busy
         case .assistant: return busy || choices.expert
         }
     }

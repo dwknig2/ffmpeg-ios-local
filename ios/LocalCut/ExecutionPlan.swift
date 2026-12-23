@@ -73,7 +73,7 @@ struct ExecutionPlan: Codable, Sendable {
                     guard graph.writerTrial?.experiment == nil else { throw reject("Use the AVC SDR writer for image effects.") }
                     return Mapping(index:index,adapter:.coreImage)
                 case .video, .timing, .color, .container, .trim: return Mapping(index: index, adapter: .assetWriter)
-                default: throw reject("The video-only writer requires explicit removal and no effects.")
+                default: throw reject("This operation has no video-only writer adapter.")
                 }
             }
             let adapter: Adapter
@@ -202,12 +202,14 @@ struct ExecutionPlan: Codable, Sendable {
             case .interpolate(let requested):
                 guard let motion = graph.motion, (25...500).contains(motion.gapMS),
                       let writer = graph.writerTrial, writer.experiment == nil,
-                      EngineProfile.rates.contains(requested) else {
+                      requested.writerGrid else {
                     throw StudioError.message("Select limited AVC video only and an explicit output rate for interpolation.")
                 }
                 diagnostics.append("Intermediate frames: " + motion.method.rawValue + ", gap limit " + String(motion.gapMS) + " ms")
                 rate = requested
-            case .constantRate(let requested): rate = requested
+            case .constantRate(let requested):
+                if graph.writerTrial != nil && !requested.writerGrid { throw StudioError.message("Writer grid requires 1–240 fps and a 32-bit clock.") }
+                rate = requested
             case .preserve:
                 if let writer = graph.writerTrial, evidence.classification == .irregular {
                     guard writer.experiment == nil else { throw StudioError.message("Color experiments require uniform source timing. Use limited AVC for VFR preservation.") }

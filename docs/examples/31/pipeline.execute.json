@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "id": "00000000-0000-0000-0000-000000000066",
+  "method": "pipeline.execute",
+  "recipe": {
+    "version": 2,
+    "start": 0,
+    "end": 1,
+    "wholeSource": true,
+    "crop": "Original",
+    "cropPosition": 0.5,
+    "codec": "H.264",
+    "exportEngine": "Apple",
+    "ffmpeg": {},
+    "effects": [
+      {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "name": "CINoiseReduction",
+        "enabled": true,
+        "values": {
+          "inputNoiseLevel": [
+            0.035
+          ]
+        }
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000002",
+        "name": "CIExposureAdjust",
+        "enabled": true,
+        "values": {
+          "inputEV": [
+            0.8
+          ]
+        }
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000003",
+        "name": "CISharpenLuminance",
+        "enabled": true,
+        "values": {
+          "inputSharpness": [
+            0.6
+          ]
+        }
+      }
+    ],
+    "bypass": false,
+    "writer": {
+      "mode": "AVC · quality tier",
+      "quality": "detail",
+      "kbps": "4000",
+      "motion": {
+        "method": "Frame duplication",
+        "gapMS": 125
+      }
+    }
+  }
+}

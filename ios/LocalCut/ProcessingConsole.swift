@@ -104,7 +104,7 @@ enum ProcessingAPI {
         }
         if let writer = value.writer {
             guard (25...500).contains(writer.motion.gapMS),
-                  writer.rate.map({ EngineProfile.rates.contains($0) }) ?? true,
+                  writer.rate.map({ $0.writerGrid }) ?? true,
                   writer.rate != nil || writer.motion.method == .duplicate else {
                 throw StudioError.message("Select a supported output grid for interpolation and a 25–500 ms gap.")
             }
@@ -172,6 +172,12 @@ enum ProcessingAPI {
         case "cancel": return .cancel
         case "preset list": return .message(presets.keys.sorted().joined(separator:"\n"))
         default: break
+        }
+        if lower.hasPrefix("cancel ") {
+            guard let id = UUID(uuidString:rest(7)), id == renderer.activeJob?.id else {
+                throw StudioError.message("The requested job is no longer active.")
+            }
+            return .cancel
         }
         if lower.hasPrefix("hardware try ") { return .hardware(rest(13).split(separator:" ").map(String.init)) }
         if lower.hasPrefix("help ") { return .message(help.split(separator:"\n").filter { $0.localizedCaseInsensitiveContains(rest(5)) }.joined(separator:"\n")) }

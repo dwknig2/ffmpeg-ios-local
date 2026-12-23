@@ -1,0 +1,5 @@
+begin
+ci add CINoiseReduction inputNoiseLevel=0.035
+ci add CIExposureAdjust inputEV=0.8
+ci add CISharpenLuminance inputSharpness=0.6
+commit

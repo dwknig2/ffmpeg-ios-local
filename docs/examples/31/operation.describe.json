@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "id": "00000000-0000-0000-0000-000000000067",
+  "method": "operation.describe",
+  "operation": "CITemperatureAndTint"
+}

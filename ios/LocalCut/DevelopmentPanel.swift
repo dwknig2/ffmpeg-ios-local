@@ -39,7 +39,16 @@ struct DevelopmentSettings: Equatable, Codable, Sendable {
     }
 }
 
+extension MediaRatio {
+    var writerGrid:Bool {
+        numerator > 0 && denominator > 0 && numerator <= Int32.max && denominator <= Int32.max &&
+            numerator >= denominator && numerator <= 240 * denominator
+    }
+}
+
 struct DevelopmentPanel: View {
+    @State private var customGrid = ""
+    @State private var gridError = ""
     @Bindable var project: EditingProject
     let capabilities: EditorCapabilities
     @Environment(\.dismiss) private var dismiss
@@ -90,7 +99,24 @@ struct DevelopmentPanel: View {
                     )) {
                         Text("Preserve timestamps").tag("")
                         ForEach(EngineProfile.rates, id: \.description) { Text("CFR " + $0.description).tag($0.description) }
+                        if let grid = current.rate, !EngineProfile.rates.contains(grid) {
+                            Text("CFR " + grid.description).tag(grid.description)
+                        }
                     }.accessibilityIdentifier("presentationGrid")
+                    if current.control.experiment == nil {
+                        HStack {
+                            TextField("Custom CFR · 48/1",text:$customGrid)
+                            Button("Set CFR") {
+                                guard let grid = MediaRatio(customGrid), grid.writerGrid else {
+                                    gridError = "Enter numerator/denominator, 1–240 fps."
+                                    return
+                                }
+                                project.development?.rate = grid
+                                gridError = ""
+                            }
+                        }
+                        if !gridError.isEmpty { Text(gridError) }
+                    }
                     if current.rate != nil {
                         Picker("Between captures", selection: settings.motion.method) {
                             ForEach(MotionMethod.allCases, id: \.rawValue) { Text($0.rawValue).tag($0) }

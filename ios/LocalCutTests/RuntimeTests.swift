@@ -5,6 +5,22 @@ import CoreImage
 
 @MainActor
 final class RuntimeTests: XCTestCase {
+    func testWorkspaceAndGrid() async throws {
+        XCTAssertTrue(try XCTUnwrap(MediaRatio("48000/1001")).writerGrid)
+        XCTAssertFalse(try XCTUnwrap(MediaRatio("241/1")).writerGrid)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let recipe = EditingProject().document()
+        let folder = try await WorkspaceExport.write(root,recipe:recipe.data(),commands:Data("help".utf8))
+        let copy = root.appendingPathComponent(folder)
+        XCTAssertEqual(try ProcessingRecipe.read(Data(contentsOf:copy.appendingPathComponent("Recipes/current.json"))),recipe)
+        XCTAssertEqual(try Data(contentsOf:copy.appendingPathComponent("Commands/current.txt")),Data("help".utf8))
+        let registry = try JSONDecoder().decode([FilterDefinition].self,from:Data(contentsOf:copy.appendingPathComponent("Operations/filters.json")))
+        print("LCUT031 registry=\(registry.count) adapters=\(registry.filter { $0.limitation == nil }.count)")
+        XCTAssertTrue(registry.contains { $0.id == "CIExposureAdjust" })
+    }
+
     func testRuntimeStackAndMigration() throws {
         let spec = try XCTUnwrap(RuntimeFilters.index["ciexposureadjust"])
         XCTAssertNil(spec.limitation)

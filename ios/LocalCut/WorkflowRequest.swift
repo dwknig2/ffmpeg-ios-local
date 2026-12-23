@@ -21,8 +21,11 @@ struct WorkflowRequest: Codable, Identifiable {
         guard data.count <= 524288 else { throw StudioError.message("Request exceeds 512 KiB.") }
         let value = try JSONDecoder().decode(Self.self,from:data)
         guard value.version == 1 else { throw StudioError.message("Use request version 1.") }
-        if let recipe = value.recipe {
-            _ = try ProcessingRecipe.read(recipe.data())
+        if value.recipe != nil {
+            guard let raw = try JSONSerialization.jsonObject(with:data) as? [String:Any],let nested = raw["recipe"] else {
+                throw StudioError.message("Missing recipe object.")
+            }
+            _ = try ProcessingRecipe.read(JSONSerialization.data(withJSONObject:nested))
             guard [.load,.validate,.resolve,.execute,.preview,.compare].contains(value.method) else {
                 throw StudioError.message("Unexpected recipe for this method.")
             }

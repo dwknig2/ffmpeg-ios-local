@@ -112,6 +112,7 @@ enum RuntimeFilters {
     }
 
     static func apply(_ steps:[FilterStep], to source:CIImage) throws -> CIImage {
+        try validate(steps)
         let canvas = source.extent
         var current = source
         for step in steps where step.enabled {

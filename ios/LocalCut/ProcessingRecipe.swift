@@ -63,6 +63,14 @@ struct ProcessingRecipe: Codable, Sendable, Equatable {
 
     static func read(_ data: Data) throws -> Self {
         guard data.count <= 524288 else { throw StudioError.message("Recipe exceeds 512 KiB.") }
+        guard let raw = try JSONSerialization.jsonObject(with:data) as? [String:Any] else {
+            throw StudioError.message("Recipe must be an object.")
+        }
+        let allowed:Set<String> = ["version","start","end","crop","cropPosition","codec","exportEngine","ffmpeg",
+            "inactiveProfile","effects","writer","bypass","origins","wholeSource"]
+        if let unknown = Set(raw.keys).subtracting(allowed).sorted().first {
+            throw StudioError.message("Unknown recipe field " + unknown + ". Original file unchanged.")
+        }
         var value = try JSONDecoder().decode(Self.self, from:data)
         guard [1,2].contains(value.version ?? 1) else { throw StudioError.message("Unsupported recipe version.") }
         value.version = 2

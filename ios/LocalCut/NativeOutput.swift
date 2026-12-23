@@ -87,6 +87,8 @@ enum NativeOutput {
 
     static func configure(_ choices:EditorChoices, reset:Bool) {
         let p = choices.project
+        let fresh = !reset && !p.hasSavedRecipe
+        defer { if fresh { p.finishDefaults() } }
         if reset { p.activate(choices.defaults(for:"Apple"),reset:true) }
         else if !p.hasSavedRecipe { let defaults = choices.defaults(for:"Apple"); p.exportEngine = "Apple"; p.activate(defaults) }
         guard p.exportEngine == "Apple", !choices.canRender, !choices.hasAudio,

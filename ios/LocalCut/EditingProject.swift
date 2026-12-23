@@ -74,6 +74,10 @@ final class EditingProject {
         self.defaults = defaults
     }
 
+    /// Only an editor-bound selection may acquire automatic initial defaults.
+    /// A detached project already embodies its caller's processing request.
+    var ownsMediaRecipe:Bool { activeMediaID != nil }
+
     func load(for mediaID: UUID, duration sourceDuration: Double) {
         activeMediaID = nil
         duration = sourceDuration.isFinite ? max(0, sourceDuration) : 0

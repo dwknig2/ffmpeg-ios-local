@@ -270,7 +270,7 @@ final class EditorCapabilities {
                 }
                 evidence = EditorEvidence(source: source, frames: frames, originalPlayable: original, appleCodecs: available)
                 checking = false
-                NativeOutput.configure(choices,reset:false)
+                if project.ownsMediaRecipe { NativeOutput.configure(choices,reset:false) }
                 // Hardware via FFmpeg requires an explicit compatibility check.
                 status = "Source checks complete."
             } catch {

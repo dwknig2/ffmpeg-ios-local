@@ -50,6 +50,21 @@ extension GoalEvaluationTests {
         guard model.isAvailable, model.supportsLocale(), model.capabilities.contains(.guidedGeneration) else {
             throw XCTSkip("No local model for Apple Evaluations")
         }
+        #if targetEnvironment(simulator)
+        // The catalog can report available on a host without simulator inference assets.
+        // Probe actual inference separately so a missing subject cannot score as a goal.
+        do {
+            _ = try await LanguageModelSession(model:model).respond(to:"Reply with one word.")
+        } catch {
+            let failure = error as NSError
+            let details = String(reflecting:error) + " " + failure.description
+            if details.contains("ModelManagerError") || details.contains("assetsUnavailable") ||
+               details.contains("Simulator is not supported") || details.contains("modelUnavailable") {
+                throw XCTSkip("Simulator inference unavailable: " + failure.localizedDescription)
+            }
+            throw error
+        }
+        #endif
         let evaluation = GoalFrameworkEvaluation()
         let result = try await evaluation.run()
         print("LCUT010 developer exact goals",result.aggregateValue(.mean(of:evaluation.exact)))

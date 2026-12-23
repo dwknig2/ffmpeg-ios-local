@@ -15,17 +15,18 @@ final class LaunchTests: XCTestCase {
             return XCTFail("Source evidence unavailable")
         }
         XCTAssertEqual(engine.value as? String, "Apple")
-        engine.tap()
-        app.buttons["Switch to FFmpeg"].tap()
-        if app.buttons["Use FFmpeg"].exists { app.buttons["Use FFmpeg"].tap() }
+        let legacy = app.buttons["Switch to FFmpeg"]
+        guard legacy.waitForExistence(timeout:20) else { return XCTFail("Missing FFmpeg override") }
+        legacy.tap()
+        if app.buttons["Use FFmpeg"].waitForExistence(timeout:3) { app.buttons["Use FFmpeg"].tap() }
         XCTAssertEqual(engine.value as? String, "FFmpeg")
-        engine.tap()
         let apple = app.buttons["Switch to Apple"]
         guard apple.waitForExistence(timeout: 10) else { return XCTFail("Apple should accept this H.264 CFR fixture") }
         apple.tap()
+        if app.buttons["Use Apple"].waitForExistence(timeout:3) { app.buttons["Use Apple"].tap() }
         XCTAssertEqual(engine.value as? String, "Apple")
-        app.swipeDown()
         let render = app.buttons["Export selected range"]
+        if !render.isHittable { app.swipeDown() }
         XCTAssertTrue(render.waitForExistence(timeout: 10))
         XCTAssertTrue(render.isEnabled)
         render.tap()

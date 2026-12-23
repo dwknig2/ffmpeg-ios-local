@@ -16,7 +16,7 @@ extension EngineProfile {
     }
 }
 
-/// Always reachable before opening a tool. Selecting a new engine cannot
+/// Advanced compatibility override in Export. Selecting a new engine cannot
 /// silently choose a different clock, color policy or saved effect profile.
 struct EnginePicker: View {
     let capabilities: EditorCapabilities
@@ -27,7 +27,16 @@ struct EnginePicker: View {
         let current = choices.project.profile
         let other = current.engine == "Apple" ? "FFmpeg" : "Apple"
         let next = choices.destination(other)
-        Menu {
+        VStack(alignment:.leading) {
+            HStack {
+                Text("Processing engine")
+                Spacer()
+                Text(current.engine)
+            }
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel("Processing engine")
+            .accessibilityValue(current.engine)
+            .accessibilityIdentifier("processingEngine")
             if let dev = choices.project.development {
                 Text("Apple · video only · " + dev.mode.rawValue)
                 Button("Restore Apple preset") { choices.project.development = nil }
@@ -66,15 +75,8 @@ struct EnginePicker: View {
                     }
                 }
             }
-        } label: {
-            HStack(spacing: 5) {
-                Text(current.engine).font(.headline)
-                Image(systemName: "chevron.down").font(.caption.bold())
-            }
         }
-        .accessibilityLabel("Processing engine")
-        .accessibilityValue(current.engine)
-        .accessibilityIdentifier("processingEngine")
+        .buttonStyle(.borderless)
         .disabled(choices.evidence == nil)
         .confirmationDialog("Switch processing engine?", isPresented: Binding(
             get: { proposed != nil }, set: { if !$0 { proposed = nil } }

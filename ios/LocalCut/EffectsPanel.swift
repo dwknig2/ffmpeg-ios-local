@@ -57,6 +57,7 @@ struct EffectsPanel: View {
                     }
                 }
                 OutputActions(capabilities:studio.capabilities)
+                NavigationLink("Inspect frame, wipe and histogram") { FrameInspector(studio:studio) }
                 HStack {
                     Button("Before") { show(true) }
                     Spacer()

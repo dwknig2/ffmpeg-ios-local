@@ -15,21 +15,35 @@ struct RecipeFile: FileDocument {
 struct ConsolePanel: View {
     let studio: StudioCompositionRoot
     @Environment(\.dismiss) private var close
-    @State private var command = ""
-    @State private var output = ProcessingAPI.help
-    @State private var history = [String]()
-    @State private var importing = false
-    @State private var exporting = false
-    @State private var document: RecipeFile?
-    @State private var pending: ProcessingRecipe?
-    @State private var selection: MediaSelection?
-    @State private var name = ""
+    @State var command = ""
+    @State var output = ProcessingAPI.help
+    @State var history = [String]()
+    @State var importing = false
+    @State var exporting = false
+    @State var document: RecipeFile?
+    @State var pending: ProcessingRecipe?
+    @State var selection: MediaSelection?
+    @State var name = ""
+    @State var inspecting = false
+    @State var work: Task<Void,Never>?
+    @State var request: WorkflowRequest?
+    @State var sequences = UserDefaults.standard.dictionary(forKey:"LocalCut.commands") as? [String:String] ?? [:]
+    @State var responseID: UUID?
     var body: some View {
         Form {
             Section("Processing console") {
                 TextField("Commands",text:$command,axis:.vertical).lineLimit(2...8)
                     .autocorrectionDisabled().textInputAutocapitalization(.never).font(.body.monospaced())
                     .accessibilityIdentifier("consoleInput")
+                if !command.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(ProcessingAPI.suggestions(command,steps:studio.editProject.effects),id:\.self) { suggestion in
+                                Button(suggestion) { command = suggestion }.buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
                 HStack {
                     Button("Run") { run(command) }.disabled(command.isEmpty)
                     Spacer()
@@ -39,11 +53,18 @@ struct ConsolePanel: View {
                     Spacer()
                     Button("Validate") { run("pipeline validate") }
                 }.buttonStyle(.borderless)
+                if work != nil { Button("Stop measurement") { work?.cancel() } }
                 if studio.renderCoordinator.isExporting { Button("Cancel render") { run("cancel") } }
                 Text(String(output.prefix(12000))).font(.caption.monospaced()).textSelection(.enabled)
                 ShareLink("Share complete response",item:output)
+                Button("Save result JSON") { saveResult() }
             }
-            Section("JSON recipe") {
+            Section("Files · recipe, job or text commands") {
+                Button("Save history") { saveJSON(history) }
+                Button("Save commands") { saveJSON(["commands":command]) }
+                Button("Save job request") {
+                    saveJSON(WorkflowRequest(version:1,id:UUID(),method:.execute,recipe:studio.editProject.document()))
+                }
                 Button("Import from Files") { run("recipe import") }
                 Button("Save to Files") { run("recipe export") }
                 Button("Save capability inventory") {
@@ -54,6 +75,17 @@ struct ConsolePanel: View {
             }
             Section("Presets") {
                 TextField("Preset name",text:$name)
+                Button("Remember commands") {
+                    sequences[name] = command
+                    UserDefaults.standard.set(sequences,forKey:"LocalCut.commands")
+                }.disabled(name.isEmpty || command.isEmpty || command.utf8.count > 16384 || sequences.count >= 32)
+                ForEach(sequences.keys.sorted(),id:\.self) { key in
+                    Button("Edit commands · " + key) { command = sequences[key] ?? "" }
+                        .swipeActions { Button("Delete",role:.destructive) {
+                            sequences[key] = nil
+                            UserDefaults.standard.set(sequences,forKey:"LocalCut.commands")
+                        } }
+                }
                 Button("Save preset") { run("preset save " + name); name = "" }.disabled(name.isEmpty)
                 ForEach(ProcessingAPI.presets.keys.sorted(),id:\.self) { key in
                     Button("Load " + key) { run("preset load " + key) }
@@ -61,17 +93,30 @@ struct ConsolePanel: View {
             }
         }
         .navigationTitle("Console & recipes")
+        .navigationDestination(isPresented:$inspecting) { FrameInspector(studio:studio) }
+        .onDisappear { work?.cancel() }
         .fileExporter(isPresented:$exporting,document:document,contentType:.json,defaultFilename:"LocalCut") { result in
             if case .failure(let error) = result { output = error.localizedDescription }
         }
-        .fileImporter(isPresented:$importing,allowedContentTypes:[.json]) { result in
+        .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.plainText]) { result in
             do {
                 let url = try result.get()
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
                 let handle = try FileHandle(forReadingFrom:url)
                 defer { try? handle.close() }
-                try review(ProcessingRecipe.read(handle.read(upToCount:524289) ?? Data()))
+                let data = try handle.read(upToCount:524289) ?? Data()
+                guard data.count <= 524288 else { throw StudioError.message("Maximum file size is 512 KiB.") }
+                if url.pathExtension.lowercased() != "json" {
+                    guard data.count <= 16384, let text = String(data:data,encoding:.utf8) else { throw StudioError.message("Use UTF-8 under 16 KiB.") }
+                    command = text
+                    output = "Review text before running."
+                } else if let values = try? JSONDecoder().decode([String:String].self,from:data), let commands = values["commands"] {
+                    command = commands
+                    output = "Commands loaded for review."
+                } else if let object = try JSONSerialization.jsonObject(with:data) as? [String:Any],object["method"] != nil {
+                    try receive(WorkflowRequest.decode(data))
+                } else { request = nil; try review(ProcessingRecipe.read(data)) }
             } catch { output = error.localizedDescription }
         }
         .sheet(isPresented:Binding(get:{ pending != nil },set:{ if !$0 { pending = nil } })) {
@@ -80,7 +125,8 @@ struct ConsolePanel: View {
                     List {
                         Text("This replaces trim, crop, effects, engine, audio and writer settings. Review the complete proposal.")
                         Text(summary(pending))
-                        Button("Replace current recipe") { apply(pending) }
+                        if let request { Text(request.method.rawValue + " · " + request.id.uuidString) }
+                        Button(request?.method == .execute ? "Apply and export" : "Apply request") { apply(pending) }
                         Button("Cancel",role:.cancel) { self.pending = nil }
                         Text((try? ProcessingAPI.json(pending)) ?? "").font(.caption.monospaced())
                     }.navigationTitle("Review changes")
@@ -106,6 +152,8 @@ struct ConsolePanel: View {
 
     private func apply(_ recipe:ProcessingRecipe) {
         pending = nil
+        let job = request
+        request = nil
         do {
             guard selection == studio.libraryStore.currentSelection, !studio.renderCoordinator.isExporting else {
                 throw StudioError.message("Source changed or busy.")
@@ -113,6 +161,12 @@ struct ConsolePanel: View {
             _ = try ProcessingAPI.plan(recipe,studio:studio)
             studio.editProject.install(recipe,origin:.imported)
             output = "Applied. " + summary(recipe)
+            if let job {
+                if job.method == .execute { execute(test:false,id:job.id) }
+                if job.method == .preview || job.method == .compare {
+                    run(job.method == .compare ? "compare" : "preview")
+                }
+            }
         } catch { output = error.localizedDescription }
     }
 
@@ -121,6 +175,14 @@ struct ConsolePanel: View {
         guard lines.count <= 64, text.utf8.count <= 16384 else { output = "Limit 64 lines or 16 KiB."; return }
         history.removeAll { $0 == text }
         history = Array(([text]+history).prefix(25))
+        if lines.first?.lowercased() == "begin" {
+            do {
+                guard lines.last?.lowercased() == "commit",lines.count > 2 else { throw StudioError.message("End transaction with commit.") }
+                studio.editProject.effects = try ProcessingAPI.transaction(Array(lines.dropFirst().dropLast()),initial:studio.editProject.effects)
+                output = "Committed stack."
+            } catch { output = "Transaction rejected. " + error.localizedDescription }
+            return
+        }
         var messages = [String]()
         for (i,line) in lines.enumerated() {
             do {
@@ -128,20 +190,18 @@ struct ConsolePanel: View {
                 case .message(let value): messages.append(value)
                 case .open: importing = true; return
                 case .save(let data): document = RecipeFile(data); exporting = true; return
-                case .review(let recipe): try review(recipe); return
+                case .review(let recipe): request = nil; try review(recipe); return
                 case .preview(let original):
                     studio.playback.select(.source)
                     studio.livePreview.comparing = original
                     studio.livePreview.refresh()
                     close()
                     return
-                case .export:
-                    output = "Starting validated export"
-                    Task {
-                        _ = await studio.renderCoordinator.export(test:false)
-                        output = studio.renderCoordinator.status
-                    }
-                    return
+                case .export: execute(test:false,id:responseID); return
+                case .sample: execute(test:true,id:nil); return
+                case .analyze: measure(nil); return
+                case .hardware(let experiment): measure(experiment); return
+                case .frame,.loop: inspecting = true; return
                 case .cancel:
                     studio.renderCoordinator.cancel()
                     if !studio.renderCoordinator.isExporting { studio.libraryStore.cancelInspection() }
@@ -151,5 +211,90 @@ struct ConsolePanel: View {
             } catch { messages.append("Line \(i+1): " + error.localizedDescription); break }
         }
         output = messages.joined(separator:"\n")
+    }
+}
+
+extension ConsolePanel {
+    private func saveJSON<T:Encodable>(_ value:T) {
+        do {
+            document = RecipeFile(Data(try ProcessingAPI.json(value).utf8))
+            exporting = true
+        } catch { output = error.localizedDescription }
+    }
+
+    private func saveResult() {
+        let data = Data(output.utf8)
+        let result = try? JSONSerialization.jsonObject(with:data,options:.fragmentsAllowed)
+        var object:[String:Any] = ["version":1,"result":result ?? output]
+        if let responseID { object["id"] = responseID.uuidString }
+        do {
+            document = RecipeFile(try JSONSerialization.data(withJSONObject:object,options:[.prettyPrinted,.sortedKeys]))
+            exporting = true
+        } catch { output = error.localizedDescription }
+    }
+
+    private func execute(test:Bool,id:UUID?) {
+        output = "Starting validated export"
+        Task {
+            let result = await studio.renderCoordinator.export(test:test,requestID:id)
+            let renderer = studio.renderCoordinator
+            if let record = JobRecord.history.first, record.requestID == id, record.selection == studio.libraryStore.currentSelection,
+               result != nil || record.message == renderer.status {
+                output = (try? ProcessingAPI.json(record)) ?? renderer.status
+            } else { output = renderer.status }
+        }
+    }
+
+    private func receive(_ job:WorkflowRequest) throws {
+        responseID = job.id
+        request = nil
+        let value = (job.recipe ?? studio.editProject.document()).rebased(to:studio.editProject.duration)
+        switch job.method {
+        case .load,.preview,.compare,.execute:
+            try review(value)
+            request = job
+        case .validate,.resolve: output = try ProcessingAPI.json(ProcessingAPI.plan(value,studio:studio))
+        case .describe:
+            guard let name = job.operation,let spec = RuntimeFilters.index[name.lowercased()] else { throw StudioError.message("Unknown operation.") }
+            output = try ProcessingAPI.json(spec)
+        case .capabilities: run("capabilities")
+        case .inspect: run("media inspect")
+        case .analyze: measure(nil)
+        case .create,.save: run("recipe show")
+        case .result,.status:
+            guard let record = JobRecord.history.first(where:{ job.target == nil || $0.id == job.target || $0.requestID == job.target }) else {
+                throw StudioError.message("Unknown job.")
+            }
+            output = try ProcessingAPI.json(record)
+        case .cancel:
+            guard let target = job.target, studio.renderCoordinator.activeJob?.id == target else {
+                throw StudioError.message("Target is not the running job.")
+            }
+            command = "cancel"
+            output = "Review cancellation of " + target.uuidString + " and press Run."
+        }
+    }
+
+    private func measure(_ experiment:[String]?) {
+        guard work == nil, let source = studio.capabilities.evidence?.source, let url = studio.libraryStore.sourceURL else {
+            output = "Await source inspection or current measurement."; return
+        }
+        output = "Measuring…"
+        work = Task {
+            defer { work = nil }
+            do {
+                let value:String
+                if let experiment {
+                    let info = try await HardwareInventory.inspect(width:source.video?.width.value ?? 1280,
+                        height:source.video?.height.value ?? 720,experiment:experiment)
+                    value = try ProcessingAPI.json(info)
+                } else {
+                    let sample = try await MediaAssessment.inspect(url:url,source:source)
+                    value = try ProcessingAPI.json(sample.evidence)
+                }
+                try Task.checkCancellation()
+                if source.selection == studio.libraryStore.currentSelection { output = value }
+            } catch { output = error.localizedDescription }
+        }
     }
 }

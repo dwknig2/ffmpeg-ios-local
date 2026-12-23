@@ -2,6 +2,15 @@ import Foundation
 
 enum ProcessingAPI {
     static let help = """
+    help <command> · capabilities export · frameworks · hardware
+    hardware try h264 AverageBitRate 4000000 · diagnostics
+    media info|inspect|analyze|timing|color · ci categories|parameters <name>
+    get 1 inputEV · set $last inputEV 1.2 · reset 1
+    stack bypass · undo · redo · preset delete <name>
+    recipe show|validate · pipeline inspect|resolve|validate
+    preview frame|range|roi · render sample · job list|report
+    begin and commit on separate lines group stack edits atomically.
+    Substitute $last or an operation UUID for a stack number.
     help · capabilities · media inspect · pipeline validate
     ci list · ci search <text> · ci info <name>
     ci add CIExposureAdjust inputEV=0.5
@@ -14,7 +23,7 @@ enum ProcessingAPI {
     One command per line. Stack starts at 1. Separate vector or RGBA components with commas.
     """
     enum Result {
-        case message(String), review(ProcessingRecipe), open, save(Data), preview(Bool), export, cancel
+        case message(String), review(ProcessingRecipe), open, save(Data), preview(Bool), export, cancel, analyze, hardware([String]), sample, frame, loop
     }
 
     static func json<T:Encodable>(_ value:T) throws -> String {
@@ -24,11 +33,18 @@ enum ProcessingAPI {
     }
 
     static func edit(_ command:String, steps:[FilterStep]) throws -> [FilterStep] {
-        let words = command.split(whereSeparator:{$0.isWhitespace}).map(String.init)
+        var words = command.split(whereSeparator:{$0.isWhitespace}).map(String.init)
+        if words.first == "set", words.count == 4 { words = ["ci","set",words[1],words[2]+"="+words[3]] }
+        if words.first == "reset", words.count == 2 { words.insert("stack",at:0) }
+        if words.prefix(2).joined(separator:" ") == "stack add" { words[0] = "ci" }
         guard words.count >= 2 else { throw StudioError.message(help) }
         var stack = steps
         let verb = words.prefix(2).joined(separator:" ").lowercased()
         func index(_ offset:Int) throws -> Int {
+            if words.indices.contains(offset) {
+                if words[offset] == "$last", !stack.isEmpty { return stack.count-1 }
+                if let id = UUID(uuidString:words[offset]),let i = stack.firstIndex(where:{ $0.id == id }) { return i }
+            }
             guard words.indices.contains(offset), let n = Int(words[offset]), n > 0, n <= stack.count else {
                 throw StudioError.message("Expected an existing 1-based stack number.")
             }
@@ -112,6 +128,25 @@ enum ProcessingAPI {
         func rest(_ count:Int) -> String { String(command.dropFirst(count)).trimmingCharacters(in:.whitespaces) }
         switch lower {
         case "help": return .message(help)
+        case "undo": project.undo(); return .message("Undo · " + String(project.effects.count))
+        case "redo": project.redo(); return .message("Redo · " + String(project.effects.count))
+        case "stack bypass": project.bypass.toggle(); return .message("Bypass: " + String(project.bypass))
+        case "capabilities export":
+            guard case .message(let data) = try run("capabilities",studio:studio) else { throw StudioError.message("No capabilities") }
+            return .save(Data(data.utf8))
+        case "hardware": return .hardware([])
+        case "frameworks": return .message("AVFoundation · Core Media · Core Video · Core Image · Vision · Metal · MPS · VideoToolbox · Foundation Models")
+        case "diagnostics": return .message(try json(["processors":MotionMethod.capabilities,"memoryBytes":String(PerformanceSample.residentBytes()),"thermal":String(ProcessInfo.processInfo.thermalState.rawValue),"legacy":HEVCQualification.audit,"render":renderer.status]))
+        case "media analyze": return .analyze
+        case "media timing": return .message(try json(studio.libraryStore.sourceDescriptor?.video?.decoded))
+        case "media color": return .message(try json(studio.libraryStore.sourceDescriptor?.video?.color))
+        case "ci categories": return .message(try json(Set(RuntimeFilters.all.flatMap(\.categories)).sorted()))
+        case "recipe show": return .message(try json(project.document()))
+        case "job list": return .message(try json(JobRecord.history))
+        case "job report": return .message(try json(JobRecord.history.first))
+        case "preview frame","preview roi": return .frame
+        case "preview range": return .loop
+        case "render sample": return .sample
         case "capabilities":
             struct Inventory: Encodable {
                 let version = 2
@@ -120,21 +155,39 @@ enum ProcessingAPI {
                 let methods = MotionMethod.allCases
                 let rates = EngineProfile.rates
                 let commands = ProcessingAPI.help
+                let methodsAPI = WorkflowRequest.Method.allCases
+                let source: SourceDescriptor?
             }
-            return .message(try json(Inventory()))
+            return .message(try json(Inventory(source:studio.libraryStore.sourceDescriptor)))
         case "ci list": return .message(RuntimeFilters.all.map(\.id).joined(separator:"\n"))
-        case "stack show": return .message(try json(project.effects))
+        case "stack show","stack list": return .message(try json(project.effects))
         case "recipe export": return .save(try project.document().data())
-        case "media inspect": return .message(try json(studio.libraryStore.sourceDescriptor))
+        case "media inspect","media info": return .message(try json(studio.libraryStore.sourceDescriptor))
         case "job status":
             return .message(try json(["id":renderer.activeJob?.id.uuidString ?? renderer.completedJob?.id.uuidString ?? "",
                 "status":renderer.status,"progress":String(renderer.progress),"stage":renderer.stage.rawValue]))
-        case "pipeline validate":
+        case "pipeline validate","pipeline inspect","pipeline resolve","recipe validate":
             do { return .message(try json(plan(project.document(),studio:studio))) }
             catch { return .message(try json(["conflict":error.localizedDescription])) }
         case "cancel": return .cancel
         case "preset list": return .message(presets.keys.sorted().joined(separator:"\n"))
         default: break
+        }
+        if lower.hasPrefix("hardware try ") { return .hardware(rest(13).split(separator:" ").map(String.init)) }
+        if lower.hasPrefix("help ") { return .message(help.split(separator:"\n").filter { $0.localizedCaseInsensitiveContains(rest(5)) }.joined(separator:"\n")) }
+        if lower.hasPrefix("ci parameters ") { return try run("ci info " + rest(14),studio:studio) }
+        if lower.hasPrefix("get ") {
+            let words = rest(4).split(separator:" ").map(String.init)
+            guard words.count == 2, let step = project.effects.enumerated().first(where:{ i,item in
+                words[0] == String(i+1) || UUID(uuidString:words[0]) == item.id || (words[0] == "$last" && i == project.effects.count-1)
+            })?.element, let values = step.values[words[1]] ?? RuntimeFilters.index[step.name.lowercased()]?.inputs.first(where:{ $0.id == words[1] })?.initial else { throw StudioError.message("Unknown step or key") }
+            return .message(try json(values))
+        }
+        if lower.hasPrefix("preset delete ") {
+            var entries = presets
+            entries.removeValue(forKey:rest(14))
+            UserDefaults.standard.set(entries,forKey:presetKey)
+            return .message("Deleted preset")
         }
         if lower.hasPrefix("ci search ") {
             let term = rest(10)
@@ -170,5 +223,31 @@ enum ProcessingAPI {
         let steps = try edit(command,steps:project.effects)
         project.effects = steps
         return .message("Stack · \(steps.count) steps. " + (studio.capabilities.choices.conflict ?? "Ready"))
+    }
+}
+
+extension ProcessingAPI {
+    /// An edit transaction has no side effects until every line has validated.
+    static func transaction(_ lines:[String],initial:[FilterStep]) throws -> [FilterStep] {
+        guard lines.count <= 64 else { throw StudioError.message("Maximum 64 lines.") }
+        return try lines.reduce(initial) { stack,line in try edit(line,steps:stack) }
+    }
+
+    static func suggestions(_ text:String,steps:[FilterStep]) -> [String] {
+        let words = text.split(separator:" ").map(String.init)
+        if text.hasPrefix("ci add ") || text.hasPrefix("ci info ") {
+            if text.hasPrefix("ci add "), words.count >= 3,
+               let spec = RuntimeFilters.index[words[2].lowercased()] {
+                return spec.inputs.map { "ci add " + spec.id + " " + $0.id + "=" + $0.initial.map { String($0) }.joined(separator:",") }
+            }
+            let term = words.count > 2 ? words[2].lowercased() : ""
+            return RuntimeFilters.all.filter { $0.id.lowercased().contains(term) || term.isEmpty }
+                .prefix(12).map { words.prefix(2).joined(separator:" ")+" "+$0.id }
+        }
+        if text.hasPrefix("set "), let step = steps.last, let spec = RuntimeFilters.index[step.name.lowercased()] {
+            return spec.inputs.map { "set $last " + $0.id + " " + $0.initial.map { String($0) }.joined(separator:",") }
+        }
+        return ["ci search noise","ci add ","ci info ","stack list","stack bypass","stack duplicate $last","set ",
+            "pipeline resolve","media analyze","preview frame","job list","hardware","recipe show","help"].filter { $0.hasPrefix(text.lowercased()) }
     }
 }

@@ -235,7 +235,7 @@ final class LivePreviewCoordinator {
         return composition
     }
 
-    private static func cropAndNormalize(_ image: CIImage, mode: CropMode, position: Double) -> CIImage {
+    nonisolated static func cropAndNormalize(_ image: CIImage, mode: CropMode, position: Double) -> CIImage {
         let extent = image.extent
         guard let aspect = mode.aspect, extent.width > 0, extent.height > 0 else {
             return image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))
@@ -265,7 +265,7 @@ final class LivePreviewCoordinator {
             : size
     }
 
-    static func orient(_ image: CIImage, rotation: String, flip: String) -> CIImage {
+    nonisolated static func orient(_ image: CIImage, rotation: String, flip: String) -> CIImage {
         let extent = image.extent
         guard extent.width > 0, extent.height > 0 else { return image }
         var output = image.transformed(by: CGAffineTransform(translationX: -extent.minX, y: -extent.minY))

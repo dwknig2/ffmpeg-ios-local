@@ -73,7 +73,7 @@ final class RenderCoordinator {
     }
 
     /// Capture the selected recipe before either engine can suspend.
-    func export(test: Bool) async -> URL? {
+    func export(test: Bool, requestID: UUID? = nil) async -> URL? {
         guard library.isLoaded, !library.isLoading, !isExporting, !library.isImporting, !isInspecting else { return nil }
         guard let selection = library.currentSelection, let source = library.sourceURL else { return nil }
         do {
@@ -92,8 +92,10 @@ final class RenderCoordinator {
             status = "Preparing render…"
             isExporting = true
             lastOutcome = nil
+            JobRecord.checkpoint(self,job:job,requestID:requestID,state:"running")
             defer {
                 lastOutcome = completedArtifact?.job.id == job.id ? .published : (cancellationRequested || Task.isCancelled ? .cancelled : .failed)
+                JobRecord.checkpoint(self,job:job,requestID:requestID,state:String(describing:lastOutcome!))
                 activeJob = nil
                 isExporting = false
                 activeTrace = nil

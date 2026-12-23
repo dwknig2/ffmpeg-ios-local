@@ -20,7 +20,6 @@ final class DevelopmentTests: XCTestCase {
         let measure = app.buttons["Measure recording"]
         XCTAssertTrue(measure.waitForExistence(timeout:10))
         measure.tap()
-        app.swipeUp()
         XCTAssertTrue(app.buttons["Share local analysis"].waitForExistence(timeout:30))
         XCTAssertFalse(app.buttons["Watch result"].exists)
         app.navigationBars.buttons.element(boundBy:0).tap()

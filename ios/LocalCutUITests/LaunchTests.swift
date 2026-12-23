@@ -8,7 +8,10 @@ final class LaunchTests: XCTestCase {
         let export = app.buttons["Export"]
         XCTAssertTrue(export.waitForExistence(timeout:60))
         export.tap()
-        app.swipeUp()
+        let advanced = app.descendants(matching:.any)["advancedCompatibility"].firstMatch
+        let loaded = XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == true AND enabled == true"),object:advanced)
+        guard XCTWaiter.wait(for:[loaded],timeout:60) == .completed else { return XCTFail("Missing advanced controls") }
+        advanced.tap()
         let engine = app.descendants(matching: .any)["processingEngine"].firstMatch
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true"), object: engine)
         guard XCTWaiter.wait(for: [ready], timeout: 60) == .completed else {
@@ -25,8 +28,9 @@ final class LaunchTests: XCTestCase {
         apple.tap()
         if app.buttons["Use Apple"].waitForExistence(timeout:3) { app.buttons["Use Apple"].tap() }
         XCTAssertEqual(engine.value as? String, "Apple")
+        app.navigationBars.buttons.element(boundBy:0).tap()
         let render = app.buttons["Export selected range"]
-        if !render.isHittable { app.swipeDown() }
+        if !render.isHittable { app.swipeUp() }
         XCTAssertTrue(render.waitForExistence(timeout: 10))
         XCTAssertTrue(render.isEnabled)
         render.tap()

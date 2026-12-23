@@ -270,7 +270,14 @@ final class EditorCapabilities {
                 }
                 evidence = EditorEvidence(source: source, frames: frames, originalPlayable: original, appleCodecs: available)
                 checking = false
-                if project.ownsMediaRecipe { NativeOutput.configure(choices,reset:false) }
+                if project.ownsMediaRecipe {
+                    NativeOutput.configure(choices,reset:false)
+                } else if !project.hasSavedRecipe {
+                    // An isolated client chooses its own engine. Derive the matching
+                    // source codec without resetting that choice or any adjustments.
+                    let defaults = choices.defaults(for:project.exportEngine)
+                    if project.origins["codec"] == .source { project.codec = defaults.codec }
+                }
                 // Hardware via FFmpeg requires an explicit compatibility check.
                 status = "Source checks complete."
             } catch {

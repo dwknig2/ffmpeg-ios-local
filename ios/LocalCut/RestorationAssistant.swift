@@ -208,6 +208,9 @@ struct RestorationPanel: View {
                     Text("Waiting for original media inspection.")
                 } else if task == nil {
                     Button("Measure recording") { run(modelRequest:false) }
+                    if let sample, let evidence = studio.capabilities.evidence, sample.evidence.selection == evidence.source.selection {
+                        ShareLink("Share local analysis",item:report(sample.evidence,evidence))
+                    }
                     Button("Interpret goals on device") { run(modelRequest:true) }
                         .disabled(!model.isAvailable || !model.supportsLocale() || !model.capabilities.contains(.guidedGeneration) || request.isEmpty || request.count > 1200)
                     if request.count > 1200 { Text("Shorten the request to 1,200 characters.") }
@@ -245,7 +248,6 @@ struct RestorationPanel: View {
             if let inference {
                 Text("\(inference.model) · \(inference.imageCount) images · \(inference.elapsed.formatted()) s · measurement tool offered: \(String(inference.offeredReadOnlyTool))")
             } else { Text("Measurements only. The request has not been interpreted.") }
-            ShareLink("Share local analysis",item:report(result,evidence))
         }
         Section("Review alternatives") {
             Text("Applying one replaces Apple settings and writer overrides, keeps trim and crop, and selects Apple. No export starts. Temporal noise reduction and guaranteed facial-detail preservation are unsupported. Motion with original audio is unavailable.")

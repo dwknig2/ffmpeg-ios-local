@@ -365,9 +365,6 @@ struct StudioView: View {
                     ShareLink("Share performance", item:String(decoding:data,as:UTF8.self))
                 }
             }
-            Section("Advanced · compatibility") {
-                EnginePicker(capabilities:composition.capabilities).disabled(busy)
-            }
             if composition.editProject.exportEngine == "FFmpeg" { advancedFFmpegControls.disabled(busy) }
         }
     }

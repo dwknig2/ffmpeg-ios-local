@@ -17,6 +17,12 @@ struct ExportPanel: View {
             NavigationLink("Detailed output settings") {
                 DevelopmentPanel(project: project, capabilities: capabilities)
             }.accessibilityIdentifier("developmentControls")
+            NavigationLink("Advanced compatibility") {
+                Form {
+                    EnginePicker(capabilities:capabilities)
+                }
+                .navigationTitle("Compatibility")
+            }.accessibilityIdentifier("advancedCompatibility")
             if let dev = project.development {
                 Text("Apple · video only · " + dev.mode.rawValue)
                 Text(dev.rate.map { "CFR " + $0.description } ?? "Preserve source timestamps")

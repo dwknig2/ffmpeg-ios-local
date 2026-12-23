@@ -275,7 +275,7 @@ struct ArtifactValidator: ArtifactValidating {
                 height = floor(min(height, orientedWidth / Double(ratio)) / 2) * 2
             }
             if ["90°", "270°"].contains(job.recipe.options.rotation) { swap(&width, &height) }
-            if job.backend == .ffmpeg && job.recipe.options.width > 0 {
+            if (job.backend == .ffmpeg || job.recipe.writerTrial != nil) && job.recipe.options.width > 0 {
                 height = (height * Double(job.recipe.options.width) / width / 2).rounded() * 2
                 width = Double(job.recipe.options.width)
             }

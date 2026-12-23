@@ -61,7 +61,20 @@ enum WriterTrial {
             throw StudioError.message("Preservation needs the entire source. Restore full trim and export the selected range, or choose AVC with explicit CFR.")
         }
         if control == .copyFullRange { return nil }
-        return try control.bitrate(width: w, height: h, rate: estimate)
+        let size = try dimensions(w,h,recipe:recipe)
+        return try control.bitrate(width:size.0,height:size.1,rate:estimate)
+    }
+
+    static func dimensions(_ width:Int,_ height:Int,recipe:RenderJob.Recipe) throws -> (Int,Int) {
+        let w = recipe.options.width
+        guard w != 0 else { return (width,height) }
+        guard width > 0, (16...3840).contains(w), w.isMultiple(of:2),
+              recipe.writerTrial?.experiment == nil, recipe.options.scaleFilter == "Lanczos" else {
+            throw StudioError.message("Choose an even AVC Lanczos width from 16–3840.")
+        }
+        let h = Int((Double(height)*Double(w)/Double(width)/2).rounded())*2
+        guard (16...4096).contains(h) else { throw StudioError.message("Choose a width giving 16–4096 lines.") }
+        return (w,h)
     }
 
     static func write(_ job: RenderJob, control: Control, progress: @escaping NativeInspection.Progress) async throws -> MotionSummary? {
@@ -102,8 +115,9 @@ enum WriterTrial {
                 expected: v.decoded?.count, progress: progress)
             return nil
         }
+        let size = try dimensions(width,height,recipe:job.recipe)
         var settings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.0, AVVideoHeightKey: size.1,
             AVVideoColorPropertiesKey: [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
                 AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
@@ -112,6 +126,10 @@ enum WriterTrial {
                 AVVideoProfileLevelKey: kVTProfileLevel_H264_High_AutoLevel as String,
                 AVVideoAverageBitRateKey: bps, AVVideoAllowFrameReorderingKey: false]
         ]
+        if let interval = job.recipe.keyInterval, var compression = settings[AVVideoCompressionPropertiesKey] as? [String:Any] {
+            compression[AVVideoMaxKeyFrameIntervalKey] = interval
+            settings[AVVideoCompressionPropertiesKey] = compression
+        }
         control.experiment?.configure(&settings, bitrate: bps)
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else {
             throw StudioError.message("Unavailable writer profile or rate control. Try a lower bitrate or another compatible source.")
@@ -128,7 +146,7 @@ enum WriterTrial {
         input.mediaTimeScale = cfr.flatMap { Int32(exactly: $0.numerator) } ?? scale
         let adjustments = policy.plan.graph.previewSettings(job.recipe)
         let processor = adjustments.hasNativeEffects ? WriterEffects(settings:adjustments) : nil
-        let attributes: [String:Any] = [kCVPixelBufferWidthKey as String:width,kCVPixelBufferHeightKey as String:height,
+        let attributes: [String:Any] = [kCVPixelBufferWidthKey as String:size.0,kCVPixelBufferHeightKey as String:size.1,
             kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA,
             kCVPixelBufferIOSurfacePropertiesKey as String:[String:Any]()]
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,

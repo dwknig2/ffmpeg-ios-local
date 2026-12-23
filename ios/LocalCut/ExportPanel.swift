@@ -21,6 +21,8 @@ struct ExportPanel: View {
                 Text("Apple · video only · " + dev.mode.rawValue)
                 Text(dev.rate.map { "CFR " + $0.description } ?? "Preserve source timestamps")
                 if dev.rate != nil { Text(dev.motion.method.rawValue) }
+                if let width = dev.outputWidth { Text("Lanczos · \(width) px") }
+                if let interval = dev.keyInterval { Text("Keyframes at most \(interval) frames apart requested") }
             }
         }.disabled(isExporting || choices.evidence == nil)
         if project.development == nil {

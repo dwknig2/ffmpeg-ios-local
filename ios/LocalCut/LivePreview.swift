@@ -7,6 +7,7 @@ import Observation
 /// Unsupported FFmpeg filters remain available in the FFmpeg render path.
 struct LivePreviewSettings: Equatable {
     var effects: [FilterStep] = []
+    var outputWidth = 0
     let crop: CropMode
     let cropPosition: Double
     let rotation: String
@@ -56,7 +57,7 @@ struct LivePreviewSettings: Equatable {
     var appliesNativeImageAdjustments: Bool { exportEngine == "Apple" || usesFFmpegSettings }
 
     var hasNativeEffects: Bool {
-        effects.contains(where: \.enabled) || rotation != "None" || flip != "None"
+        outputWidth > 0 || effects.contains(where: \.enabled) || rotation != "None" || flip != "None"
             || (crop != .original && appliesNativeImageAdjustments) || (appliesNativeImageAdjustments && (
             brightness != 0 || contrast != 1 || gamma != 1 || saturation != 1
                 || denoise != "Off" || sharpen > 0
@@ -97,6 +98,7 @@ final class LivePreviewCoordinator {
             exportEngine: project.exportEngine,
             options: project.ffmpeg
         )
+        settings.outputWidth = project.development?.outputWidth ?? 0
         settings.effects = project.effects
         return settings
     }
@@ -149,7 +151,7 @@ final class LivePreviewCoordinator {
             isActive = false
             isUpdating = false
             label = settings.hasUnpreviewedEffects
-                ? "FFmpeg-only effects · render a test to preview"
+                ? "Timing and audio require a test render"
                 : "Source preview · no native adjustments"
             return
         }
@@ -219,6 +221,11 @@ final class LivePreviewCoordinator {
             )
         }
         composition.renderSize = Self.outputSize(geometry.size, rotation: settings.rotation)
+        if settings.outputWidth > 0 {
+            let size = composition.renderSize
+            let width = CGFloat(settings.outputWidth)
+            composition.renderSize = CGSize(width:width,height:(size.height*width/size.width/2).rounded()*2)
+        }
         if color != nil {
             composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
             composition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
@@ -325,7 +332,20 @@ final class LivePreviewCoordinator {
             output = try result(filter)
         }
 
-        return try RuntimeFilters.apply(settings.effects,to:output)
+        output = try RuntimeFilters.apply(settings.effects,to:output)
+        if settings.outputWidth > 0 {
+            let width = CGFloat(settings.outputWidth)
+            let scale = width/output.extent.width
+            let height = (output.extent.height*scale/2).rounded()*2
+            let vertical = height/output.extent.height
+            guard height >= 2, height <= 4096 else { throw StudioError.message("Invalid scaled height.") }
+            let lanczos = try required("CILanczosScaleTransform")
+            lanczos.setValue(output.clampedToExtent(),forKey:kCIInputImageKey)
+            lanczos.setValue(vertical,forKey:kCIInputScaleKey)
+            lanczos.setValue(scale/vertical,forKey:kCIInputAspectRatioKey)
+            output = try result(lanczos).cropped(to:CGRect(x:0,y:0,width:width,height:height))
+        }
+        return output
     }
 }
 
@@ -357,6 +377,7 @@ extension OperationGraph {
             }
         }
         var settings = LivePreviewSettings(crop: crop, cropPosition: position, exportEngine: recipe.engine, options: options)
+        settings.outputWidth = recipe.writerTrial != nil ? options.width : 0
         settings.effects = recipe.effects ?? []
         return settings
     }

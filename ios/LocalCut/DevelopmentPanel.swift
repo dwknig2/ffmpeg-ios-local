@@ -20,6 +20,8 @@ struct DevelopmentSettings: Equatable, Codable, Sendable {
     var kbps = "4000"
     var rate: MediaRatio?
     var motion = MotionSettings()
+    var outputWidth: Int?
+    var keyInterval: Int?
 
     var control: WriterTrial.Control {
         let bits = Int(kbps).flatMap { (64...80_000).contains($0) ? $0 * 1000 : nil } ?? 0
@@ -101,6 +103,26 @@ struct DevelopmentPanel: View {
                     Text("Preservation keeps original positions across the whole source. An explicit rate samples a new grid without changing speed. Interpolation creates intermediate pictures only between captures.").font(.caption)
                     Text(MotionMethod.capabilities).font(.caption)
                     MotionBenchPanel()
+                    if current.control.experiment == nil {
+                        Picker("Lanczos width",selection:settings.outputWidth) {
+                            Text("Original").tag(Int?.none)
+                            ForEach([320,480,640,720,960,1280,1920,2560,3840],id:\.self) { w in
+                                Text("\(w) px").tag(Optional(w))
+                            }
+                        }
+                        Picker("Maximum keyframe interval",selection:settings.keyInterval) {
+                            Text("Encoder default").tag(Int?.none)
+                            ForEach([1,12,24,30,60,120,240],id:\.self) { n in
+                                Text("\(n) frames").tag(Optional(n))
+                            }
+                        }
+                        Text("The encoder can insert earlier keyframes. Output height follows the source aspect, rounded to even pixels.").font(.caption)
+                    } else if current.outputWidth != nil || current.keyInterval != nil {
+                        Button("Clear AVC size and keyframe overrides") {
+                            project.development?.outputWidth = nil
+                            project.development?.keyInterval = nil
+                        }
+                    }
                     TextField("Start seconds", text: $start).keyboardType(.decimalPad)
                     TextField("End seconds", text: $end).keyboardType(.decimalPad)
                     Button("Apply trim in seconds") {

@@ -38,6 +38,7 @@ struct OperationGraph: Codable, Sendable, Equatable {
         let inputs: [Int]
     }
     let writerTrial: WriterTrial.Control?
+    let keyInterval: Int?
     let motion: MotionSettings?
     let version: Int
     let nodes: [Node]
@@ -52,9 +53,10 @@ struct OperationGraph: Codable, Sendable, Equatable {
 
     init(recipe: RenderJob.Recipe, test: Bool) throws {
         writerTrial = recipe.writerTrial
+        keyInterval = recipe.keyInterval
         motion = recipe.motion
         let effects = recipe.effects ?? []
-        version = effects.isEmpty ? 1 : 2
+        version = effects.isEmpty && keyInterval == nil && writerTrial == nil ? 1 : 2
         if !effects.isEmpty {
             try RuntimeFilters.validate(effects)
             if effects.contains(where: \.enabled), recipe.engine != "Apple" || recipe.writerTrial?.experiment != nil {
@@ -102,6 +104,7 @@ struct OperationGraph: Codable, Sendable, Equatable {
         if rotation != .none { append(.rotate(rotation), to: &video) }
         if mirror != .none { append(.mirror(mirror), to: &video) }
         if o.deblock { append(.deblock, to: &video) }
+        if writerTrial != nil { append(.timing(recipe.timingPolicy),to:&video) }
         if o.denoise != "Off" {
             guard let mode = Denoiser(rawValue: o.denoise), (0.5...6).contains(o.strength),
                   [5, 9, 17].contains(o.temporalWindow) else { throw StudioError.message("Invalid denoise settings.") }
@@ -112,10 +115,11 @@ struct OperationGraph: Codable, Sendable, Equatable {
         if o.brightness != 0 || o.contrast != 1 || o.gamma != 1 || o.saturation != 1 {
             append(.adjust(brightness: o.brightness, contrast: o.contrast, gamma: o.gamma, saturation: o.saturation), to: &video)
         }
-        if o.width > 0 { append(.scale(width: o.width, filter: scaler), to: &video) }
+        if o.width > 0 && writerTrial == nil { append(.scale(width: o.width, filter: scaler), to: &video) }
         if o.sharpen > 0 { append(.sharpen(o.sharpen), to: &video) }
         for step in effects where step.enabled { append(.filter(step), to:&video) }
-        append(.timing(recipe.timingPolicy), to: &video)
+        if writerTrial != nil && o.width > 0 { append(.scale(width:o.width,filter:scaler),to:&video) }
+        if writerTrial == nil { append(.timing(recipe.timingPolicy), to: &video) }
         append(.video(codec), to: &video)
         switch o.audio {
         case "Remove": append(.audio(.remove), to: &audio)

@@ -69,7 +69,7 @@ struct ExecutionPlan: Codable, Sendable {
             if apple, graph.writerTrial != nil {
                 switch node.step {
                 case .audio(.remove): return Mapping(index: index, adapter: .removeAudio)
-                case .denoise(.spatial,_,_), .adjust, .sharpen, .filter:
+                case .denoise(.spatial,_,_), .adjust, .sharpen, .filter, .scale(_, .lanczos):
                     guard graph.writerTrial?.experiment == nil else { throw reject("Use the AVC SDR writer for image effects.") }
                     return Mapping(index:index,adapter:.coreImage)
                 case .video, .timing, .color, .container, .trim: return Mapping(index: index, adapter: .assetWriter)
@@ -223,6 +223,12 @@ struct ExecutionPlan: Codable, Sendable {
             }
             if let rate, Int32(exactly: rate.numerator) == nil { throw StudioError.message("Unsupported Apple clock.") }
             if let control = graph.writerTrial {
+                if let interval = graph.keyInterval {
+                    guard control.experiment == nil, (1...600).contains(interval) else {
+                        throw StudioError.message("Maximum keyframe interval requires AVC and 1–600 frames.")
+                    }
+                    diagnostics.append("Requested maximum keyframe interval: \(interval)")
+                }
                 let bps = try WriterTrial.resolve(control, source: source, recipe: recipe, rate: rate, test: test)
                 if let bps { diagnostics.append("AVAssetWriter video only. Target average \(bps) bits/s.") }
                 else { diagnostics.append("Full-range video-only compressed sample copy. No re-encoding.") }

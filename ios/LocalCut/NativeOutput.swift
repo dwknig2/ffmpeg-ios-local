@@ -20,7 +20,7 @@ enum NativeOutput {
 
     static func resolve(_ choices:EditorChoices, method:MotionMethod? = nil,
                         rate:MediaRatio? = nil, mode:DevelopmentSettings.Mode? = nil,
-                        preset:Bool = false, preserve:Bool = false) throws -> Proposal {
+                        preset:Bool = false, preserve:Bool = false, width:Int? = nil) throws -> Proposal {
         guard let evidence = choices.evidence else { throw StudioError.message("Source evidence pending.") }
         let project = choices.project
         let source = evidence.source
@@ -45,6 +45,10 @@ enum NativeOutput {
             var writer = value.writer ?? DevelopmentSettings(mode:sourceMode(source),rate:oldRate)
             if source.audio != nil && value.writer == nil { changes.append("Remove audio from the output.") }
             if let mode { writer.mode = mode }
+            if let width {
+                if writer.control.experiment != nil { writer.mode = .quality }
+                writer.outputWidth = width == 0 ? nil : width
+            }
             if let method {
                 if writer.control.experiment != nil { writer.mode = .quality }
                 writer.motion.method = method
@@ -60,6 +64,9 @@ enum NativeOutput {
             }
             let codec = writer.control.experiment?.codec ?? "H.264"
             if codec != value.codec { changes.append("Use \(codec) with \(writer.mode.rawValue).") }
+            if writer.outputWidth != value.writer?.outputWidth, let prior = value.writer?.outputWidth {
+                changes.append("Replace the explicit \(prior) px resize.")
+            }
             if writer.mode == .tone { changes.append("Tone-map PQ to limited 8-bit SDR.") }
             if writer.mode == .limited { changes.append("Convert full to limited range.") }
             if value.ffmpeg.volume != 0 || value.ffmpeg.normalize || value.ffmpeg.audioDenoise {
@@ -100,6 +107,13 @@ struct OutputActions: View {
             Menu("Motion · video only") {
                 ForEach(MotionMethod.allCases,id:\.rawValue) { method in
                     Button(method.rawValue) { choose { try NativeOutput.resolve(choices,method:method) } }
+                }
+            }
+            Menu("Resize · video only") {
+                ForEach([0,320,480,640,720,960,1280,1920,2560,3840],id:\.self) { w in
+                    Button(w == 0 ? "Original" : "Lanczos · \(w) px") {
+                        choose { try NativeOutput.resolve(choices,width:w) }
+                    }
                 }
             }
             Menu("Quality, color & audio removal") {

@@ -7,6 +7,9 @@ struct EffectsPanel: View {
     @State private var search = ""
     @State private var issue = ""
     @State private var catalog = [FilterDefinition]()
+    private static let favorites = ["CIExposureAdjust","CIHighlightShadowAdjust","CITemperatureAndTint","CIWhitePointAdjust",
+        "CIVibrance","CIColorControls","CIToneCurve","CINoiseReduction","CISharpenLuminance","CIUnsharpMask",
+        "CIGammaAdjust","CIColorMonochrome","CILanczosScaleTransform"]
     private var matches: [FilterDefinition] {
         catalog.filter { search.isEmpty || $0.id.localizedCaseInsensitiveContains(search) ||
             $0.title.localizedCaseInsensitiveContains(search) }
@@ -15,6 +18,19 @@ struct EffectsPanel: View {
     var body: some View {
         List {
             Section {
+                Menu("Quick filters") {
+                    ForEach(Self.favorites,id:\.self) { id in
+                        if let spec = catalog.first(where:{ $0.id == id }), spec.limitation == nil {
+                            Button(spec.title) {
+                                do {
+                                    let stack = try ProcessingAPI.edit("ci add " + id,steps:project.effects)
+                                    project.effects = stack
+                                    issue = ""
+                                } catch { issue = error.localizedDescription }
+                            }
+                        }
+                    }
+                }
                 OutputActions(capabilities:studio.capabilities)
                 HStack {
                     Button("Before") { show(true) }
@@ -166,6 +182,9 @@ private struct FilterControls: View {
                         Stepper(label,value:v,in:lo...hi,step:1)
                     } else { Slider(value:v,in:lo...hi).accessibilityLabel(label) }
                 }
+            }
+            if let lo = input.min, let hi = input.max {
+                Text("Allowed \(lo.formatted()) to \(hi.formatted())").font(.caption)
             }
             if input.kind == .angle { Text("Radians").font(.caption) }
         }

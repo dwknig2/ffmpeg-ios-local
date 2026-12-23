@@ -177,8 +177,8 @@ struct RestorationChoice {
                     gapMS:(result.flatResidual ?? 0) > 4 || result.largeSampleChanges > 0 ? 80 : 125))
             let timing = goals.motion ? "Adaptive motion at 30 fps, hold gaps over \(writer.motion.gapMS) ms. This can discard captures above 30 fps." : "Preserve source timestamps."
             choices.append(Self(title:"Apple writer · remove audio",
-                detail:"Silent limited AVC, \(writer.quality.rawValue) quality. \(timing) No exposure change or denoising. Motion can distort faces.",
-                profile:EngineProfile(engine:"Apple",codec:"H.264",options:FFmpegOptions()),development:writer))
+                detail:"Silent limited AVC, \(writer.quality.rawValue) quality. \(timing) Brightness +\(profile.options.brightness), spatial denoise \(goals.noise ? String(profile.options.strength) : "off"). Existing runtime effects stay active. Motion can distort faces.",
+                profile:EngineProfile(engine:"Apple",codec:"H.264",options:profile.options),development:writer))
         }
         return choices
     }

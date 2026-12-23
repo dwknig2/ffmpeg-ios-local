@@ -97,6 +97,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
         let crop: CropMode
         let cropPosition: Double
         let options: FFmpegOptions
+        let keyInterval: Int?
         let effects: [FilterStep]?
         let motion: MotionSettings?
         var timingPolicy: TimingPolicy {
@@ -113,6 +114,10 @@ struct RenderJob: Identifiable, Sendable, Codable {
             if settings.engine == "Apple" {
                 if let override = project.development {
                     writer = override.control
+                    if let width = override.outputWidth {
+                        settings.options.width = width
+                        settings.options.scaleFilter = "Lanczos"
+                    }
                     settings.codec = override.control.experiment?.codec ?? "H.264"
                     settings.options.audio = "Remove"
                     settings.options.colorPolicy = override.control.experiment?.policy ?? .preserve
@@ -122,6 +127,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
                 if writer == nil { writer = WriterTrial.control }
                 #endif
             }
+            keyInterval = writer == nil ? nil : project.development?.keyInterval
             effects = project.effects
             writerTrial = writer
             motion = writer != nil && settings.rate != nil ? project.development?.motion ?? MotionSettings() : nil

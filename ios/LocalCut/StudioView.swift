@@ -4,10 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private enum EditorPanel: String, Identifiable, CaseIterable {
-    case crop = "Crop", cleanup = "Cleanup", color = "Color", audio = "Audio", captions = "Captions", export = "Export", assistant = "Edit Assistant"
+    case effects = "Effects", crop = "Crop", cleanup = "Cleanup", color = "Color", audio = "Audio", captions = "Captions", export = "Export", assistant = "Edit Assistant"
     var id: String { rawValue }
     var symbol: String {
-        switch self { case .crop: "crop.rotate"; case .cleanup: "sparkles"; case .color: "slider.horizontal.3"; case .audio: "waveform"; case .captions: "captions.bubble"; case .export: "square.and.arrow.up"; case .assistant: "sparkles" }
+        switch self { case .effects: "camera.filters"; case .crop: "crop.rotate"; case .cleanup: "sparkles"; case .color: "slider.horizontal.3"; case .audio: "waveform"; case .captions: "captions.bubble"; case .export: "square.and.arrow.up"; case .assistant: "sparkles" }
     }
 }
 
@@ -209,6 +209,7 @@ struct StudioView: View {
 
     private func unavailable(_ panel: EditorPanel) -> Bool {
         switch panel {
+        case .effects: return busy
         case .captions: return !choices.hasAudio || busy
         case .export: return false
         case .crop: return busy || !choices.canCrop(.original)
@@ -223,6 +224,7 @@ struct StudioView: View {
         NavigationStack {
             Group {
                 switch selected {
+                case .effects: EffectsPanel(studio:composition)
                 case .crop:
                     CropPanel(project: composition.editProject, choices: choices,
                               rotation: Binding(

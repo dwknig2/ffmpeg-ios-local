@@ -75,7 +75,7 @@ struct EffectsPanel: View {
                         Toggle("Enable", isOn:binding(step).enabled).labelsHidden()
                         NavigationLink(step.name) {
                             FilterControls(step:binding(step))
-                        }
+                        }.accessibilityIdentifier("stack." + step.name)
                     }
                     .swipeActions(edge:.leading) {
                         Button("Duplicate") { duplicate(step) }
@@ -228,7 +228,7 @@ private struct FilterControls: View {
                 if let lo, let hi, hi > lo, (lo...hi).contains(v.wrappedValue) {
                     if input.kind == .integer {
                         Stepper(label,value:v,in:lo...hi,step:1)
-                    } else { Slider(value:v,in:lo...hi).accessibilityLabel(label) }
+                    } else { Slider(value:v,in:lo...hi).accessibilityLabel(label).accessibilityIdentifier("parameter." + input.id) }
                 }
             }
             if let lo = input.min, let hi = input.max {

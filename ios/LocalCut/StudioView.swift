@@ -75,7 +75,7 @@ struct StudioView: View {
                 }
                 ToolbarItem(placement: .principal) {
                     if composition.libraryStore.isLoaded {
-                        Button("Console",systemImage:"terminal") { panel = .console }
+                        Button("Console",systemImage:"terminal") { panel = .console }.accessibilityIdentifier("processingConsole")
                     } else { Text("LOCAL CUT").font(.caption.bold().monospaced()).tracking(2) }
                 }
                 ToolbarItem(placement: .topBarTrailing) {

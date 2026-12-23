@@ -28,6 +28,33 @@ final class DevelopmentTests: XCTestCase {
         app.buttons["Done"].tap()
     }
 
+    func testConsoleStackToGeneratedControl() {
+        let app = XCUIApplication()
+        app.launch()
+        func tap(_ id:String) {
+            let element = app.descendants(matching:.any)[id].firstMatch
+            guard element.waitForExistence(timeout:30) else { return XCTFail("Missing "+id) }
+            if !element.isHittable { app.swipeUp() }
+            element.tap()
+        }
+        tap("Open VFR example")
+        tap("processingConsole")
+        tap("consoleInput")
+        app.typeText("ci add CIExposureAdjust inputEV=0.8")
+        tap("Run")
+        tap("Done")
+        tap("Effects")
+        app.swipeUp()
+        tap("stack.CIExposureAdjust")
+        let slider = app.sliders["parameter.inputEV"]
+        XCTAssertTrue(slider.waitForExistence(timeout:20))
+        let before = slider.value as? String
+        slider.adjust(toNormalizedSliderPosition:0.25)
+        XCTAssertNotEqual(before,slider.value as? String)
+        tap("Reset inputEV")
+        XCTAssertTrue(slider.exists)
+    }
+
     func testVideoOnlyWriterFromLandingScreen() { exerciseWriter(interpolate:false) }
 
     func testExplicitInterpolationFromLandingScreen() { exerciseWriter(interpolate:true) }

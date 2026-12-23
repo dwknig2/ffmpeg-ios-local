@@ -4,10 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private enum EditorPanel: String, Identifiable, CaseIterable {
-    case effects = "Effects", crop = "Crop", cleanup = "Cleanup", color = "Color", audio = "Audio", captions = "Captions", export = "Export", assistant = "Edit Assistant"
+    case console = "Console", effects = "Effects", crop = "Crop", cleanup = "Cleanup", color = "Color", audio = "Audio", captions = "Captions", export = "Export", assistant = "Edit Assistant"
     var id: String { rawValue }
     var symbol: String {
-        switch self { case .effects: "camera.filters"; case .crop: "crop.rotate"; case .cleanup: "sparkles"; case .color: "slider.horizontal.3"; case .audio: "waveform"; case .captions: "captions.bubble"; case .export: "square.and.arrow.up"; case .assistant: "sparkles" }
+        switch self { case .console: "terminal"; case .effects: "camera.filters"; case .crop: "crop.rotate"; case .cleanup: "sparkles"; case .color: "slider.horizontal.3"; case .audio: "waveform"; case .captions: "captions.bubble"; case .export: "square.and.arrow.up"; case .assistant: "sparkles" }
     }
 }
 
@@ -75,7 +75,7 @@ struct StudioView: View {
                 }
                 ToolbarItem(placement: .principal) {
                     if composition.libraryStore.isLoaded {
-                        EnginePicker(capabilities: composition.capabilities).disabled(busy)
+                        Button("Console",systemImage:"terminal") { panel = .console }
                     } else { Text("LOCAL CUT").font(.caption.bold().monospaced()).tracking(2) }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -193,7 +193,7 @@ struct StudioView: View {
 
     private var toolBar: some View {
         HStack(spacing: 0) {
-            ForEach(EditorPanel.allCases.filter { $0 != .assistant }) { item in
+            ForEach(EditorPanel.allCases.filter { $0 != .assistant && $0 != .console }) { item in
                 Button { panel = item } label: {
                     VStack(spacing: 6) {
                         Image(systemName: item.symbol).font(.system(size: 19, weight: .medium))
@@ -209,6 +209,7 @@ struct StudioView: View {
 
     private func unavailable(_ panel: EditorPanel) -> Bool {
         switch panel {
+        case .console: return false
         case .effects: return busy
         case .captions: return !choices.hasAudio || busy
         case .export: return false
@@ -224,6 +225,7 @@ struct StudioView: View {
         NavigationStack {
             Group {
                 switch selected {
+                case .console: ConsolePanel(studio:composition)
                 case .effects: EffectsPanel(studio:composition)
                 case .crop:
                     CropPanel(project: composition.editProject, choices: choices,
@@ -287,7 +289,7 @@ struct StudioView: View {
             .navigationTitle(selected.rawValue)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if selected != .captions && selected != .assistant {
+                if selected != .console && selected != .captions && selected != .assistant {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Reset") { showingResetConfirmation = true }
                             .disabled(!composition.libraryStore.isLoaded || busy || choices.evidence == nil)
@@ -306,7 +308,7 @@ struct StudioView: View {
                 Text("Restores full trim, original crop and defaults for this engine. Other engine settings stay saved. \(choices.resetProfile.summary)")
             }
         }
-        .presentationDetents(selected == .export || selected == .assistant || selected == .captions ? [.large] : [.medium, .large])
+        .presentationDetents(selected == .console || selected == .export || selected == .assistant || selected == .captions ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
     }
@@ -335,6 +337,9 @@ struct StudioView: View {
                 onTestRender: renderTestPreview,
                 onExport: { Task { await composition.renderCoordinator.export(test: false) } }
             )
+            Section("Advanced · compatibility") {
+                EnginePicker(capabilities:composition.capabilities).disabled(busy)
+            }
             if let result = composition.renderCoordinator.result {
                 Section("Rendered result") {
                     Button { composition.playback.select(.output); composition.playback.play(); panel = nil } label: { Label("Watch result", systemImage: "play.rectangle") }

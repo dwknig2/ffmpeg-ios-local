@@ -53,13 +53,13 @@ def verify(path):
         magic, cpu = struct.unpack_from('<II', executable)
         assert (magic, cpu) == (0xFEEDFACF, 0x0100000C), 'Expected thin ARM64 Mach-O'
         sdk = verify_deployment(executable)
-        if int(info['CFBundleVersion']) >= 29:
+        if int(info['CFBundleVersion'].split('.')[0]) >= 29:
             sample = 'variable22.mp4'
             assert ipa.read(prefix + sample) == (ROOT / 'ios/LocalCutTests/Fixtures' / sample).read_bytes()
             for marker in [b'developmentControls', b'enableNativeWriter', b'Ready for native validation',
                            b'AVC \xc2\xb7 known range failure', b'Processing Reports']:
                 assert marker in executable, f'Missing development component {marker}'
-        if int(info['CFBundleVersion']) >= 30:
+        if int(info['CFBundleVersion'].split('.')[0]) >= 30:
             for marker in [b'localRestoration', b'Vision flow + Metal', b'Adaptive block motion',
                            b'VideoToolbox interpolation', b'kernel void warp', b'VTFrameRateConversionConfiguration',
                            b'Evaluate four fixed requests', b'Share frame origins']:

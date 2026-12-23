@@ -37,6 +37,26 @@ final class RuntimeTests: XCTestCase {
         XCTAssertThrowsError(try OperationGraph(recipe:RenderJob.Recipe(project:p),test:false))
     }
 
+    func testResolutionAndConflicts() async throws {
+        let url = try XCTUnwrap(Bundle(for:Self.self).url(forResource:"delayed22",withExtension:"mov"))
+        let source = try await NativeInspection.read(url,selection:MediaSelection(mediaID:UUID(),generation:UUID()))
+        let p = EditingProject()
+        p.reset(for:try XCTUnwrap(source.duration.value))
+        let evidence = EditorEvidence(source:source,frames:source.decodedFrames,originalPlayable:true,appleCodecs:["H.264"])
+        let choices = EditorChoices(project:p,evidence:evidence,pending:"")
+        NativeOutput.configure(choices,reset:false)
+        XCTAssertEqual(p.exportEngine,"Apple")
+        let proposed = try NativeOutput.resolve(choices,method:.blend)
+        XCTAssertNil(p.development)
+        XCTAssertTrue(proposed.changes.contains { $0.contains("Remove audio") })
+        XCTAssertEqual(proposed.recipe.writer?.rate,MediaRatio(30,1))
+        p.install(proposed.recipe)
+        XCTAssertTrue(choices.canRender)
+        let second = try NativeOutput.resolve(choices,method:.adaptive)
+        XCTAssertTrue(second.changes.contains { $0.contains("Frame blending") })
+        XCTAssertEqual(p.development?.motion.method,.blend)
+    }
+
     private func mean(_ url:URL) async throws -> Double {
         let asset = AVURLAsset(url:url)
         let tracks = try await asset.loadTracks(withMediaType:.video)
@@ -71,7 +91,11 @@ final class RuntimeTests: XCTestCase {
         p.reset(for:library.duration)
         p.exportEngine = "Apple"
         p.development = DevelopmentSettings(mode:.bitrate)
-        p.effects = [FilterStep(name:"CIExposureAdjust",values:["inputEV":[-2]])]
+        p.effects = try ProcessingAPI.edit("ci add CIExposureAdjust inputEV=-2",steps:[])
+        p.effects = try ProcessingAPI.edit("ci add CIColorControls inputSaturation=0.1",steps:p.effects)
+        p.effects = try ProcessingAPI.edit("stack disable 2",steps:p.effects)
+        XCTAssertFalse(p.effects[1].enabled)
+        p.effects = try ProcessingAPI.edit("stack enable 2",steps:p.effects)
         let restored = try ProcessingRecipe.read(p.document().data())
         p.effects = []
         p.install(restored)
@@ -83,6 +107,19 @@ final class RuntimeTests: XCTestCase {
                            format:.RGBA8,colorSpace:CGColorSpace(name:CGColorSpace.sRGB))
         XCTAssertTrue((50...200).contains(Int(pixel[0])))
         let render = RenderCoordinator(library:library,project:p,playback:playback)
+        let originalDigest = try ArtifactStorage.digest(url).1
+        var staged:URL?
+        render.stageObserver = { [weak render] stage in
+            if stage == .encoding {
+                staged = render?.activeJob?.stagingDirectory
+                render?.cancel()
+            }
+        }
+        let cancelled = await render.export(test:false)
+        XCTAssertNil(cancelled)
+        XCTAssertEqual(render.lastOutcome,.cancelled)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:try XCTUnwrap(staged).path))
+        render.stageObserver = nil
         let published = await render.export(test:false)
         let file = try XCTUnwrap(published,render.status)
         defer { try? FileManager.default.removeItem(at:file.deletingLastPathComponent()) }
@@ -91,6 +128,7 @@ final class RuntimeTests: XCTestCase {
         print("LCUT031 first-frame luma source=\(before) filtered=\(after)")
         XCTAssertLessThan(after,before-10)
         XCTAssertEqual(render.completedJob?.recipe.effects,p.effects)
+        XCTAssertEqual(try ArtifactStorage.digest(url).1,originalDigest)
         XCTAssertEqual(HEVCQualification.audit,baseline)
     }
 }

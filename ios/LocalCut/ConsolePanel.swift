@@ -62,7 +62,7 @@ struct ConsolePanel: View {
             }
             Section("Files · recipe, job or text commands") {
                 WorkspaceExport(studio:studio,commands:command,output:$output)
-                Button("Clear frame render cache") { FrameStudy.context.clearCaches(); output = "Released reusable frame resources." }
+                Button("Clear frame render cache") { FrameStudy.Cache.shared.clear(); output = "Released reusable frame resources." }
                 Button("Save history") { saveJSON(history) }
                 Button("Save commands") { saveJSON(["commands":command]) }
                 Button("Save job request") {

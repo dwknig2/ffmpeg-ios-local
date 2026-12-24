@@ -123,6 +123,8 @@ final class StudioCompositionRoot {
 
     private func beginSelection(_ selection: MediaSelection) {
         guard libraryStore.currentSelection == selection else { return }
+        FrameStudy.Cache.shared.clear()
+        livePreview.previewBypass = false
         livePreview.comparing = false
         capabilities.invalidate()
         renderCoordinator.result = nil

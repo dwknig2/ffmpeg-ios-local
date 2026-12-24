@@ -13,6 +13,39 @@ struct FrameStudy {
         let histogram:[Int]
         let seconds:Double
     }
+    @MainActor final class Cache {
+        static let shared = Cache()
+        struct Key:Equatable {
+            let selection:MediaSelection
+            let revision:RenderJob.Revision
+            let pts:CMTime
+            let settings:LivePreviewSettings
+            let limit:Int
+        }
+        var entries:[(Key,Pair)] = []
+        var hits = 0
+        var misses = 0
+        func clear() { entries.removeAll(); context.clearCaches() }
+        func read(_ key:Key,url:URL) async throws -> Pair {
+            if let match = entries.first(where:{ $0.0 == key }) {
+                hits += 1
+                return match.1
+            }
+            misses += 1
+            let result = try await FrameStudy.read(url:url,time:key.pts,settings:key.settings,limit:key.limit)
+            try Task.checkCancellation()
+            guard try RenderJob.Revision(source:url) == key.revision else { throw StudioError.message("Original changed during preview.") }
+            entries = entries.filter { $0.0.selection == key.selection && $0.0.revision == key.revision }
+            entries.insert((key,result),at:0)
+            var bytes = 0
+            entries = Array(entries.prefix(4).prefix { item in
+                bytes += item.1.after.width * item.1.after.height * 16
+                return bytes <= 48*1024*1024
+            })
+            return result
+        }
+    }
+
     static let context = CIContext(options:[.cacheIntermediates:false,.workingFormat:CIFormat.RGBAh.rawValue])
     static func read(url:URL,time:CMTime,settings:LivePreviewSettings,limit:Int) async throws -> Pair {
         let start = ProcessInfo.processInfo.systemUptime
@@ -21,7 +54,9 @@ struct FrameStudy {
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width:limit,height:limit)
         generator.requestedTimeToleranceAfter = .zero
-        let (cg,actual) = try await generator.image(at:time)
+        let (cg,actual) = try await withTaskCancellationHandler {
+            try await generator.image(at:time)
+        } onCancel: { generator.cancelAllCGImageGeneration() }
         try Task.checkCancellation()
         guard let track = try await asset.loadTracks(withMediaType:.video).first else { throw StudioError.message("No video") }
         let reader = try AVAssetReader(asset:asset)
@@ -29,6 +64,8 @@ struct FrameStudy {
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw StudioError.message("Cannot enumerate frame positions") }
         reader.add(output)
+        let lower = max(.zero,CMTimeSubtract(actual,CMTime(value:1,timescale:1)))
+        reader.timeRange = CMTimeRange(start:lower,end:CMTimeAdd(actual,CMTime(value:1,timescale:1)))
         guard reader.startReading() else { throw StudioError.message("Cannot read frame clock") }
         defer { if reader.status == .reading { reader.cancelReading() } }
         var previous:CMTime?, next:CMTime?, index = 0
@@ -47,6 +84,7 @@ struct FrameStudy {
         let base = LivePreviewCoordinator.orient(cropped,rotation:settings.rotation,flip:settings.flip)
         var local = settings
         local.outputWidth = 0
+        try RuntimeFilters.validate(local.effects)
         let processed = try LivePreviewCoordinator.applyCoreImageAdjustments(base,settings:local)
         func image(_ ci:CIImage) throws -> CGImage {
             try Task.checkCancellation()
@@ -108,7 +146,7 @@ struct FrameInspector: View {
                     HStack {
                         Button("Previous") { if let t = p.previous { seek(t) } }.disabled(p.previous == nil)
                         Spacer()
-                        Text("#\(p.index+1) · \(p.pts.value)/\(p.pts.timescale) s").monospacedDigit()
+                        Text("Local #\(p.index+1) · \(p.pts.value)/\(p.pts.timescale) s").monospacedDigit()
                         Spacer()
                         Button("Next") { if let t = p.next { seek(t) } }.disabled(p.next == nil)
                     }
@@ -135,7 +173,7 @@ struct FrameInspector: View {
                 Picker("Preview size",selection:$limit) {
                     ForEach([480,960,1920],id:\.self) { Text("\($0) px").tag($0) }
                 }.pickerStyle(.segmented)
-                Text("Sample index uses compressed presentation order. SDR preview pixels and radii depend on size. Motion synthesis, export scaling, audio and codec changes require a render.")
+                Text("Local index covers up to one second either side. Larger gaps require seeking. SDR preview pixels and radii depend on size. Motion synthesis, export scaling, audio and codec changes require a render.")
             }.font(.caption).padding()
         }
         .navigationTitle("Frame inspection")
@@ -145,6 +183,8 @@ struct FrameInspector: View {
             time = CMTime(seconds:max(0,studio.playback.time),preferredTimescale:60000)
             token = UUID()
         }
+        .onChange(of:studio.libraryStore.currentSelection) { pair = nil; token = UUID(); time = .zero }
+        .onChange(of:studio.livePreview.currentSettings) { pair = nil; token = UUID() }
         .onChange(of:limit) { token = UUID() }
         .onChange(of:studio.playback.time) {
             if looping && studio.playback.time >= studio.editProject.end-0.04 {
@@ -154,13 +194,16 @@ struct FrameInspector: View {
         .onDisappear { if looping { studio.playback.pause() } }
         .task(id:token) {
             let current = token
-            guard let url = studio.libraryStore.sourceURL else { return }
+            guard let url = studio.libraryStore.sourceURL,let selection = studio.libraryStore.currentSelection else { return }
             issue = ""
+            pair = nil
             do {
-                let recipe = RenderJob.Recipe(project:studio.editProject)
-                let graph = try OperationGraph(recipe:recipe,test:false)
-                let value = try await FrameStudy.read(url:url,time:time,settings:graph.previewSettings(recipe),limit:limit)
-                if !Task.isCancelled && current == token { pair = value }
+                let key = FrameStudy.Cache.Key(selection:selection,revision:try RenderJob.Revision(source:url),
+                    pts:time,settings:studio.livePreview.currentSettings,limit:limit)
+                let value = try await FrameStudy.Cache.shared.read(key,url:url)
+                if !Task.isCancelled && current == token && selection == studio.libraryStore.currentSelection { pair = value }
+            } catch is CancellationError {
+                return
             } catch { if current == token { issue = error.localizedDescription } }
         }
     }

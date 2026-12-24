@@ -48,6 +48,7 @@ extension MediaRatio {
 }
 
 struct DevelopmentPanel: View {
+    @State private var planMessage:String?
     @State private var customGrid = ""
     @State private var gridError = ""
     @Bindable var project: EditingProject
@@ -195,10 +196,10 @@ struct DevelopmentPanel: View {
                     Text("Applied range · \(String(project.start)) to \(String(project.end)) seconds").font(.caption)
                 }
                 Section("Execution plan") {
-                    if let issue = capabilities.choices.conflict {
+                    if let issue = planMessage {
                         Text(issue).foregroundStyle(.orange)
                     } else {
-                        Text("Ready for native validation")
+                        Button("Ready for native validation · check plan") { planMessage = capabilities.choices.conflict ?? "Plan resolved" }
                     }
                     Button("Return to Export") { dismiss() }
                     Button("Disable writer overrides") { project.development = nil }
@@ -220,6 +221,7 @@ struct DevelopmentPanel: View {
                 Text("Input-rate reinterpretation replaces timestamps and is separate from interpolation. Retaining audio, rotated input, dynamic HDR and ML restoration are unavailable here.")
             }
         }
+        .onChange(of:project.development) { planMessage = nil }
         .navigationTitle("Output settings")
         .onAppear { syncTrim() }
     }

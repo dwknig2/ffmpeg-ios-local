@@ -45,7 +45,7 @@ struct ColorPanel: View {
     private func apply(_ look: Look) {
         var candidate = project.profile
         candidate.options = look.applying(to: candidate.options, engine: candidate.engine)
-        guard !isDisabled, candidate.options != project.ffmpeg, !choices.expert, choices.problem(candidate) == nil else { return }
+        guard !isDisabled, candidate.options != project.ffmpeg else { return }
         project.ffmpeg = candidate.options
     }
 
@@ -56,9 +56,7 @@ struct ColorPanel: View {
                     if replacements(for: look).isEmpty { apply(look) }
                     else { pendingLook = look }
                 }
-                .disabled(isDisabled || choices.expert || !choices.allows { profile in
-                    profile.options = look.applying(to: profile.options, engine: profile.engine)
-                })
+                .disabled(isDisabled)
             }
         }
         .confirmationDialog("Replace color adjustments?", isPresented: Binding(
@@ -76,7 +74,7 @@ struct ColorPanel: View {
             valueSlider("Contrast", value: $project.ffmpeg.contrast, range: 0.5...1.5, step: 0.01)
             valueSlider("Gamma", value: $project.ffmpeg.gamma, range: 0.7...1.5, step: 0.01)
             valueSlider("Saturation", value: $project.ffmpeg.saturation, range: 0...2, step: 0.05)
-        }.disabled(isDisabled || !choices.allows(\.brightness, 0.1))
+        }.disabled(isDisabled)
     }
 
     private func valueSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double) -> some View {

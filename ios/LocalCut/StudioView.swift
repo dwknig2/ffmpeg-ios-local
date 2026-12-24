@@ -82,7 +82,7 @@ struct StudioView: View {
                     HStack(spacing: 18) {
                         Button { panel = .assistant } label: { Image(systemName: "sparkles") }
                             .accessibilityLabel("Edit assistant")
-                            .disabled(!composition.libraryStore.isLoaded || busy || choices.evidence == nil)
+                            .disabled(!composition.libraryStore.isLoaded || busy)
                         Menu {
                             PhotosPicker(selection: $photo, matching: .videos, preferredItemEncoding: .current) {
                                 Label("Photos", systemImage: "photo.on.rectangle")
@@ -214,10 +214,10 @@ struct StudioView: View {
         case .captions: return !choices.hasAudio || busy
         case .export: return false
         case .crop: return busy
-        case .audio: return busy || !choices.hasAudio || choices.expert
+        case .audio: return busy
         case .color: return busy
         case .cleanup: return busy
-        case .assistant: return busy || choices.expert
+        case .assistant: return busy
         }
     }
 
@@ -243,8 +243,7 @@ struct StudioView: View {
                         CleanupPanel(
                             project: composition.editProject, choices: choices,
                             exportEngine: composition.editProject.exportEngine,
-                            isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting ||
-                                (composition.editProject.exportEngine == "FFmpeg" && composition.editProject.ffmpeg.useCustom)
+                            isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting
                         )
                     }
                 case .color:
@@ -252,8 +251,7 @@ struct StudioView: View {
                         engineNotice
                         ColorPanel(
                             project: composition.editProject, choices: choices,
-                            isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting ||
-                                (composition.editProject.exportEngine == "FFmpeg" && composition.editProject.ffmpeg.useCustom)
+                            isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting
                         )
                     }
                 case .audio:
@@ -263,8 +261,7 @@ struct StudioView: View {
                         AudioPanel(
                             project: composition.editProject, choices: choices,
                             exportEngine: composition.editProject.exportEngine,
-                            isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting ||
-                                (composition.editProject.exportEngine == "FFmpeg" && composition.editProject.ffmpeg.useCustom)
+                            isDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting
                         )
                     }
                 case .captions:
@@ -293,7 +290,7 @@ struct StudioView: View {
                 if selected != .console && selected != .captions && selected != .assistant {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Reset") { showingResetConfirmation = true }
-                            .disabled(!composition.libraryStore.isLoaded || busy || choices.evidence == nil)
+                            .disabled(!composition.libraryStore.isLoaded || busy)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { panel = nil } }
@@ -338,7 +335,7 @@ struct StudioView: View {
                 project: composition.editProject,
                 choices: choices,
                 ffmpegSettingsDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting || composition.editProject.ffmpeg.useCustom,
-                canRender: composition.libraryStore.isLoaded && !busy && choices.canRender,
+                canRender: composition.libraryStore.isLoaded && !busy && choices.evidence != nil,
                 isExporting: composition.renderCoordinator.isExporting,
                 status: composition.renderCoordinator.status,
                 onTestRender: renderTestPreview,
@@ -377,7 +374,7 @@ struct StudioView: View {
             project: composition.editProject,
             isFFmpegSelected: isFFmpegSelected,
             hasAudio: choices.hasAudio,
-            canEditCustomArguments: isFFmpegSelected && canInspect && choices.canEditExpert,
+            canEditCustomArguments: isFFmpegSelected && canInspect,
             canInspect: canInspect,
             isInspecting: renderer.isInspecting,
             commandPreview: { renderer.commandPreview },

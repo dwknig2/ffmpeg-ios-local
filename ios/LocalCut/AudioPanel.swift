@@ -14,7 +14,7 @@ struct AudioPanel: View {
                     .font(.caption)
             } else {
                 Picker("Audio", selection: choices.binding(\.audio)) {
-                    ForEach(["Encode", "Copy", "Remove"], id: \.self) { Text($0).disabled(!choices.allows(\.audio, $0)) }
+                    ForEach(["Encode", "Copy", "Remove"], id: \.self) { Text($0) }
                 }
                 Picker("AAC bitrate", selection: $project.ffmpeg.audioBitrate) {
                     ForEach([64, 96, 128, 160, 192, 256, 320], id: \.self) { Text("\($0) kb/s").tag($0) }
@@ -38,7 +38,7 @@ struct AudioPanel: View {
                     .font(.caption)
             }
         }
-        .disabled(isDisabled || !choices.hasAudio || !choices.canRender)
+        .disabled(isDisabled)
     }
 
     private func valueSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double) -> some View {

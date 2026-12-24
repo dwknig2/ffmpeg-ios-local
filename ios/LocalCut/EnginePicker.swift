@@ -43,30 +43,7 @@ struct EnginePicker: View {
             } else {
                 Text(current.summary)
             }
-            if let issue = choices.problem(next) {
-                Button(other) {}.disabled(true)
-                Text(issue)
-                let alternatives = EngineProfile.rates.filter { rate in
-                    var candidate = next
-                    candidate.setRate(rate)
-                    return choices.problem(candidate) == nil
-                }
-                if !alternatives.isEmpty {
-                    Menu("Choose \(other) with constant frame rate") {
-                        ForEach(alternatives, id: \.description) { rate in
-                            Button(rate.description + " fps") {
-                                var candidate = next
-                                candidate.setRate(rate)
-                                proposed = candidate
-                            }
-                        }
-                    }
-                }
-                let fresh = choices.defaults(for: other)
-                if choices.problem(fresh) == nil {
-                    Button("Use \(other) defaults") { proposed = fresh }
-                }
-            } else {
+            Group {
                 Button("Switch to " + other) {
                     if current.options == next.options && current.codec == next.codec {
                         activate(next)
@@ -77,7 +54,6 @@ struct EnginePicker: View {
             }
         }
         .buttonStyle(.borderless)
-        .disabled(choices.evidence == nil)
         .confirmationDialog("Switch processing engine?", isPresented: Binding(
             get: { proposed != nil }, set: { if !$0 { proposed = nil } }
         ), titleVisibility: .visible, presenting: proposed) { profile in
@@ -89,7 +65,6 @@ struct EnginePicker: View {
     }
 
     private func activate(_ profile: EngineProfile) {
-        guard choices.problem(profile) == nil else { return }
         choices.project.activate(profile)
     }
 }
@@ -97,52 +72,26 @@ struct EnginePicker: View {
 struct CapabilityNotice: View {
     let capabilities: EditorCapabilities
     var body: some View {
-        if let issue = capabilities.choices.conflict {
+        if capabilities.checking {
             HStack {
-                if capabilities.checking { ProgressView() }
-                Text(issue).font(.caption).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("configurationConflict")
-                if capabilities.evidence == nil {
-                    if capabilities.checking {
-                        Button("Stop") { capabilities.stop() }
-                    } else if !capabilities.needsReselection {
-                        Menu("Retry") {
-                            Button("Inspect with Apple") { capabilities.retry() }
-                            Button("Use FFprobe compatibility inspection") { capabilities.retry(compatibility: true) }
-                        }
-                    }
-                } else {
-                    let fixes = capabilities.choices.resolutions
-                    let additional = capabilities.evidence?.source.needsAdditionalEvidence == true
-                    if additional || !fixes.isEmpty {
-                        Menu("Resolve") {
-                            if additional {
-                                Button("Inspect missing details with FFprobe") { capabilities.retry(compatibility: true) }
-                            }
-                            ForEach(fixes.indices, id: \.self) { index in
-                                Button(fixes[index].0) {
-                                    let next = fixes[index].1
-                                    if capabilities.choices.problem(next) == nil {
-                                        capabilities.choices.project.activate(next)
-                                    }
-                                }
-                            }
-                        }
-                    } else if !capabilities.choices.expert {
-                        Text("Check Export or reset this engine.").font(.caption2)
-                    }
-                }
-            }.padding(8).background(.thinMaterial)
+                ProgressView()
+                Text("Inspecting original · editing available").font(.caption)
+                Button("Stop") { capabilities.stop() }
+            }
+        } else if capabilities.evidence == nil {
+            HStack {
+                Text(capabilities.status).font(.caption)
+                Button("Retry inspection") { capabilities.refresh() }
+            }
         }
     }
 }
 
 extension EditorChoices {
-    /// Recheck at assignment too, in case a picker outlives its displayed choices.
+    /// Draft mutations never require an executable export plan.
     func binding<T>(_ key: WritableKeyPath<FFmpegOptions, T>) -> Binding<T> {
         Binding(get: { project.ffmpeg[keyPath: key] }, set: { value in
-            if allows(key, value) { project.ffmpeg[keyPath: key] = value }
+            project.ffmpeg[keyPath: key] = value
         })
     }
 }

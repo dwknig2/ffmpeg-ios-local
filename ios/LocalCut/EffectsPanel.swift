@@ -66,7 +66,7 @@ struct EffectsPanel: View {
                     EditButton()
                 }.buttonStyle(.borderless)
                 if !issue.isEmpty { Text(issue).foregroundStyle(.orange) }
-                if let problem = studio.capabilities.choices.conflict { Text(problem).foregroundStyle(.orange) }
+                Toggle("Bypass stack in preview only",isOn: Binding(get:{studio.livePreview.previewBypass},set:{studio.livePreview.previewBypass = $0; studio.livePreview.refresh()}))
             }
             Section("Stack · top to bottom") {
                 if project.effects.isEmpty { Text("Choose a filter below. Select a step to adjust it.").foregroundStyle(.secondary) }

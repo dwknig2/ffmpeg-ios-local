@@ -228,7 +228,7 @@ enum ProcessingAPI {
         }
         let steps = try edit(command,steps:project.effects)
         project.effects = steps
-        return .message("Stack · \(steps.count) steps. " + (studio.capabilities.choices.conflict ?? "Ready"))
+        return .message("Stack · \(steps.count) steps. Use pipeline validate for export checks.")
     }
 }
 

@@ -165,7 +165,9 @@ struct ConsolePanel: View {
                 reviewWarning = "Review only. These operations will be retained disabled. No automatic export.\n" + unsupported.joined(separator:"\n")
             }
         }
-        _ = try ProcessingAPI.plan(recipe,studio:studio)
+        guard FrameGeometry.validRange(start:recipe.start,end:recipe.end,duration:studio.editProject.duration),
+              (0...1).contains(recipe.cropPosition), ["Apple","FFmpeg"].contains(recipe.exportEngine),
+              ["HEVC","H.264"].contains(recipe.codec) else { throw StudioError.message("Check trim, crop, engine and codec for this recording.") }
         selection = studio.libraryStore.currentSelection
         pending = recipe
     }
@@ -178,7 +180,7 @@ struct ConsolePanel: View {
             guard selection == studio.libraryStore.currentSelection, !studio.renderCoordinator.isExporting else {
                 throw StudioError.message("Source changed or busy.")
             }
-            _ = try ProcessingAPI.plan(recipe,studio:studio)
+            if job?.method == .execute { _ = try ProcessingAPI.plan(recipe,studio:studio) }
             studio.editProject.install(recipe,origin:.imported)
             output = "Applied. " + summary(recipe)
             if let job {

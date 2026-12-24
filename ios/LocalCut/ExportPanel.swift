@@ -5,6 +5,7 @@ struct ExportPanel: View {
     let project: EditingProject
     let choices: EditorChoices
     let ffmpegSettingsDisabled: Bool
+    @State private var planMessage:String?
     let canRender: Bool
     let isExporting: Bool
     let status: String
@@ -30,20 +31,21 @@ struct ExportPanel: View {
                 if let width = dev.outputWidth { Text("Lanczos · \(width) px") }
                 if let interval = dev.keyInterval { Text("Keyframes at most \(interval) frames apart requested") }
             }
-        }.disabled(isExporting || choices.evidence == nil)
+        }.disabled(isExporting)
         if project.development == nil {
             ExportSettings(capabilities: capabilities, project: project, choices: choices,
                            ffmpegSettingsDisabled: ffmpegSettingsDisabled)
-                .disabled(isExporting || choices.evidence == nil)
+                .disabled(isExporting)
         }
         Section("Render") {
+            EmptyView().onChange(of:project.document()) { planMessage = nil }
             if !isExporting {
                 if project.development == nil || project.development?.rate != nil || project.duration <= 10 {
                     Button("Render and play 10-second test", action: onTestRender).disabled(!canRender)
                 }
                 Button("Export selected range", action: onExport).disabled(!canRender)
             }
-            if let issue = choices.conflict {
+            if let issue = planMessage {
                 Text(issue).foregroundStyle(.orange)
             } else if project.development != nil {
                 Text("Experimental · NativeArtifactValidator · AVAssetReader").font(.caption)
@@ -54,6 +56,7 @@ struct ExportPanel: View {
                     native ? "Output validation uses Apple frameworks." : "Compatibility validation uses FFprobe and FFmpeg.")
                     .font(.caption)
             }
+            Button("Check export plan") { planMessage = choices.conflict ?? "Plan resolved" }
             Text(status).font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -67,22 +70,20 @@ private struct ExportSettings: View {
 
     var body: some View {
         Section("Output") {
-            if !choices.expert {
+            Group {
                 Picker("Codec", selection: Binding(get: { project.codec }, set: { value in
-                    if choices.allows({ $0.codec = value }) { project.codec = value }
+                    project.codec = value
                 })) {
                     ForEach(["HEVC", "H.264"], id: \.self) { codec in
-                        Text(codec).tag(codec).disabled(!choices.allows { $0.codec = codec })
+                        Text(codec).tag(codec)
                     }
                 }
                 ratePicker
                 Picker("Output color", selection: choices.binding(\.colorPolicy)) {
                     ForEach(OutputColorPolicy.allCases, id: \.self) { value in
-                        Text(value.rawValue).tag(value).disabled(!choices.allows(\.colorPolicy, value))
+                        Text(value.rawValue).tag(value)
                     }
                 }
-            } else {
-                Text("Expert arguments control the codec, timing and filters.").font(.caption)
             }
             if project.exportEngine == "Apple" {
                 if project.codec == "HEVC", let source = choices.evidence?.source, HEVCQualification.matches(source) {
@@ -106,13 +107,13 @@ private struct ExportSettings: View {
             set: { value in
                 var next = project.profile
                 next.setRate(MediaRatio(value))
-                if choices.problem(next) == nil { project.ffmpeg = next.options }
+                project.ffmpeg = next.options
             }
         )) {
-            Text("Keep original").tag("").disabled(!choices.allows { $0.setRate(nil) })
+            Text("Keep original").tag("")
             ForEach(rates, id: \.description) { rate in
                 Text(rate.denominator == 1 ? "\(rate.numerator) fps" : rate.description)
-                    .tag(rate.description).disabled(!choices.allows { $0.setRate(rate) })
+                    .tag(rate.description)
             }
         }
     }
@@ -120,8 +121,8 @@ private struct ExportSettings: View {
     private var encoderSettings: some View {
         Section("Encoder") {
             Picker("Encoder", selection: choices.binding(\.encoder)) {
-                Text("Software x264 / x265").tag("Software").disabled(!choices.allows(\.encoder, "Software"))
-                Text("Apple VideoToolbox").tag("VideoToolbox").disabled(!choices.allows(\.encoder, "VideoToolbox"))
+                Text("Software x264 / x265").tag("Software")
+                Text("Apple VideoToolbox").tag("VideoToolbox")
             }
             if choices.evidence?.hardware[project.codec] == nil {
                 if capabilities.checking {
@@ -129,7 +130,7 @@ private struct ExportSettings: View {
                 } else {
                     Button("Check VideoToolbox with FFmpeg and FFprobe") { capabilities.checkLegacyEncoder() }
                 }
-            } else if !choices.allows(\.encoder, "VideoToolbox") {
+            } else if choices.evidence?.hardware[project.codec]?.supportsLimited709 != true {
                 Text("VideoToolbox is unavailable for this source, codec or color policy. Use Software.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -137,28 +138,28 @@ private struct ExportSettings: View {
                 Text("Constant quality / CRF").tag("Quality")
                 Text("Target bitrate").tag("Bitrate")
             }
-            .disabled(!choices.canRender || project.ffmpeg.encoder == "VideoToolbox")
+            .disabled(project.ffmpeg.encoder == "VideoToolbox")
             valueSlider("Quality / CRF", value: $project.ffmpeg.crf, range: 0...40, step: 1)
-                .disabled(!choices.canRender || project.ffmpeg.encoder == "VideoToolbox" || project.ffmpeg.rateControl == "Bitrate")
+                .disabled(project.ffmpeg.encoder == "VideoToolbox" || project.ffmpeg.rateControl == "Bitrate")
             valueSlider("Video kb/s", value: $project.ffmpeg.bitrate, range: 250...20000, step: 250)
-                .disabled(!choices.canRender || project.ffmpeg.encoder == "Software" && project.ffmpeg.rateControl != "Bitrate")
+                .disabled(project.ffmpeg.encoder == "Software" && project.ffmpeg.rateControl != "Bitrate")
             Picker("Software preset", selection: $project.ffmpeg.preset) {
                 ForEach(["ultrafast", "veryfast", "fast", "medium", "slow"], id: \.self) { Text($0) }
             }
-            .disabled(!choices.canRender || project.ffmpeg.encoder == "VideoToolbox")
+            .disabled(project.ffmpeg.encoder == "VideoToolbox")
         }
     }
 
     private var sizeSettings: some View {
         Section("Size") {
-            Toggle("Strip metadata", isOn: choices.binding(\.stripMetadata)).disabled(!choices.allows(\.stripMetadata, !project.ffmpeg.stripMetadata))
+            Toggle("Strip metadata", isOn: choices.binding(\.stripMetadata))
             Picker("Output width", selection: choices.binding(\.width)) {
-                Text("Keep cropped size").tag(0).disabled(!choices.allows(\.width, 0))
+                Text("Keep cropped size").tag(0)
                 ForEach([480, 640, 720, 854, 1280, 1440, 1920, 2560, 3840], id: \.self) {
-                    Text("\($0) px").tag($0).disabled(!choices.allows(\.width, $0))
+                    Text("\($0) px").tag($0)
                 }
             }
-            .disabled(!choices.allows(\.width, 480) && project.ffmpeg.width == 0)
+
             Picker("Scaling filter", selection: $project.ffmpeg.scaleFilter) {
                 Text("Lanczos · crisp").tag("Lanczos")
                 Text("Spline · smooth").tag("Spline")
@@ -167,7 +168,7 @@ private struct ExportSettings: View {
                 Text("Area · downscaling").tag("Area")
                 Text("Nearest · pixels").tag("Nearest")
             }
-            .disabled(project.ffmpeg.width == 0 || !choices.canRender)
+            .disabled(project.ffmpeg.width == 0)
             Text("Resize preserves aspect ratio. Upscaling adds pixels but cannot recover detail that is not in the source; these are resampling filters, not AI super-resolution.")
                 .font(.caption)
 

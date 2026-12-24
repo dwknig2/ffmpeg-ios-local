@@ -90,6 +90,7 @@ final class LivePreviewCoordinator {
         self.playback = playback
     }
 
+    var previewBypass = false
     var comparing = false
     var currentSettings: LivePreviewSettings {
         var settings = LivePreviewSettings(
@@ -99,7 +100,7 @@ final class LivePreviewCoordinator {
             options: project.ffmpeg
         )
         settings.outputWidth = project.development?.outputWidth ?? 0
-        settings.effects = project.bypass ? [] : project.effects
+        settings.effects = project.bypass || previewBypass ? [] : project.effects
         return settings
     }
 
@@ -123,13 +124,9 @@ final class LivePreviewCoordinator {
             return
         }
 
-        let recipe = RenderJob.Recipe(project: project)
-        let settings: LivePreviewSettings
+        let settings = currentSettings
         do {
-            let graph = try OperationGraph(recipe: recipe, test: false)
-            let target = try ExecutionPlan.select(recipe)
-            _ = try ExecutionPlan.map(graph, target: target, hasAudio: library.sourceDescriptor?.audio != nil || library.sourceDescriptor == nil)
-            settings = graph.previewSettings(recipe)
+            try RuntimeFilters.validate(settings.effects)
         } catch {
             playback.setSourceVideoComposition(nil)
             isActive = false
@@ -167,7 +164,7 @@ final class LivePreviewCoordinator {
                 self.playback.setSourceVideoComposition(composition)
                 self.isActive = true
                 self.isUpdating = false
-                self.label = settings.hasUnpreviewedEffects
+                self.label = self.previewBypass ? "Approximate preview · stack bypassed" : settings.hasUnpreviewedEffects
                     ? "Live Core Image preview · some effects require a test render"
                     : "Live Core Image preview"
             } catch is CancellationError {

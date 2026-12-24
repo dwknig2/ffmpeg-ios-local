@@ -157,7 +157,11 @@ struct EditorChoices {
         if let stored = project.inactiveProfile, stored.engine == engine { return stored }
         var candidate = project.profile
         candidate.engine = engine
-        if !expert && problem(candidate) == nil { return candidate }
+        if !expert {
+            if engine == "Apple", let codecs = evidence?.appleCodecs, !codecs.contains(candidate.codec),
+               project.origins["codec"] == .source { candidate.codec = defaults(for:engine).codec }
+            return candidate
+        }
         candidate = defaults(for: engine)
         if expert { return candidate }
         candidate.options.fps = project.ffmpeg.fps

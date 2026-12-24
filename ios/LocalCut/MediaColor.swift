@@ -96,7 +96,7 @@ struct ColorExecution: Codable, Sendable, Equatable {
         let hdr = source.classification == .pq || source.classification == .hlg
         if source.dynamicMetadataDetected { throw reject("Dolby Vision/HDR10+ preservation is not qualified.") }
         if backend == .apple && (hdr || (source.bitDepth.value ?? 8) > 8) {
-            throw reject("The Apple composition path is qualified only for 8-bit Rec.709 SDR. Select software FFmpeg for qualified HDR preservation.")
+            throw reject("Apple composition produces 8-bit SDR. Use Motion, quality & audio to choose the matching Main10 writer or explicit PQ tone mapping.")
         }
         if backend == .ffmpeg && options.encoder == "VideoToolbox" {
             guard hardware?.codec == options.codec, hardware?.supportsLimited709 == true,
@@ -113,9 +113,6 @@ struct ColorExecution: Codable, Sendable, Equatable {
         }
         if policy == .preserve && source.chroma.value != "4:2:0" {
             throw reject("Source chroma format is not qualified for preservation.")
-        }
-        if backend == .apple && policy == .preserve && source.range.value == .pc {
-            throw reject("Apple full-range preservation is not qualified; explicitly select Rec.709 SDR conversion.")
         }
         if policy == .interpret709 {
             guard !hdr, source.bitDepth.value == 8, source.primaries.value == nil || source.primaries.value == .bt709, source.transfer.value == nil || source.transfer.value == .bt709, source.matrix.value == nil || source.matrix.value == .bt709 else { throw reject("SDR interpretation cannot discard known HDR or high bit depth.") }
@@ -145,7 +142,7 @@ struct ColorExecution: Codable, Sendable, Equatable {
         guard policy == .preserve || policy == .sdr709 else { throw reject("Requested HDR policy cannot be inferred from SDR.") }
         guard source.primaries.value == .bt709, source.transfer.value == .bt709, source.matrix.value == .bt709,
               depth == 8 || (depth == 10 && backend == .ffmpeg && options.encoder == "Software" && options.codec == "HEVC") else {
-            throw reject("This SDR combination is not qualified. No implicit primary/transfer or bit-depth conversion is allowed.")
+            throw reject("The selected adapter needs Rec.709 components and compatible bit depth. Choose an explicit conversion.")
         }
         let outputRange = policy == .preserve ? source.range.value!.rawValue : "tv"
         return Self(policy: policy, inputRange: source.range.value?.rawValue ?? "tv", pixelFormat: depth == 10 ? "yuv420p10le" : "yuv420p", primaries: "bt709", transfer: "bt709", matrix: "bt709", range: outputRange,

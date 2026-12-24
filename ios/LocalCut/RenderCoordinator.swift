@@ -301,9 +301,12 @@ final class RenderCoordinator {
             guard let plan = job.executionPlan, plan.target == .apple else { throw StudioError.message("Missing Apple execution plan.") }
             let nativeSettings = plan.graph.previewSettings(recipe)
             let composition = try await LivePreviewCoordinator.makeComposition(asset: asset, settings: nativeSettings, color: job.policy?.color)
-            guard let rate = job.policy?.appleRate, let scale = Int32(exactly: rate.numerator) else { throw StudioError.message("Unresolved composition rate.") }
-            composition.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
-            composition.frameDuration = CMTime(value: rate.denominator, timescale: scale)
+            if let rate = job.policy?.appleRate, let scale = Int32(exactly: rate.numerator) {
+                composition.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
+                composition.frameDuration = CMTime(value: rate.denominator, timescale: scale)
+            } else if job.policy?.timing == .preserve, let track = try await asset.loadTracks(withMediaType:.video).first {
+                composition.sourceTrackIDForFrameTiming = track.trackID
+            } else { throw StudioError.message("No source track or explicit output clock.") }
             if cancellationRequested { throw CancellationError() }
             let renderSize = composition.renderSize
 

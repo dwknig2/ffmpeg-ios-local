@@ -86,6 +86,7 @@ final class EditingProject {
         if let data = defaults.data(forKey: recipeKey(for: mediaID)),
            let recipe = try? ProcessingRecipe.read(data) {
             restore(recipe)
+            development = recipe.writer
             hasSavedRecipe = true
             inactiveProfile = recipe.inactiveProfile
         }
@@ -190,6 +191,15 @@ final class EditingProject {
             bypass:bypass,origins:origins,wholeSource:start == 0 && end == duration)
     }
 
+    func beginDraft() {
+        guard !hasSavedRecipe else { return }
+        let media = activeMediaID
+        activeMediaID = nil
+        exportEngine = "Apple"
+        activeMediaID = media
+        previous = document()
+    }
+
     func finishDefaults() {
         origins = ["engine":.appDefault,"timing":.source,"color":.source,"codec":.source,"writer":.resolved]
         undoStack = []
@@ -238,12 +248,35 @@ final class EditingProject {
             if old.effects != effects || old.bypass != bypass { origins["effects"] = value }
             if old.writer != development { origins["writer"] = value }
             if old.ffmpeg != ffmpeg { origins["options"] = value }
+            func record<T:Encodable>(_ group:String,_ before:T,_ after:T) {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys]
+                func fields(_ object:T) -> [String:Any] {
+                    guard let data = try? encoder.encode(object) else { return [:] }
+                    return (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] ?? [:]
+                }
+                let a = fields(before), b = fields(after)
+                for key in Set(a.keys).union(b.keys) {
+                    if !NSDictionary(dictionary:["v":a[key] ?? NSNull()]).isEqual(to:["v":b[key] ?? NSNull()]) {
+                        origins[group+"."+key] = value
+                    }
+                }
+            }
+            if old.ffmpeg != ffmpeg { record("options",old.ffmpeg,ffmpeg) }
+            if old.writer != development {
+                record("writer",old.writer,development)
+                record("motion",old.writer?.motion,development?.motion)
+            }
+            for step in effects where old.effects?.first(where:{$0.id == step.id}) != step {
+                let previous = old.effects?.first { $0.id == step.id }
+                record(step.id.uuidString,previous?.values ?? [:],step.values)
+            }
             if old.ffmpeg.colorPolicy != ffmpeg.colorPolicy { origins["color"] = value }
             if old.writer?.rate != development?.rate || old.ffmpeg.timingPolicy != ffmpeg.timingPolicy { origins["timing"] = value }
         }
         previous = document()
         var recipe = document()
-        recipe.writer = nil // session overrides travel in explicit JSON only
+        // Per-media drafts retain writer choices, including unresolved combinations.
         guard let data = try? JSONEncoder().encode(recipe) else { return }
         defaults.set(data, forKey: recipeKey(for: activeMediaID))
         hasSavedRecipe = true

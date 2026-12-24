@@ -89,6 +89,7 @@ final class StudioCompositionRoot {
     private func commitSelection(_ selection: MediaSelection) {
         guard libraryStore.currentSelection == selection, libraryStore.isLoaded else { return }
         editProject.load(for: selection.mediaID, duration: libraryStore.duration)
+        editProject.beginDraft()
         captions.load(for: selection.mediaID)
         capabilities.refresh()
         livePreview.refresh()

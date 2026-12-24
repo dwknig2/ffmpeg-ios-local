@@ -29,14 +29,14 @@ final class HEVCQualificationTests: XCTestCase {
         let source = try await NativeInspection.read(movie(), selection: selection)
         XCTAssertTrue(NativeArtifactValidator.supports(source: source, engine: "Apple", codec: "HEVC"))
         XCTAssertFalse(NativeArtifactValidator.supports(source: source, engine: "FFmpeg", codec: "HEVC"))
-        XCTAssertFalse(NativeArtifactValidator.supports(source: source, engine: "Apple", codec: "H.264"))
+        XCTAssertTrue(NativeArtifactValidator.supports(source: source, engine: "Apple", codec: "H.264"))
         for name in ["pq22", "hlg22", "main1027", "pq27", "hlg27"] {
             let hdr = try await NativeInspection.read(movie(name), selection: selection)
             XCTAssertFalse(NativeArtifactValidator.supports(source: hdr, engine: "Apple", codec: "HEVC"))
         }
     }
 
-    func testHEVCDeviceTrialBlocksTimingAndEffectChanges() async throws {
+    func testHEVCDeviceScopeAndExperimentalComposition() async throws {
         let selection = MediaSelection(mediaID: UUID(), generation: UUID())
         let source = try await NativeInspection.read(movie(), selection: selection)
         let evidence = EditorEvidence(source: source, frames: source.decodedFrames,
@@ -47,10 +47,10 @@ final class HEVCQualificationTests: XCTestCase {
         project.codec = "HEVC"
         XCTAssertNoThrow(try evidence.plan(.init(project: project)))
         project.ffmpeg.fps = 30
-        XCTAssertThrowsError(try evidence.plan(.init(project: project)))
+        XCTAssertNoThrow(try evidence.plan(.init(project: project)))
         project.ffmpeg.fps = 0
         project.ffmpeg.sharpen = 0.5
-        XCTAssertThrowsError(try evidence.plan(.init(project: project)))
+        XCTAssertNoThrow(try evidence.plan(.init(project: project)))
     }
 
     func testHEVCMainSelectionToPublication() async throws {

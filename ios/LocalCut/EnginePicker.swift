@@ -81,7 +81,8 @@ struct CapabilityNotice: View {
         } else if capabilities.evidence == nil {
             HStack {
                 Text(capabilities.status).font(.caption)
-                Button("Retry inspection") { capabilities.refresh() }
+                Button("Retry inspection") { capabilities.retry() }
+                Button("Compatibility scan") { capabilities.retry(compatibility:true) }
             }
         }
     }

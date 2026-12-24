@@ -87,7 +87,7 @@ private struct ExportSettings: View {
             }
             if project.exportEngine == "Apple" {
                 if project.codec == "HEVC", let source = choices.evidence?.source, HEVCQualification.matches(source) {
-                    Text("Keep original timing, source color and geometry. Use a silent, upright clip without effects.").font(.caption)
+                    Text("HEVC Main reference · silent, upright, unchanged. Other combinations experimental.").font(.caption)
                 } else {
                     Text("Apple manages encoder quality. Crop, rotate, mirror, trim, color, denoising, sharpen, and volume reduction apply. Disable incompatible operations or select FFmpeg.").font(.caption)
                 }

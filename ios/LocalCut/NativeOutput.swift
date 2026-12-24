@@ -78,10 +78,10 @@ enum NativeOutput {
         if oldRate != grid {
             changes.append(grid.map { "Resample to \($0.description) fps. Duration stays fixed." } ?? "Restore original timestamps.")
         }
-        let draft = EditingProject()
-        draft.reset(for:project.duration)
-        draft.install(value)
-        _ = try evidence.plan(RenderJob.Recipe(project:draft))
+        // Draft resolution is local. A different unresolved operation cannot veto it.
+        if let writer = value.writer, writer.mode == .copy, value.effects?.contains(where: { $0.enabled }) == true {
+            changes.append("Copy cannot process effects. Keep the draft and select a pixel writer before export.")
+        }
         return Proposal(selection:source.selection,recipe:value,changes:changes)
     }
 
@@ -91,7 +91,16 @@ enum NativeOutput {
         defer { if fresh { p.finishDefaults() } }
         if reset { p.activate(choices.defaults(for:"Apple"),reset:true) }
         else if !p.hasSavedRecipe { let defaults = choices.defaults(for:"Apple"); p.exportEngine = "Apple"; p.activate(defaults) }
-        guard p.exportEngine == "Apple", !choices.canRender, !choices.hasAudio,
+        if !fresh && !reset && p.origins["codec"] == .source && p.exportEngine == "Apple" {
+            var updated = p.document()
+            updated.codec = choices.defaults(for:"Apple").codec
+            if updated.codec != p.codec { p.install(updated,origin:.source) }
+        }
+        guard p.exportEngine == "Apple", p.development == nil, !choices.hasAudio,
+              let source = choices.evidence?.source, source.video?.codec.value == "h264",
+              source.video?.decoded?.classification == .irregular, p.profile.rate == nil,
+              p.codec == "H.264", p.ffmpeg.colorPolicy == .preserve, p.crop == .original,
+              p.origins["writer"] != .explicit, p.origins["writer"] != .imported,
               let candidate = try? resolve(choices), candidate.changes.isEmpty else { return }
         p.install(candidate.recipe,origin:.resolved)
     }
@@ -106,9 +115,15 @@ struct OutputActions: View {
     var body: some View {
         Menu {
             Button("Preserve timestamps · video only") { choose { try NativeOutput.resolve(choices,mode:NativeOutput.sourceMode(try source()),preserve:true) } }
-            Menu("Motion · video only") {
+            Menu("Motion · video choose method") {
                 ForEach(MotionMethod.allCases,id:\.rawValue) { method in
-                    Button(method.rawValue) { choose { try NativeOutput.resolve(choices,method:method) } }
+                    Menu(method.rawValue) {
+                        ForEach(EngineProfile.rates,id:\.description) { grid in
+                            Button(grid.description + " fps · video only") {
+                                choose { try NativeOutput.resolve(choices,method:method,rate:grid) }
+                            }
+                        }
+                    }
                 }
             }
             Menu("Resize · video only") {
@@ -132,14 +147,12 @@ struct OutputActions: View {
         } label: { Label("Motion, quality & audio",systemImage:"slider.horizontal.3") }
         .confirmationDialog("Apply these changes?",isPresented:Binding(get:{pending != nil},set:{ if !$0 { pending = nil } }),
                             titleVisibility:.visible,presenting:pending) { item in
-            Button("Apply changes") {
+            Button("Apply") {
                 if item.selection == capabilities.evidence?.source.selection { choices.project.install(item.recipe,origin:.resolved) }
             }
             Button("Cancel",role:.cancel) {}
         } message: { item in Text(item.changes.joined(separator:"\n")) }
-        .alert("Cannot apply this combination",isPresented:Binding(get:{ !issue.isEmpty },set:{ if !$0 { issue = "" } })) {
-            Button("OK") {}
-        } message: { Text(issue) }
+        if !issue.isEmpty { Text(issue).font(.caption).foregroundStyle(.orange) }
     }
 
     private func source() throws -> SourceDescriptor {
@@ -149,6 +162,7 @@ struct OutputActions: View {
 
     private func choose(_ make:() throws -> NativeOutput.Proposal) {
         do {
+            issue = ""
             let item = try make()
             if item.changes.isEmpty { choices.project.install(item.recipe,origin:.resolved) }
             else { pending = item }

@@ -195,8 +195,7 @@ struct ExecutionPlan: Codable, Sendable {
         }
         if target == .apple {
             if graph.writerTrial == nil, source.isNative, video.codec.value == "hevc", recipe.codec == "HEVC" {
-                try HEVCQualification.requireTrial(source, graph: graph)
-                diagnostics.append(HEVCQualification.provider)
+                diagnostics.append(HEVCQualification.matches(source) ? HEVCQualification.provider : "Experimental HEVC Main preset · verify encoded depth and range")
             }
             switch timing {
             case .interpolate(let requested):
@@ -214,6 +213,14 @@ struct ExecutionPlan: Codable, Sendable {
                 if let writer = graph.writerTrial, evidence.classification == .irregular {
                     guard writer.experiment == nil else { throw StudioError.message("Color experiments require uniform source timing. Use limited AVC for VFR preservation.") }
                     diagnostics.append("Preserve original presentation intervals. No CFR clock.")
+                    break
+                }
+                if source.isNative, evidence.classification == .irregular, graph.writerTrial == nil,
+                   ["h264","hevc"].contains(video.codec.value ?? ""), video.bitDepth.value == 8,
+                   video.range.value == "tv", video.primaries.value == "bt709", video.transfer.value == "bt709",
+                   video.matrix.value == "bt709", video.sideData.value == nil, video.decoded?.firstPTS == 0,
+                   source.audio == nil || source.audio?.codec.value == "aac" {
+                    diagnostics.append("Use AVVideoComposition source track timing. Verify selected presentation intervals.")
                     break
                 }
                 guard evidence.classification == .uniformWithinOneTick, let delta = evidence.minimumDelta,

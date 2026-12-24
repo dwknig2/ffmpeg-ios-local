@@ -320,6 +320,8 @@ struct RestorationPanel: View {
             do {
                 let measured = try await MediaAssessment.inspect(url:url,source:source)
                 guard generation == token, source.selection == studio.libraryStore.currentSelection else { return }
+                studio.session.measuredSelection = source.selection
+                studio.session.measurements = try? ProcessingAPI.json(measured.evidence)
                 sample = measured
                 if modelRequest {
                     let answer = try await LocalInference.perform(request:request,sample:measured)

@@ -30,6 +30,8 @@ struct ConsolePanel: View {
     @State var request: WorkflowRequest?
     @State var sequences = UserDefaults.standard.dictionary(forKey:"LocalCut.commands") as? [String:String] ?? [:]
     @State var responseID: UUID?
+    @State private var archiveURL:URL?
+    @State private var includeMedia = false
     var body: some View {
         Form {
             Section("Processing console") {
@@ -54,8 +56,21 @@ struct ConsolePanel: View {
                     Spacer()
                     Button("Validate") { run("pipeline validate") }
                 }.buttonStyle(.borderless)
-                if work != nil { Button("Stop measurement") { work?.cancel() } }
+                Button("Export complete diagnostic session") { run("session export") }.buttonStyle(.borderedProminent)
+                Toggle("Include selected original in ZIP",isOn:$includeMedia)
+                if let archiveURL { ShareLink("Share diagnostic ZIP",item:archiveURL) }
+                if work != nil { Button("Stop background work") { work?.cancel() } }
                 if studio.renderCoordinator.isExporting { Button("Cancel render") { run("cancel") } }
+                DisclosureGroup("Responses") {
+                    ForEach(studio.session.events.reversed().prefix(20),id:\.id) { event in
+                        Text(event.command).bold()
+                        Text(String(event.response.prefix(500))).textSelection(.enabled)
+                        HStack {
+                            Button("Copy response") { UIPasteboard.general.string = event.response }
+                            if !event.command.hasPrefix("@") { Button("Recall") { command = event.command } }
+                        }.buttonStyle(.bordered)
+                    }
+                }
                 Text(String(output.prefix(12000))).font(.caption.monospaced()).textSelection(.enabled)
                 ShareLink("Share complete response",item:output)
                 Button("Save result JSON") { saveResult() }
@@ -63,13 +78,13 @@ struct ConsolePanel: View {
             Section("Files · recipe, job or text commands") {
                 WorkspaceExport(studio:studio,commands:command,output:$output)
                 Button("Clear frame render cache") { FrameStudy.Cache.shared.clear(); output = "Released reusable frame resources." }
-                Button("Save history") { saveJSON(history) }
-                Button("Save commands") { saveJSON(["commands":command]) }
+                Button("Save session history") { saveJSON(studio.session.events) }
+                Button("Export command sequence") { saveJSON(["commands":command]) }
                 Button("Save job request") {
                     saveJSON(WorkflowRequest(version:1,id:UUID(),method:.execute,recipe:studio.editProject.document()))
                 }
                 Button("Import from Files") { run("recipe import") }
-                Button("Save to Files") { run("recipe export") }
+                Button("Export recipe to Files") { run("recipe export") }
                 Button("Save capability inventory") {
                     run("capabilities")
                     document = RecipeFile(Data(output.utf8))
@@ -97,6 +112,10 @@ struct ConsolePanel: View {
         }
         .navigationTitle("Console & recipes")
         .navigationDestination(isPresented:$inspecting) { FrameInspector(studio:studio) }
+        .onAppear {
+            var seen = Set<String>()
+            history = Array(studio.session.events.reversed().map(\.command).filter { !$0.hasPrefix("@") && seen.insert($0).inserted }.prefix(25))
+        }
         .onDisappear { work?.cancel() }
         .fileExporter(isPresented:$exporting,document:document,contentType:.json,defaultFilename:"LocalCut") { result in
             if case .failure(let error) = result { output = error.localizedDescription }
@@ -195,6 +214,8 @@ struct ConsolePanel: View {
     private func run(_ text:String) {
         let lines = text.split(whereSeparator: \.isNewline).map(String.init)
         guard lines.count <= 64, text.utf8.count <= 16384 else { output = "Limit 64 lines or 16 KiB."; return }
+        output = "Requested"
+        defer { if text.lowercased() != "session history" { studio.session.record(text,output) } }
         history.removeAll { $0 == text }
         history = Array(([text]+history).prefix(25))
         if lines.first?.lowercased() == "begin" {
@@ -209,6 +230,20 @@ struct ConsolePanel: View {
         for (i,line) in lines.enumerated() {
             do {
                 switch try ProcessingAPI.run(line,studio:studio) {
+                case .sessionExport:
+                    guard work == nil else { output = "Busy"; return }
+                    archiveURL = nil
+                    output = "Collecting session evidence…"
+                    work = Task {
+                        defer { work = nil }
+                        do {
+                            archiveURL = try await studio.session.archive(studio,includeMedia:includeMedia)
+                            includeMedia = false
+                            output = "ZIP ready · choose Share diagnostic ZIP."
+                        } catch { output = error.localizedDescription }
+                        studio.session.record("@archive",output)
+                    }
+                    return
                 case .message(let value): messages.append(value)
                 case .open: importing = true; return
                 case .save(let data): document = RecipeFile(data); exporting = true; return
@@ -303,7 +338,7 @@ extension ConsolePanel {
         }
         output = "Measuring…"
         work = Task {
-            defer { work = nil }
+            defer { work = nil; studio.session.record("@measurement",output) }
             do {
                 let value:String
                 if let experiment {
@@ -315,7 +350,13 @@ extension ConsolePanel {
                     value = try ProcessingAPI.json(sample.evidence)
                 }
                 try Task.checkCancellation()
-                if source.selection == studio.libraryStore.currentSelection { output = value }
+                if source.selection == studio.libraryStore.currentSelection {
+                    output = value
+                    if experiment == nil {
+                        studio.session.measuredSelection = source.selection
+                        studio.session.measurements = value
+                    }
+                }
             } catch { output = error.localizedDescription }
         }
     }

@@ -57,6 +57,7 @@ struct JobRecord: Codable {
 
     @MainActor
     static func checkpoint(_ renderer:RenderCoordinator,job:RenderJob,requestID:UUID?,state:String) {
+        renderer.session?.record("@job "+state,renderer.status,job:job.id)
         let finished = state != "running"
         let record = Self(version:1,id:job.id,requestID:requestID,selection:job.selection,state:state,
             stage:renderer.stage.rawValue,progress:renderer.progress,updated:Date(),message:renderer.status,

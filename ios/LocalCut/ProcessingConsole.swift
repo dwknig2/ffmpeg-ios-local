@@ -2,6 +2,10 @@ import Foundation
 
 enum ProcessingAPI {
     static let help = """
+    session export · session history · session diagnostics
+    pipeline explain|conflicts|dependencies|requested|resolved|diff
+    validation level [sample|final quick|standard|exhaustive] · validation report
+    cache status|clear · display status|refresh · performance report
     help <command> · capabilities export · frameworks · hardware
     hardware try h264 AverageBitRate 4000000 · diagnostics
     media info|inspect|analyze|timing|color · ci categories|parameters <name>
@@ -23,7 +27,7 @@ enum ProcessingAPI {
     One command per line. Stack starts at 1. Separate vector or RGBA components with commas.
     """
     enum Result {
-        case message(String), review(ProcessingRecipe), open, save(Data), preview(Bool), export, cancel, analyze, hardware([String]), sample, frame, loop
+        case sessionExport, message(String), review(ProcessingRecipe), open, save(Data), preview(Bool), export, cancel, analyze, hardware([String]), sample, frame, loop
     }
 
     static func json<T:Encodable>(_ value:T) throws -> String {
@@ -126,7 +130,41 @@ enum ProcessingAPI {
         let project = studio.editProject
         let renderer = studio.renderCoordinator
         func rest(_ count:Int) -> String { String(command.dropFirst(count)).trimmingCharacters(in:.whitespaces) }
+        if lower.hasPrefix("validation level ") {
+            let words = lower.split(separator:" ")
+            guard words.count == 4,let depth = ValidationDepth(rawValue:String(words[3])) else {
+                throw StudioError.message("validation level sample|final quick|standard|exhaustive")
+            }
+            if words[2] == "sample" { renderer.sampleValidation = depth }
+            else if words[2] == "final" { renderer.finalValidation = depth }
+            else { throw StudioError.message("Select sample or final.") }
+            return try run("validation level",studio:studio)
+        }
         switch lower {
+        case "session export": return .sessionExport
+        case "session history": return .message(try json(studio.session.events))
+        case "session diagnostics": return try run("diagnostics",studio:studio)
+        case "pipeline requested": return .message(try json(project.document()))
+        case "pipeline resolved","pipeline diff":
+            let resolved = RenderJob.Recipe(project:project)
+            if lower == "pipeline resolved" { return .message(try json(resolved)) }
+            let request = project.document()
+            let changes = ["codec":[request.codec,resolved.codec],"audio":[request.ffmpeg.audio,resolved.options.audio],
+                "timing":[String(describing:request.ffmpeg.timingPolicy),String(describing:resolved.timingPolicy)],
+                "color":[String(describing:request.ffmpeg.colorPolicy),String(describing:resolved.options.colorPolicy)],
+                "width":[String(describing:request.ffmpeg.width),String(describing:resolved.options.width)]]
+            return .message(try json(changes.filter { $0.value.first != $0.value.last }))
+        case "pipeline conflicts":
+            do { _ = try plan(project.document(),studio:studio); return .message("[]") }
+            catch { return .message(try json([error.localizedDescription])) }
+        case "cache clear": FrameStudy.Cache.shared.clear(); return try run("cache status",studio:studio)
+        case "cache status": return .message(try json(studio.session.cache))
+        case "performance report": return .message(try json(renderer.lastPerformance))
+        case "validation level": return .message(try json(["sample":renderer.sampleValidation,"final":renderer.finalValidation]))
+        case "validation report": return .message(try json(["latest":renderer.completedArtifact?.report,"audit":renderer.recheck]))
+        case "display status","display refresh":
+            if lower == "display refresh" { studio.refreshDisplays() }
+            return .message(try json(studio.displayReport))
         case "help": return .message(help)
         case "undo": project.undo(); return .message("Undo · " + String(project.effects.count))
         case "redo": project.redo(); return .message("Redo · " + String(project.effects.count))
@@ -166,7 +204,7 @@ enum ProcessingAPI {
         case "job status":
             return .message(try json(["id":renderer.activeJob?.id.uuidString ?? renderer.completedJob?.id.uuidString ?? "",
                 "status":renderer.status,"progress":String(renderer.progress),"stage":renderer.stage.rawValue]))
-        case "pipeline validate","pipeline inspect","pipeline resolve","recipe validate":
+        case "pipeline explain","pipeline dependencies","pipeline validate","pipeline inspect","pipeline resolve","recipe validate":
             do { return .message(try json(plan(project.document(),studio:studio))) }
             catch { return .message(try json(["conflict":error.localizedDescription])) }
         case "cancel": return .cancel
@@ -254,6 +292,6 @@ extension ProcessingAPI {
             return spec.inputs.map { "set $last " + $0.id + " " + $0.initial.map { String($0) }.joined(separator:",") }
         }
         return ["ci search noise","ci add ","ci info ","stack list","stack bypass","stack duplicate $last","set ",
-            "pipeline resolve","media analyze","preview frame","job list","hardware","recipe show","help"].filter { $0.hasPrefix(text.lowercased()) }
+            "session export","session history","session diagnostics","display status","display refresh","validation level sample quick","validation report","performance report","cache status","cache clear","pipeline diff","pipeline requested","pipeline resolved","pipeline conflicts","pipeline dependencies","pipeline explain","pipeline resolve","media analyze","preview frame","job list","hardware","recipe show","help"].filter { $0.hasPrefix(text.lowercased()) }
     }
 }

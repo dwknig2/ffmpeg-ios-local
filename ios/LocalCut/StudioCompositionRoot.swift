@@ -9,6 +9,7 @@ import UIKit
 final class StudioCompositionRoot {
     static let shared = StudioCompositionRoot()
 
+    let session = DiagnosticSession()
     let playback: PlaybackController
     let capabilities: EditorCapabilities
     let editProject: EditingProject
@@ -94,6 +95,7 @@ final class StudioCompositionRoot {
         renderCoordinator.sampleValidation = .quick
         self.captions = captions
         self.livePreview = livePreview
+        renderCoordinator.session = session
         playback.routeNotification = { [weak self] in self?.refreshDisplays() }
         playback.pickerPresented = { [weak self] in
             self?.preferred = .airPlay

@@ -99,3 +99,42 @@ extension RemediationTests {
         XCTAssertTrue(original === playback.player)
     }
 }
+
+extension RemediationTests {
+    func testSessionEvidenceAndDraftConsole() async throws {
+        let player = PlaybackController()
+        let root = StudioCompositionRoot(playback:player,library:MediaLibraryStore(playback:player),project:EditingProject(),captions:CaptionStore())
+        let session = root.session
+        _ = try ProcessingAPI.run("validation level sample standard",studio:root)
+        XCTAssertEqual(root.renderCoordinator.sampleValidation,.standard)
+        XCTAssertThrowsError(try ProcessingAPI.run("validation level sample none",studio:root))
+        _ = try ProcessingAPI.run("ci add CIExposureAdjust inputEV=0.6",studio:root)
+        _ = try ProcessingAPI.run("pipeline conflicts",studio:root)
+        _ = try ProcessingAPI.run("display status",studio:root)
+        XCTAssertEqual(root.editProject.effects.count,1)
+        XCTAssertNil(root.renderCoordinator.activeJob)
+        session.record("ci info CIExposureAdjust","response-1")
+        session.record("password=secret-value","Bearer PRIVATE")
+        let url = try await session.archive(root,includeMedia:false)
+        defer { try? FileManager.default.removeItem(at:url) }
+        let bytes = try Data(contentsOf:url)
+        XCTAssertEqual(Array(bytes.prefix(4)),[80,75,3,4])
+        for key in ["events.json","response-1","manifest.json","registry.json","display.json",session.id.uuidString] {
+            XCTAssertNotNil(bytes.range(of:Data(key.utf8)),key)
+        }
+        for key in ["secret-value","Bearer PRIVATE","media/original","workspace.zip"] {
+            XCTAssertNil(bytes.range(of:Data(key.utf8)),key)
+        }
+        let small = url.appendingPathExtension("test")
+        defer { try? FileManager.default.removeItem(at:small) }
+        let zip = try SessionArchive(small)
+        try zip.add("test.txt",data:Data("123456789".utf8))
+        XCTAssertThrowsError(try zip.add("../file",data:Data()))
+        XCTAssertThrowsError(try zip.add("test.txt",data:Data()))
+        try zip.finish(session:session.id,unavailable:[])
+        let data = try Data(contentsOf:small)
+        XCTAssertNotNil(data.range(of:Data([0x26,0x39,0xf4,0xcb])))
+        XCTAssertEqual(Array(data.suffix(22).prefix(4)),[80,75,5,6])
+        print("LCUT032 archive="+data.base64EncodedString())
+    }
+}

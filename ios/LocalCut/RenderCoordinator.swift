@@ -8,6 +8,7 @@ import UIKit
 @MainActor
 @Observable
 final class RenderCoordinator {
+    var session:DiagnosticSession?
     var sampleValidation = ValidationDepth.standard
     var finalValidation = ValidationDepth.standard
     var recheck:ArtifactValidationReport?
@@ -45,6 +46,7 @@ final class RenderCoordinator {
     private(set) var cancellationRequested = false
 
     func entered(_ stage: RenderTrace.Stage) {
+        session?.record("@stage",stage.rawValue,job:activeJob?.id)
         self.stage = stage
         scanBytes = 0
         stageStarted = Date()

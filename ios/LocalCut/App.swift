@@ -90,11 +90,19 @@ final class ExternalSceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = UIHostingController(rootView: ExternalCanvas(playback: StudioCompositionRoot.shared.playback, connection: connection))
         self.window = window
         window.isHidden = false
+        sync(scene)
+    }
+    func sync(_ scene:UIWindowScene) {
+        let active = scene.activationState == .foregroundActive || scene.activationState == .foregroundInactive
+        StudioCompositionRoot.shared.canvas(connection,active:active,mirrored:scene.screen.mirrored != nil)
+    }
+    func sceneDidBecomeActive(_ scene:UIScene) {
+        if let display = scene as? UIWindowScene { sync(display) }
     }
     func sceneWillEnterForeground(_ scene: UIScene) {
         guard let display = scene as? UIWindowScene else { return }
         StudioCompositionRoot.shared.playback.refresh()
-        StudioCompositionRoot.shared.canvas(connection, active: display.screen.mirrored == nil)
+        StudioCompositionRoot.shared.canvas(connection, active:true,mirrored:display.screen.mirrored != nil)
     }
     func sceneDidEnterBackground(_ scene: UIScene) {
         StudioCompositionRoot.shared.canvas(connection, active: false)

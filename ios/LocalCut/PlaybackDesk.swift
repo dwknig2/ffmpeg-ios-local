@@ -35,7 +35,7 @@ struct NativeRoutePicker: UIViewRepresentable {
         let playback: PlaybackController
         init(_ playback: PlaybackController) { self.playback = playback }
         func routePickerViewWillBeginPresentingRoutes(_ routePickerView: AVRoutePickerView) {
-            Task { @MainActor [playback] in playback.prepareNativeRoute() }
+            Task { @MainActor [playback] in playback.pickerPresented?(); playback.prepareNativeRoute() }
         }
         func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) {
             Task { @MainActor [playback] in playback.refresh() }

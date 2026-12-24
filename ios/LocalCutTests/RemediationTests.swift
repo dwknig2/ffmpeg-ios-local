@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import LocalCut
 
@@ -71,5 +72,30 @@ final class RemediationTests:XCTestCase {
                 }
             }
         }
+    }
+}
+
+extension RemediationTests {
+    func testMirrorTransitionAndReconnect() async throws {
+        let playback = PlaybackController()
+        let root = StudioCompositionRoot(playback:playback,library:MediaLibraryStore(playback:playback),project:EditingProject(),captions:CaptionStore())
+        let original = playback.player
+        root.destination(.independent)
+        root.canvas("display",active:true,mirrored:true)
+        XCTAssertTrue(root.canvasSessions.isEmpty)
+        XCTAssertNil(playback.route.canvasID)
+        root.canvas("display",active:true)
+        XCTAssertEqual(playback.route.canvasID,"display")
+        root.canvas("display",active:false)
+        XCTAssertNil(playback.route.canvasID)
+        root.canvas("reconnected",active:true)
+        XCTAssertEqual(playback.route.canvasID,"reconnected")
+        root.destination(.device)
+        root.canvas("reconnected",active:true)
+        XCTAssertNil(playback.route.canvasID)
+        XCTAssertFalse(original.allowsExternalPlayback)
+        root.destination(.airPlay)
+        XCTAssertTrue(original.allowsExternalPlayback)
+        XCTAssertTrue(original === playback.player)
     }
 }

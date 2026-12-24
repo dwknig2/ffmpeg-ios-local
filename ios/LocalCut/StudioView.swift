@@ -65,6 +65,7 @@ struct StudioView: View {
             }
             .safeAreaInset(edge: .bottom) { RenderActivity(renderer: composition.renderCoordinator) }
             .onChange(of: scenePhase) { _, phase in
+                if phase == .active { composition.refreshDisplays() }
                 if phase == .active && composition.capabilities.evidence != nil { composition.capabilities.refresh() }
             }
             .onChange(of: composition.livePreview.currentSettings) { _, _ in composition.livePreview.refresh() }
@@ -144,8 +145,7 @@ struct StudioView: View {
                     PlaybackViewer(playback: composition.playback, preview: composition.livePreview,
                                    isExternalCanvasConnected: composition.externalDisplays > 0,
                                    isFullscreenPresented: $showFullscreen,
-                                   canUseCanvas: !composition.canvasSessions.isEmpty,
-                                   toggleCanvas: composition.toggleCanvas)
+                                   studio:composition)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .frame(maxWidth: geometry.size.width * 0.58)
                         .background(.black)
@@ -167,8 +167,7 @@ struct StudioView: View {
                     PlaybackViewer(playback: composition.playback, preview: composition.livePreview,
                                    isExternalCanvasConnected: composition.externalDisplays > 0,
                                    isFullscreenPresented: $showFullscreen,
-                                   canUseCanvas: !composition.canvasSessions.isEmpty,
-                                   toggleCanvas: composition.toggleCanvas)
+                                   studio:composition)
                         .frame(maxWidth: .infinity)
                         .frame(height: min(360, max(220, geometry.size.height * 0.40)))
                         .background(.black)

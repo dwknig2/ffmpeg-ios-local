@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Observation
+import UIKit
 
 /// Composition root for the app's independent library, edit, render, and playback state.
 @MainActor
@@ -19,20 +20,54 @@ final class StudioCompositionRoot {
     private(set) var canvasSessions: Set<String> = []
     var externalDisplays: Int { playback.route.canvasID == nil ? 0 : 1 }
 
-    func canvas(_ id: String, active: Bool) {
-        if active {
-            guard canvasSessions.insert(id).inserted else { return }
-        } else { canvasSessions.remove(id) }
-        if let owner = playback.route.canvasID, !canvasSessions.contains(owner) {
-            playback.selectCanvas(canvasSessions.sorted().first)
-        } else if active && canvasSessions.count == 1 && playback.route.canvasID == nil &&
-                    !playback.prefersNativeRoute && !playback.route.externalVideo && !playback.route.airPlayAudio && !playback.route.mirrored {
-            playback.selectCanvas(id, automatic: true)
-        }
+    enum Destination:String { case automatic, device, independent, airPlay }
+    private(set) var preferred = Destination.automatic
+    private(set) var mirroredSessions:Set<String> = []
+    @ObservationIgnored private var preferences:UserDefaults?
+
+    var displayReport:[String:String] {
+        ["preference":preferred.rawValue,"actual":playback.route.label,"canvas":playback.route.canvasID ?? "none",
+         "independent":canvasSessions.sorted().joined(separator:","),
+         "mirrored":mirroredSessions.sorted().joined(separator:","),
+         "airPlayAudio":String(playback.route.airPlayAudio),"externalVideo":String(playback.route.externalVideo),
+         "systemMirroring":String(playback.route.mirrored)]
     }
 
-    func toggleCanvas() {
-        playback.selectCanvas(playback.route.canvasID == nil ? canvasSessions.sorted().first : nil)
+    func canvas(_ id:String,active:Bool,mirrored:Bool = false) {
+        if active && mirrored { mirroredSessions.insert(id) } else { mirroredSessions.remove(id) }
+        if active && !mirrored { canvasSessions.insert(id) } else { canvasSessions.remove(id) }
+        reconcileDestination()
+    }
+
+    private func reconcileDestination() {
+        let route = playback.route
+        let candidate = route.canvasID.flatMap { canvasSessions.contains($0) ? $0 : nil } ?? canvasSessions.sorted().first
+        let automatic = preferred == .automatic
+        let available = !route.mirrored && !playback.prefersNativeRoute &&
+            (preferred == .independent || (automatic && !route.externalVideo && !route.airPlayAudio))
+        let selected = available ? candidate : nil
+        if route.canvasID != selected { playback.selectCanvas(selected,automatic:automatic) }
+    }
+
+    func destination(_ value:Destination) {
+        preferred = value
+        preferences?.set(value.rawValue,forKey:"LocalCut.destination")
+        if value == .airPlay { playback.prepareNativeRoute(); return }
+        playback.clearNativePreference()
+        playback.selectCanvas(value == .independent && !playback.route.mirrored ? canvasSessions.sorted().first : nil)
+        if value == .device { playback.player.allowsExternalPlayback = false }
+        reconcileDestination()
+    }
+
+    func toggleCanvas() { destination(playback.route.canvasID == nil ? .independent : .device) }
+
+    func refreshDisplays() {
+        playback.refresh()
+        for scene in UIApplication.shared.connectedScenes where scene.session.role == .windowExternalDisplayNonInteractive {
+            guard let scene = scene as? UIWindowScene, let delegate = scene.delegate as? ExternalSceneDelegate else { continue }
+            delegate.sync(scene)
+        }
+        reconcileDestination()
     }
 
     private convenience init() {
@@ -41,6 +76,10 @@ final class StudioCompositionRoot {
         let library = MediaLibraryStore(playback: playback)
         library.removeOrphanedPreviewsAtLaunch()
         self.init(playback: playback, library: library, project: project, captions: CaptionStore())
+        preferences = .standard
+        if let key = preferences?.string(forKey:"LocalCut.destination"), let prior = Destination(rawValue:key) {
+            destination(prior)
+        }
     }
 
     init(playback: PlaybackController, library: MediaLibraryStore,
@@ -55,6 +94,11 @@ final class StudioCompositionRoot {
         renderCoordinator.sampleValidation = .quick
         self.captions = captions
         self.livePreview = livePreview
+        playback.routeNotification = { [weak self] in self?.refreshDisplays() }
+        playback.pickerPresented = { [weak self] in
+            self?.preferred = .airPlay
+            self?.preferences?.set(Destination.airPlay.rawValue,forKey:"LocalCut.destination")
+        }
     }
 
     func importPhoto(load: () async throws -> PhotosMovie?) async {

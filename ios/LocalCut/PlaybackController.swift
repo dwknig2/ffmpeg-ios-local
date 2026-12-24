@@ -102,12 +102,12 @@ final class PlaybackController {
         player.allowsExternalPlayback = true
         player.usesExternalPlaybackWhileExternalScreenIsActive = false
         videoRouteObserver = player.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] _, _ in
-            Task { @MainActor in self?.refreshExternalPlaybackState() }
+            Task { @MainActor in self?.refreshExternalPlaybackState(); self?.routeNotification?() }
         }
         for event in [AVAudioSession.routeChangeNotification, UIScreen.didConnectNotification,
                       UIScreen.didDisconnectNotification, UIScreen.modeDidChangeNotification, UIApplication.didBecomeActiveNotification] {
             routeObservers.append(NotificationCenter.default.addObserver(forName: event, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.refreshExternalPlaybackState() }
+                Task { @MainActor in self?.refreshExternalPlaybackState(); self?.routeNotification?() }
             })
         }
         observePlayerState()
@@ -153,6 +153,10 @@ final class PlaybackController {
     func setCanvasConnected(_ connected: Bool) {
         selectCanvas(connected ? "independent" : nil)
     }
+
+    @ObservationIgnored var routeNotification:(() -> Void)?
+    @ObservationIgnored var pickerPresented:(() -> Void)?
+    func clearNativePreference() { prefersNativeRoute = false }
 
     func prepareNativeRoute() {
         prefersNativeRoute = true

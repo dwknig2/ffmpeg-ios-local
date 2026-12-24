@@ -6,8 +6,7 @@ struct PlaybackViewer: View {
     @Bindable var preview: LivePreviewCoordinator
     let isExternalCanvasConnected: Bool
     @Binding var isFullscreenPresented: Bool
-    let canUseCanvas: Bool
-    let toggleCanvas: () -> Void
+    let studio: StudioCompositionRoot
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -46,10 +45,7 @@ struct PlaybackViewer: View {
                     }
                     .pickerStyle(.segmented).frame(maxWidth: 220)
                     Spacer()
-                    if canUseCanvas {
-                        Button(action: toggleCanvas) { Image(systemName: isExternalCanvasConnected ? "iphone" : "display.2").frame(width: 40, height: 44) }
-                            .accessibilityLabel(isExternalCanvasConnected ? "Return video to device for AirPlay" : "Use independent display")
-                    }
+                    PlaybackDestinations(studio:studio)
                     NativeRoutePicker(playback: playback).frame(width: 44, height: 44)
                         .accessibilityLabel("AirPlay route")
                     if !isExternalCanvasConnected {
@@ -77,5 +73,26 @@ struct PlaybackViewer: View {
         }
         .foregroundStyle(.white)
         .accessibilityElement(children: .contain)
+    }
+}
+
+private struct PlaybackDestinations:View {
+    let studio:StudioCompositionRoot
+    var body:some View {
+        Menu {
+            Text("Current · " + studio.playback.route.label)
+            Button("iPhone · local video",systemImage:"iphone") { studio.destination(.device) }
+            Button("Independent External Canvas",systemImage:"display.2") { studio.destination(.independent) }
+            if studio.canvasSessions.isEmpty {
+                Text("Waiting for an independent display scene. Connect a display or stop system mirroring in Control Center.")
+            }
+            Button("Enable native AirPlay · use adjacent picker",systemImage:"airplayvideo") { studio.destination(.airPlay) }
+            Text(studio.playback.route.mirrored ? "System mirroring active · controlled by iOS" : "System mirroring not detected")
+            Button("Automatic routing") { studio.destination(.automatic) }
+            Button("Refresh displays",systemImage:"arrow.clockwise") { studio.refreshDisplays() }
+            Text("Preference · " + studio.preferred.rawValue)
+        } label: {
+            Image(systemName:"display.2").frame(width:40,height:44)
+        }.accessibilityLabel("Playback destination").accessibilityIdentifier("playbackDestination")
     }
 }

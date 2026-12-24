@@ -6,7 +6,7 @@ import Foundation
 enum NativeInspection {
     typealias Progress = @MainActor @Sendable (Double) -> Void
 
-    static func read(_ url: URL, selection: MediaSelection, validating rate: MediaRatio? = nil, preserving job: RenderJob? = nil, main10: Bool = false,
+    static func read(_ url: URL, selection: MediaSelection, validating rate: MediaRatio? = nil, preserving job: RenderJob? = nil, main10: Bool = false, sampleOnly: Bool = false,
                      progress: @escaping Progress = { _ in }) async throws -> SourceDescriptor {
         try Task.checkCancellation()
         guard url.isFileURL else { throw StudioError.message("Expected a local recording.") }
@@ -22,7 +22,7 @@ enum NativeInspection {
         let selected = video + audio
         let container = try MovieBoxes.inspect(url)
         let validating = rate != nil || job != nil
-        if validating { try validateContainer(url, container: container) }
+        if validating || sampleOnly { try validateContainer(url, container: container) }
         var streams: [SourceDescriptor.Stream] = []
         for (index, track) in selected.enumerated() {
             try Task.checkCancellation()
@@ -46,6 +46,11 @@ enum NativeInspection {
             }
             let transform = track.mediaType == .video ? try await track.load(.preferredTransform) : nil
             let info = try TrackInfo(format, container: container, transform: transform)
+            if sampleOnly {
+                streams.append(SourceDescriptor.Stream(native:info,index:index,trackID:track.trackID,
+                    scale:scale,range:range,samples:CadenceEvidence(scope:.packetSample)))
+                continue
+            }
             let total = Double(selected.count * 2)
             let compressed = try await scan(asset, track, decoded: false, rate: rate, validating: validating, main10: main10, cursor: nil,
                 scale: scale, range: range, info: info) { fraction in

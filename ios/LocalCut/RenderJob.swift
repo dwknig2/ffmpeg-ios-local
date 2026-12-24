@@ -30,6 +30,11 @@ struct RenderJob: Identifiable, Sendable, Codable {
     let recipe: Recipe
     let backend: Backend
     let test: Bool
+    var validation: ValidationDepth?
+    var depth: ValidationDepth { validation ?? .standard }
+    var sourceCacheHit: Bool?
+    var recheckRoot: URL?
+    var encoderHashSeconds: Double?
     let destination: URL
     private(set) var encoderDigest: String?
     var motionSummary: MotionSummary?
@@ -38,7 +43,9 @@ struct RenderJob: Identifiable, Sendable, Codable {
     func recordingEncoderDigest() async throws -> Self {
         try Task.checkCancellation()
         var copy = self
+        let start = ProcessInfo.processInfo.systemUptime
         copy.encoderDigest = try ArtifactStorage.digest(stagedURL).1
+        copy.encoderHashSeconds = ProcessInfo.processInfo.systemUptime - start
         return copy
     }
 
@@ -74,7 +81,7 @@ struct RenderJob: Identifiable, Sendable, Codable {
     }
 
     var stagingDirectory: URL {
-        destination.deletingLastPathComponent().deletingLastPathComponent()
+        (recheckRoot ?? destination.deletingLastPathComponent().deletingLastPathComponent())
             .appendingPathComponent(".lcut-staging-\(id.uuidString)", isDirectory: true)
     }
     var stagedURL: URL { stagingDirectory.appendingPathComponent(destination.lastPathComponent) }

@@ -20,6 +20,7 @@ struct RenderPolicy: Codable, Sendable {
         let graph = try OperationGraph(recipe: request.recipe, test: request.test)
         let target = try ExecutionPlan.select(request.recipe)
         try RenderTrace.current?.begin(.sourceInspection)
+        var reused = false
         let source: SourceDescriptor
         let trace = RenderTrace.current
         if request.recipe.writerTrial != nil && request.descriptor?.isNative == false {
@@ -29,6 +30,7 @@ struct RenderPolicy: Codable, Sendable {
             try request.verifySource()
             if let cached = request.descriptor, cached.selection == request.selection,
                cached.revision == request.revision, cached.streams.allSatisfy({ $0.scanProfile != nil && $0.decoded?.scope == .decodedWholeStream }) {
+                reused = true
                 source = cached
             } else {
                 source = try await NativeInspection.read(request.source, selection: request.selection) {
@@ -50,14 +52,18 @@ struct RenderPolicy: Codable, Sendable {
         try RenderTrace.current?.begin(.planning)
         let plan = try ExecutionPlan.resolve(request, graph: graph, source: source, frames: frames, hardware: hardware)
         let policy = Self(sourceColor: video.color, sourceFrames: frames, plan: plan, hardware: hardware,
-            requirements: ["full decode", "SHA-256", "stream and file integrity"] +
+            requirements: [request.depth == .quick ? "sample or stronger" : "full decode", "SHA-256", "stream and file integrity"] +
                 (target == .expert ? [] : ["decoded video timeline", "applicable audio offset", "color and depth", "applicable profile and static metadata"]),
             limitations: plan.diagnostics + (request.proxyDuration == nil ? [] : ["Proxy trim mapping is approximate."]),
             inspectionSeconds: ProcessInfo.processInfo.systemUptime - start)
         try Task.checkCancellation()
-        return try RenderJob(selection: request.selection, source: request.source, proxyDuration: request.proxyDuration,
+        var resolved = try RenderJob(selection: request.selection, source: request.source, proxyDuration: request.proxyDuration,
             recipe: request.recipe, test: request.test, folder: request.stagingDirectory.deletingLastPathComponent(),
             descriptor: source, id: request.id, policy: policy)
+        resolved.validation = request.depth
+        resolved.recheckRoot = request.recheckRoot
+        resolved.sourceCacheHit = reused
+        return resolved
     }
 }
 

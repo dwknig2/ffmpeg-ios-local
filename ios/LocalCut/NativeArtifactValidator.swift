@@ -7,7 +7,7 @@ import CoreVideo
 struct NativeArtifactValidator: ArtifactValidating {
     static func supports(_ job: RenderJob) -> Bool {
         var clock = job.policy?.appleRate != nil
-        if job.recipe.writerTrial != nil && job.policy?.timing == .preserve { clock = true }
+        if job.policy?.timing == .preserve { clock = true }
         if let mode = job.recipe.writerTrial?.experiment {
             return clock && job.backend == .apple && job.recipe.codec == mode.codec &&
                 job.descriptor.map(mode.matches) == true
@@ -16,12 +16,10 @@ struct NativeArtifactValidator: ArtifactValidating {
     }
 
     static func supports(source: SourceDescriptor?, engine: String, codec: String, removingAudio: Bool = false) -> Bool {
-        if engine == "Apple", codec == "HEVC", let source {
-            return HEVCQualification.matches(source)
-        }
-        guard engine == "Apple", codec == "H.264",
+        guard engine == "Apple", ["H.264","HEVC"].contains(codec),
               let source, source.isNative, let v = source.video,
-              v.codec.value == "h264", v.bitDepth.value == 8, v.range.value == "tv",
+              ["h264","hevc"].contains(v.codec.value ?? ""), v.bitDepth.value == 8,
+              ["pc","tv"].contains(v.range.value ?? ""),
               v.primaries.value == "bt709", v.transfer.value == "bt709", v.matrix.value == "bt709",
               v.sideData.value == nil, v.decoded?.firstPTS == 0,
               removingAudio || source.audio == nil || source.audio?.codec.value == "aac" else { return false }
@@ -37,17 +35,30 @@ struct NativeArtifactValidator: ArtifactValidating {
         }
         let rate = policy.appleRate
         let trace = RenderTrace.current
+        if job.depth == .quick && (rate != nil || job.recipe.writerTrial != nil) && job.recipe.writerTrial?.experiment == nil && job.motionSummary == nil {
+            return try await SampleValidation.check(job,source:source,policy:policy)
+        }
+        var times = [String:Double]()
+        if rate == nil && (job.recipe.writerTrial == nil || job.recheckRoot != nil) {
+            try trace?.begin(.sourceFrames)
+            let t = ProcessInfo.processInfo.systemUptime
+            try await SampleValidation.timeline(job,source:source)
+            times["sourceRange"] = ProcessInfo.processInfo.systemUptime-t
+        }
+        let began = ProcessInfo.processInfo.systemUptime
         try trace?.begin(.outputFrames)
         let output = try await NativeInspection.read(job.stagedURL, selection: job.selection, validating: rate, preserving: rate == nil ? job : nil, main10: job.recipe.writerTrial?.experiment?.outputTen == true) {
             trace?.report($0, during: .outputFrames)
         }
+        times["outputReadAndDecode"] = ProcessInfo.processInfo.systemUptime-began
+        let checks = ProcessInfo.processInfo.systemUptime
         try trace?.begin(.integrity)
         var report = ArtifactValidator.evaluate(job: job, source: source, output: output)
         try policy.validateColor(output.video, report: &report)
         if job.recipe.writerTrial != nil {
             report.record("Experimental Apple writer", .notApplicable, HEVCQualification.audit)
         }
-        let hevcMain = job.recipe.codec == "HEVC" && HEVCQualification.matches(source)
+        let hevcMain = job.recipe.codec == "HEVC" && HEVCQualification.matches(source) && policy.timing == .preserve
         if hevcMain {
             // The lifetime count can include earlier user-requested compatibility
             // work. It is evidence for a clean-launch trial, not a per-job verdict.
@@ -71,7 +82,7 @@ struct NativeArtifactValidator: ArtifactValidating {
         let finalEnd = try video.scanProfile?.endPTS.map { try TimelinePass.nanos($0, clock) }
         let tailOK = end > finalStart && (period.map { end - finalStart <= $0 + tick + 1_000_000 } ?? true) &&
             (finalEnd.map { abs($0 - end) <= tick + 1_000_000 } ?? true)
-        var positionsOK = decoded.count == source.video?.decoded?.count && policy.timing == .preserve
+        var positionsOK = policy.timing == .preserve && (job.recipe.writerTrial == nil || decoded.count == source.video?.decoded?.count)
         if let coverage, let period { positionsOK = abs(coverage - expected) <= period + 1000 }
         let valid = tailOK && first == 0 && decoded.classification != .malformed &&
             decoded.count == video.timing.count && decoded.count == video.scanProfile?.decodedUnits &&
@@ -113,7 +124,7 @@ struct NativeArtifactValidator: ArtifactValidating {
         }
         let tags = video.decodedColor
         var expectedTags = ["primaries": "bt709", "transfer": "bt709", "matrix": "bt709"]
-        var expectedFormat = "420v"
+        var expectedFormat = policy.color?.range == "pc" ? "420f" : "420v"
         if let mode = job.recipe.writerTrial?.experiment {
             expectedTags = mode.tags
             expectedFormat = NativeInspection.fourCC(mode.outputFormat)
@@ -149,6 +160,10 @@ struct NativeArtifactValidator: ArtifactValidating {
         report.record("decode integrity", .passed, required: true, "All compressed and decoded readers completed with sample data")
         report.record("decoder concealment", .indeterminate,
             "AVAssetReader cannot certify absence of concealed errors. Check framing, coverage and writer digest separately.")
+        times["policyChecks"] = ProcessInfo.processInfo.systemUptime-checks
+        report.seconds = times
+        report.performed = job.depth == .quick ? .standard : job.depth
+        if job.depth == .quick { report.notes = ["Full validation required for frame provenance, irregular source-track timing or color experiment"] }
         return try await ArtifactValidator.finish(job, source: source, output: output, report: report,
             provider: hevcMain ? HEVCQualification.provider : "NativeArtifactValidator / AVAssetReader / Core Media / Core Video")
     }

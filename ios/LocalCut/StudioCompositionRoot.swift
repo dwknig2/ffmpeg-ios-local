@@ -52,6 +52,7 @@ final class StudioCompositionRoot {
         let editor = EditorCapabilities(library: library, project: project)
         capabilities = editor
         renderCoordinator = RenderCoordinator(library: library, project: project, playback: playback, capabilities: editor)
+        renderCoordinator.sampleValidation = .quick
         self.captions = captions
         self.livePreview = livePreview
     }

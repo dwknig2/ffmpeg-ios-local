@@ -11,6 +11,11 @@ struct ArtifactValidationReport: Codable, Sendable {
         let detail: String
     }
     var criteria: [Criterion] = []
+    var requested, performed: ValidationDepth?
+    var seconds: [String:Double] = [:]
+    var notes:[String] = []
+    var sourceCacheHit:Bool?
+    var sourceRescans:Int?
     var accepted: Bool { !criteria.isEmpty && criteria.allSatisfy { $0.outcome != .failed && (!$0.required || $0.outcome == .passed) } }
     mutating func record(_ name: String, _ outcome: Outcome, required: Bool = false, _ detail: String) {
         criteria.append(Criterion(name: name, outcome: outcome, required: required, detail: detail))
@@ -136,39 +141,48 @@ struct ArtifactValidator: ArtifactValidating {
     }
 
     func validateCompatibility(_ job: RenderJob) async throws -> RenderArtifact {
-        // Inspect the original even if its background descriptor was not ready at capture.
-        let source = try await SourceInspection.read(job.source, selection: job.selection)
-        guard source.revision == job.revision else { throw StudioError.message("Source revision changed.") }
+        let began = ProcessInfo.processInfo.systemUptime
+        let source:SourceDescriptor
+        if let cached = job.descriptor { source = cached }
+        else { source = try await SourceInspection.read(job.source, selection:job.selection) }
+        guard source.revision == job.revision,source.selection == job.selection else { throw StudioError.message("Source revision changed.") }
         let output = try await SourceInspection.read(job.stagedURL, selection: job.selection)
         var report = Self.evaluate(job: job, source: source, output: output)
+        report.seconds["streamChecks"] = ProcessInfo.processInfo.systemUptime-began
+        report.performed = job.depth == .quick ? .standard : job.depth
+        report.notes.append("Compatibility validator · legacy backend or stream outside Apple coverage. Full decode required.")
         if let policy = job.policy {
             try policy.validateColor(output.video, report: &report)
             guard report.accepted else { throw ArtifactValidationError(observed: output, report: report) }
-            try RenderTrace.current?.begin(.outputFrames)
-            var validationFrames = policy.sourceFrames
-            if job.descriptor?.isNative == true {
-                // Phase 1 keeps both validation timelines in the same legacy clock domain.
-                validationFrames = try await SourceInspection.analyzeFrames(job.source,
-                    timeline: TimelinePass(job: job, descriptor: source, output: false))
-                let checked = try ExecutionPlan.resolve(job, graph: policy.plan.graph, source: source,
-                    frames: validationFrames, hardware: policy.hardware)
-                guard checked.appleRate == policy.appleRate, checked.color == policy.color else {
-                    throw StudioError.message("Validation disagrees with native timing or color evidence.")
+            let validationFrames = policy.sourceFrames
+            if source.isNative {
+                try RenderTrace.current?.begin(.sourceFrames)
+                let start = ProcessInfo.processInfo.systemUptime
+                if policy.timing == .preserve {
+                    try await SampleValidation.timeline(job,source:source)
+                } else {
+                    try Data().write(to:TimelinePass(job:job,descriptor:source,output:false).url)
                 }
+                report.seconds["sourceRange"] = ProcessInfo.processInfo.systemUptime-start
             }
+            try RenderTrace.current?.begin(.outputFrames)
+            let scan = ProcessInfo.processInfo.systemUptime
             try await policy.validateFrames(job, source: source, output: output,
                 validationSourceFrames: validationFrames, report: &report)
+            report.seconds["outputTimeline"] = ProcessInfo.processInfo.systemUptime-scan
         }
         guard report.accepted else { throw ArtifactValidationError(observed: output, report: report) }
         // Decode every mapped A/V stream to a null sink. Metadata alone cannot detect
         // truncated packet payloads or decoder errors. This does not prove visual fidelity.
         let trace = RenderTrace.current
         try trace?.begin(.integrity)
+        let decode = ProcessInfo.processInfo.systemUptime
         try await FFmpegService().execute(["-v", "error", "-xerror", "-err_detect", "explode",
             "-protocol_whitelist", "file", "-i", job.stagedURL.path,
             "-map", "0:v?", "-map", "0:a?", "-f", "null", "-"], progress: { elapsed in
                 trace?.report(elapsed / job.recipe.renderDuration(test: job.test), during: .integrity)
             })
+        report.seconds["legacyDecode"] = ProcessInfo.processInfo.systemUptime-decode
         report.record("decode integrity", .passed, required: true, "Complete A/V decode without reported errors; not a fidelity comparison")
         return try await Self.finish(job, source: source, output: output, report: report,
             provider: "FFprobe/FFmpeg " + FFmpegService.version)
@@ -180,6 +194,12 @@ struct ArtifactValidator: ArtifactValidating {
         var report = initial
         guard report.accepted else { throw ArtifactValidationError(observed: output, report: report) }
         try trace?.begin(.hashing)
+        let hashStart = ProcessInfo.processInfo.systemUptime
+        report.requested = job.depth
+        report.sourceCacheHit = job.sourceCacheHit
+        report.sourceRescans = job.sourceCacheHit == true ? 0 : 1
+        report.seconds["sourcePreparation"] = job.policy?.inspectionSeconds
+        report.seconds["encoderDigest"] = job.encoderHashSeconds
         let hashing = Task.detached(priority: .utility) {
             try ArtifactStorage.digest(job.stagedURL) { portion in
                 Task { @MainActor in trace?.report(portion, during: .hashing) }
@@ -197,6 +217,14 @@ struct ArtifactValidator: ArtifactValidating {
             report.record("encoder bytes", digest == hash ? .passed : .failed, required: true,
                 "Compare SHA-256 at writer completion and after decoding")
             guard report.accepted else { throw ArtifactValidationError(observed: output, report: report) }
+        }
+        report.seconds["publicationDigest"] = ProcessInfo.processInfo.systemUptime-hashStart
+        if job.depth == .exhaustive {
+            let start = ProcessInfo.processInfo.systemUptime
+            let sourceHash = try await SampleValidation.hash(job.source)
+            try job.verifySource()
+            report.record("source SHA-256",.passed,required:true,sourceHash)
+            report.seconds["sourceDigest"] = ProcessInfo.processInfo.systemUptime-start
         }
         report.record("file and SHA-256", .passed, required: true, "Nonempty regular file; streaming SHA-256")
         let artifact = RenderArtifact(job: job, source: source, output: output, report: report, bytes: bytes, sha256: hash,

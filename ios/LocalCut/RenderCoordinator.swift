@@ -8,6 +8,10 @@ import UIKit
 @MainActor
 @Observable
 final class RenderCoordinator {
+    var sampleValidation = ValidationDepth.standard
+    var finalValidation = ValidationDepth.standard
+    var recheck:ArtifactValidationReport?
+    @ObservationIgnored var auditTask:Task<Void,Never>?
     private(set) var isExporting = false
     private(set) var isInspecting = false
     private(set) var progress: Float = 0
@@ -77,11 +81,12 @@ final class RenderCoordinator {
         guard library.isLoaded, !library.isLoading, !isExporting, !library.isImporting, !isInspecting else { return nil }
         guard let selection = library.currentSelection, let source = library.sourceURL else { return nil }
         do {
-            let job = try RenderJob(selection: selection, source: source,
+            var job = try RenderJob(selection: selection, source: source,
                                     proxyDuration: library.proxyDescriptor?.metadata.duration,
                                     recipe: RenderJob.Recipe(project: project), test: test, folder: exportsFolder(),
                                     descriptor: library.sourceDescriptor)
             try Task.checkCancellation()
+            job.validation = test ? sampleValidation : finalValidation
             try capabilities?.requireCurrent(job)
             activeJob = job
             lastReportURL = nil
@@ -208,6 +213,7 @@ final class RenderCoordinator {
 
     func cancel() {
         if let job = activeJob { cancel(jobID: job.id) }
+        else if let auditTask { auditTask.cancel(); status = "Cancelling audit…" }
         else if isInspecting { ffmpeg.cancel() }
     }
 
@@ -428,5 +434,30 @@ final class RenderCoordinator {
 
     private func appendLog(_ text: String) {
         engineLog = String((engineLog + text + "\n").suffix(60000))
+    }
+}
+
+extension RenderCoordinator {
+    func auditPublished() {
+        guard !isExporting, !isInspecting, let previous = completedArtifact else { return }
+        isInspecting = true
+        recheck = nil
+        status = "Auditing published output…"
+        auditTask = Task {
+            defer { isInspecting = false; auditTask = nil }
+            do {
+                var job = try await SampleValidation.stage(previous)
+                let root = job.recheckRoot
+                defer { if let root { try? FileManager.default.removeItem(at:root) } }
+                if job.backend == .ffmpeg {
+                    job = try await RenderPolicy.prepare(job)
+                }
+                let checked = try await ArtifactValidator().validate(job)
+                try Task.checkCancellation()
+                guard checked.sha256 == previous.sha256 else { throw StudioError.message("Published digest mismatch.") }
+                recheck = checked.report
+                status = "Exhaustive audit passed. Published movie unchanged."
+            } catch { status = Task.isCancelled ? "Audit cancelled" : error.localizedDescription }
+        }
     }
 }

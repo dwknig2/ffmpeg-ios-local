@@ -51,8 +51,10 @@ struct CleanupPanel: View {
             HStack {
                 Text(title)
                 Spacer()
-                Text(value.wrappedValue.formatted(.number.precision(.fractionLength(0...2))))
-                    .monospacedDigit().foregroundStyle(.secondary)
+                TextField(title,value:Binding(get:{value.wrappedValue},set:{ n in
+                    if n.isFinite && range.contains(n) { value.wrappedValue = n }
+                }),format:.number).textFieldStyle(.roundedBorder).frame(width:104)
+                    .multilineTextAlignment(.trailing).monospacedDigit()
             }
             Slider(value: value, in: range, step: step)
         }

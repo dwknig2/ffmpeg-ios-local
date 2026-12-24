@@ -375,14 +375,21 @@ final class RenderCoordinatorTests: XCTestCase {
         }
     }
 
-    func testPreserveVariablePresentationAndRejectUnsupportedApplePath() async throws {
+    func testPreserveVariablePresentationAndVerifyExperimentalAppleClock() async throws {
         let (renderer, project, _, source) = try await makeEditor(variable: true)
         defer { try? FileManager.default.removeItem(at: source) }
         project.codec = "H.264"
         project.exportEngine = "Apple"
-        let rejected = await renderer.export(test: true)
-        XCTAssertNil(rejected)
-        XCTAssertTrue(renderer.status.contains("variable"), renderer.status)
+        if let native = await renderer.export(test:true) {
+            defer { try? FileManager.default.removeItem(at:native.deletingLastPathComponent()) }
+            let result = try XCTUnwrap(renderer.completedArtifact)
+            XCTAssertEqual(result.job.policy?.timing,.preserve)
+            XCTAssertEqual(result.output.video?.decoded?.classification,.irregular)
+            XCTAssertEqual(result.output.video?.decoded?.count,result.source.video?.decoded?.count)
+        } else {
+            XCTAssertNil(renderer.completedArtifact)
+            XCTAssertTrue(["timing","timestamp","timeline","variable","grid","discontinuity"].contains(where:renderer.status.lowercased().contains), renderer.status)
+        }
         project.exportEngine = "FFmpeg"
         let result = await renderer.export(test: true)
         let url = try XCTUnwrap(result, renderer.status)

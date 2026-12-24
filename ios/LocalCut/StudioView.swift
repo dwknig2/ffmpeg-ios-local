@@ -284,6 +284,7 @@ struct StudioView: View {
             .safeAreaInset(edge: .top) {
                 if !busy { CapabilityNotice(capabilities: composition.capabilities) }
             }
+            .textFieldStyle(.roundedBorder)
             .navigationTitle(selected.rawValue)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -331,6 +332,7 @@ struct StudioView: View {
                 }
             }
             ExportPanel(
+                renderer: composition.renderCoordinator,
                 capabilities: composition.capabilities,
                 project: composition.editProject,
                 choices: choices,

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ExportPanel: View {
+    @Bindable var renderer: RenderCoordinator
     let capabilities: EditorCapabilities
     let project: EditingProject
     let choices: EditorChoices
@@ -38,12 +39,20 @@ struct ExportPanel: View {
                 .disabled(isExporting)
         }
         Section("Render") {
-            EmptyView().onChange(of:project.document()) { planMessage = nil }
+            Text("Files → Local Cut → Exports · \(max(0,project.end-project.start).formatted()) s selected")
+                .font(.caption).foregroundStyle(.secondary)
+                .onChange(of:project.document()) { planMessage = nil }
+            if isExporting || renderer.isInspecting {
+                ProgressView(value:Double(renderer.progress))
+                Button("Cancel processing",role:.destructive) { renderer.cancel() }.buttonStyle(.bordered)
+            }
             if !isExporting {
                 if project.development == nil || project.development?.rate != nil || project.duration <= 10 {
-                    Button("Render and play 10-second test", action: onTestRender).disabled(!canRender)
+                    Button("Render sample · " + min(10,max(0,project.end-project.start)).formatted() + " s · " + renderer.sampleValidation.rawValue,action:onTestRender)
+                        .buttonStyle(.bordered).disabled(!canRender)
                 }
-                Button("Export selected range", action: onExport).disabled(!canRender)
+                Button("Export selected range", action: onExport).buttonStyle(.borderedProminent)
+                    .accessibilityHint("Run " + renderer.finalValidation.rawValue + " validation and save in Exports").disabled(!canRender)
             }
             if let issue = planMessage {
                 Text(issue).foregroundStyle(.orange)
@@ -51,13 +60,40 @@ struct ExportPanel: View {
                 Text("Experimental · NativeArtifactValidator · AVAssetReader").font(.caption)
             } else if let source = choices.evidence?.source {
                 let native = NativeArtifactValidator.supports(source: source, engine: project.exportEngine, codec: project.codec)
-                let candidate = native && project.codec == "HEVC"
+                let candidate = native && project.codec == "HEVC" && HEVCQualification.matches(source) && project.profile.rate == nil
                 Text(candidate ? "Qualified · " + HEVCQualification.provider :
                     native ? "Output validation uses Apple frameworks." : "Compatibility validation uses FFprobe and FFmpeg.")
                     .font(.caption)
             }
-            Button("Check export plan") { planMessage = choices.conflict ?? "Plan resolved" }
-            Text(status).font(.caption).foregroundStyle(.secondary)
+            Button("Check export plan") {
+                do {
+                    guard let evidence = choices.evidence else { planMessage = choices.pending; return }
+                    let plan = try evidence.plan(RenderJob.Recipe(project:project))
+                    planMessage = "Resolved · " + plan.target.rawValue + " · " + (plan.appleRate?.description ?? String(describing:plan.timing)) + " · " + plan.diagnostics.joined(separator:" · ")
+                } catch { planMessage = error.localizedDescription }
+            }.buttonStyle(.bordered)
+            Text(status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+        }
+        Section("Verification") {
+            Picker("Sample",selection:$renderer.sampleValidation) {
+                ForEach(ValidationDepth.allCases,id:\.self) { Text($0.rawValue.capitalized).tag($0) }
+            }
+            Picker("Final export",selection:$renderer.finalValidation) {
+                ForEach(ValidationDepth.allCases,id:\.self) { Text($0.rawValue.capitalized).tag($0) }
+            }
+            Text("Quick samples three video positions. Standard decodes the output. Exhaustive also fingerprints the source. Color trials, legacy validation, motion manifests and variable preset clocks use at least Standard.").font(.caption).foregroundStyle(.secondary)
+            if renderer.completedArtifact != nil {
+                Button("Audit last export · exhaustive") { renderer.auditPublished() }
+                    .buttonStyle(.bordered).disabled(isExporting || renderer.isInspecting)
+            }
+        }
+        if let source = choices.evidence?.source, let video = source.video {
+            Section("Original recording · timing and color") {
+                Text("Average \(video.averageRate.label) · nominal \(video.nominalRate.label) fps · \(video.decoded?.classification.rawValue ?? "unknown")")
+                Text("Original range \(video.range.label) · decoded \(video.decodedPixelFormat ?? "unknown") · \(video.primaries.label)")
+                Text("Selection " + source.selection.generation.uuidString + " · " + String(source.revision.bytes) + " bytes")
+                Text("Requested " + (project.development.map { $0.rate?.description ?? "original" } ?? project.profile.rate?.description ?? "original"))
+            }.font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
         }
     }
 }

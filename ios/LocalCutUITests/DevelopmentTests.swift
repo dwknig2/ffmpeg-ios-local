@@ -40,10 +40,9 @@ final class DevelopmentTests: XCTestCase {
         measure.tap()
         XCTAssertTrue(app.buttons["Share local analysis"].waitForExistence(timeout:30))
         XCTAssertFalse(app.buttons["Watch result"].exists)
-        // Close directly from the measured screen. The contract here is local
-        // measurement and report sharing without a render; the nested link is no
-        // longer relevant after entering the restoration screen.
-        app.buttons["Done"].tap()
+        // Return with the navigation bar. The restoration screen is pushed into
+        // the assistant's navigation stack and has no Done action.
+        app.navigationBars.buttons.element(boundBy:0).tap()
     }
 
     func testConsoleStackToGeneratedControl() {

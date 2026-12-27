@@ -125,7 +125,13 @@ struct EditorChoices {
         return results
     }
 
-    var resetProfile: EngineProfile { defaults(for: project.exportEngine) }
+    var resetProfile: EngineProfile {
+        var next = defaults(for: project.exportEngine)
+        // Reset other values to source-aware defaults without discarding a rate
+        // the owner deliberately selected for this source.
+        next.setRate(project.profile.rate)
+        return next
+    }
 
     /// First switch carries forward compatible settings. Incompatible settings
     /// stay parked and the user reviews the destination profile before switching.

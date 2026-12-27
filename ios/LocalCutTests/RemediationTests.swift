@@ -17,7 +17,7 @@ final class RemediationTests:XCTestCase {
         p.effects = try ProcessingAPI.edit("ci add CIExposureAdjust inputEV=0.7",steps:[])
         XCTAssertFalse(pending.canRender)
         XCTAssertTrue(pending.allows { $0.options.useCustom = true })
-        XCTAssertTrue(pending.canCrop(.fill))
+        XCTAssertTrue(pending.canCrop(.landscape))
         let document = try ProcessingRecipe.read(p.document().data())
         p.load(for:key,duration:12)
         XCTAssertEqual(p.effects,document.effects)

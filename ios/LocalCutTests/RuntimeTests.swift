@@ -33,6 +33,9 @@ final class RuntimeTests: XCTestCase {
         XCTAssertThrowsError(try RuntimeFilters.validate([duplicate]))
         duplicate.values = ["unregistered":[2]]
         XCTAssertThrowsError(try RuntimeFilters.validate([duplicate]))
+        let ev = try XCTUnwrap(spec.inputs.first(where:{$0.id == "inputEV"}))
+        XCTAssertTrue((ev.max ?? 10) > 0)
+        XCTAssertNoThrow(try RuntimeFilters.validate([FilterStep(name:spec.id,values:["inputEV":[12]])]))
         let p = EditingProject()
         p.reset(for:1)
         p.exportEngine = "Apple"

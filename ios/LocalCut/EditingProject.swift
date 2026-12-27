@@ -45,7 +45,7 @@ final class EditingProject {
     private(set) var hasSavedRecipe = false
     var profile: EngineProfile { EngineProfile(engine: exportEngine, codec: codec, options: ffmpeg) }
 
-    /// Install a planner-approved profile in one persistence transaction.
+    /// Install a reviewed profile in one persistence transaction.
     func activate(_ next: EngineProfile, reset: Bool = false) {
         let mediaID = activeMediaID
         activeMediaID = nil

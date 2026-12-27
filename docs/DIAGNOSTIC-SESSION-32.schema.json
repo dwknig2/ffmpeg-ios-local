@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://localcut.invalid/schema/diagnostic-session-32.json",
+  "title": "Local Cut diagnostic ZIP manifest v1",
+  "type": "object",
+  "required": ["version", "session", "created", "entries", "unavailable"],
+  "properties": {
+    "version": { "const": 1 },
+    "session": { "type": "string", "format": "uuid" },
+    "created": { "type": "string", "format": "date-time" },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "bytes", "sha256"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9._/-]+$" },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "unavailable": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

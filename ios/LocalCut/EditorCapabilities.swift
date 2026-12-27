@@ -49,8 +49,7 @@ struct EditorEvidence {
     }
 }
 
-/// A value projection rebuilt from the current edit state. All proposed changes
-/// go through the real planner with cached evidence, including individual tags.
+/// A value projection rebuilt from current draft state. It never runs the export planner while editing.
 @MainActor
 struct EditorChoices {
     let project: EditingProject
@@ -105,7 +104,7 @@ struct EditorChoices {
 
     /// Suggest only changes that actually produce an executable plan.
     var resolutions: [(String, EngineProfile)] {
-        guard project.development == nil, evidence != nil, !canRender else { return [] }
+        guard project.development == nil, evidence != nil, conflict != nil else { return [] }
         var results: [(String, EngineProfile)] = []
         func add(_ label: String, _ modify: (inout EngineProfile) -> Void) {
             var next = project.profile

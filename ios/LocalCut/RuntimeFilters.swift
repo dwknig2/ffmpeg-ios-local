@@ -96,13 +96,10 @@ enum RuntimeFilters {
                     var valid = n.isFinite && abs(n) <= 1000000
                     switch input.kind {
                     case .toggle,.image: valid = valid && (n == 0 || n == 1)
-                    case .color: valid = valid && (0...1).contains(n)
                     case .integer: valid = valid && n.rounded() == n
                     default: break
                     }
                     if values.count == 1 {
-                        if let lower = input.min, n < lower { valid = false }
-                        if let upper = input.max, n > upper { valid = false }
                         if key == kCIInputRadiusKey && n > 512 { valid = false }
                     }
                     guard valid else { throw StudioError.message("Invalid or excessive \(key) value \(n) for \(spec.id).") }

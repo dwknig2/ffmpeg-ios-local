@@ -28,7 +28,7 @@ struct AudioPanel: View {
                     Text("Mono").tag(1)
                     Text("Stereo").tag(2)
                 }
-                Text("Gain, channels and processing apply to Encode. Noise reduction can remove hiss but may affect music or speech texture. Normalization replaces manual gain.")
+                Text("Numeric entries can exceed slider ranges. Execution checks the active backend's actual limits. Gain, channels and processing apply to Encode. Noise reduction can remove hiss but may affect music or speech texture. Normalization replaces manual gain.")
                     .font(.caption)
             }
         }
@@ -41,7 +41,7 @@ struct AudioPanel: View {
                 Text(title)
                 Spacer()
                 TextField(title,value:Binding(get:{value.wrappedValue},set:{ n in
-                    if n.isFinite && range.contains(n) { value.wrappedValue = n }
+                    if n.isFinite && abs(n) <= 1000000 { value.wrappedValue = n }
                 }),format:.number).textFieldStyle(.roundedBorder).frame(width:104)
                     .multilineTextAlignment(.trailing).monospacedDigit()
             }

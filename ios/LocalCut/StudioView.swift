@@ -210,7 +210,7 @@ struct StudioView: View {
         switch panel {
         case .console: return false
         case .effects: return busy
-        case .captions: return !choices.hasAudio || busy
+        case .captions: return busy
         case .export: return false
         case .crop: return busy
         case .audio: return busy
@@ -339,14 +339,15 @@ struct StudioView: View {
                 capabilities: composition.capabilities,
                 project: composition.editProject,
                 choices: choices,
-                ffmpegSettingsDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting || composition.editProject.ffmpeg.useCustom,
+                ffmpegSettingsDisabled: composition.renderCoordinator.isExporting || composition.renderCoordinator.isInspecting,
                 canRender: composition.libraryStore.isLoaded && !busy && choices.evidence != nil,
                 isExporting: composition.renderCoordinator.isExporting,
                 status: composition.renderCoordinator.status,
                 onTestRender: renderTestPreview,
                 onExport: { Task { await composition.renderCoordinator.export(test: false) } }
             )
-            if let report = composition.renderCoordinator.lastReportURL {
+            if composition.renderCoordinator.result == nil,
+               let report = composition.renderCoordinator.lastReportURL {
                 Section("Processing report") {
                     ShareLink(item: report) { Label("Share last report", systemImage: "doc.text") }
                     if let artifact = composition.renderCoordinator.completedArtifact,

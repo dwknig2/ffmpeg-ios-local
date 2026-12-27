@@ -74,6 +74,7 @@ struct ColorPanel: View {
             valueSlider("Contrast", value: $project.ffmpeg.contrast, range: 0.5...1.5, step: 0.01)
             valueSlider("Gamma", value: $project.ffmpeg.gamma, range: 0.7...1.5, step: 0.01)
             valueSlider("Saturation", value: $project.ffmpeg.saturation, range: 0...2, step: 0.05)
+            Text("Slider ranges are recommended values. Finite numeric entries outside them remain editable and are checked during processing.").font(.caption2).foregroundStyle(.secondary)
         }.disabled(isDisabled)
     }
 
@@ -83,7 +84,7 @@ struct ColorPanel: View {
                 Text(title)
                 Spacer()
                 TextField(title,value:Binding(get:{value.wrappedValue},set:{ n in
-                    if n.isFinite && range.contains(n) { value.wrappedValue = n }
+                    if n.isFinite && abs(n) <= 1000000 { value.wrappedValue = n }
                 }),format:.number).textFieldStyle(.roundedBorder).frame(width:104)
                     .multilineTextAlignment(.trailing).monospacedDigit()
             }

@@ -232,7 +232,7 @@ private struct FilterControls: View {
                 }
             }
             if let lo = input.min, let hi = input.max {
-                Text("Allowed \(lo.formatted()) to \(hi.formatted())").font(.caption)
+                Text("Framework-reported range \(lo.formatted()) to \(hi.formatted()); manual values may go beyond it").font(.caption)
             }
             if input.kind == .angle { Text("Radians").font(.caption) }
         }

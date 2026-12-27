@@ -603,7 +603,7 @@ final class RenderCoordinatorTests: XCTestCase {
         XCTAssertNil(choices.problem(choices.destination("Apple")))
         for _ in 0..<10 {
             XCTAssertTrue(choices.allows(\.brightness, 0.05))
-            XCTAssertFalse(choices.allows(\.deinterlace, "BWDIF 2x"))
+            XCTAssertTrue(choices.allows(\.deinterlace, "BWDIF 2x"))
             editor.refresh()
         }
         XCTAssertEqual(scans, 1)

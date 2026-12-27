@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 struct RecipeFile: FileDocument {
     static var readableContentTypes: [UTType] { [.json] }

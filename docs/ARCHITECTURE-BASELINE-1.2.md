@@ -23,3 +23,7 @@ The single AVPlayer remains the playback authority including external routing. I
 Persist per-media edits, explicit portable documents, versioned job requests and bounded job summaries. Keep source URLs, sandbox credentials and arbitrary commands out of external job definitions. Use Files as the user-mediated transport. Maintain local processing without cloud inference or an unauthenticated listener. Stable operation, job and request identifiers let a later storage adapter replace this transport. A future companion must independently establish shared storage authorization, ownership transfer, cancellation acknowledgments, restart reconciliation and a single publisher. Never assume additional memory or continuous background execution.
 
 See [Build 31](BUILD-31.md) for actual capability boundaries, examples and the verification ledger. The principles above are not a claim of universal compatibility.
+
+## Build 32 superseding amendment
+
+[Architecture Baseline 1.2.1](ARCHITECTURE-BASELINE-1.2.1.md) now defines editor freedom, validation depth, bounded performance work, external playback recovery, manual parameter entry and complete session evidence. It supersedes conflicting portions of this 1.2 text and leaves the 1.2 product direction and shared processing model intact.

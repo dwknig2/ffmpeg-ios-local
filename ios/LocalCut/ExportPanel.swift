@@ -215,11 +215,14 @@ private struct ExportSettings: View {
             HStack {
                 Text(title)
                 Spacer()
-                Text(value.wrappedValue.formatted(.number.precision(.fractionLength(0...2))))
+                TextField(title,value:Binding(get:{value.wrappedValue},set:{ number in
+                    if number.isFinite && abs(number) <= 1000000 { value.wrappedValue = number }
+                }),format:.number).textFieldStyle(.roundedBorder).frame(width:112).multilineTextAlignment(.trailing)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
             Slider(value: value, in: range, step: step)
+            Text("Slider range is a starting point. Numeric entry accepts other finite values for execution testing.").font(.caption2).foregroundStyle(.secondary)
         }
     }
 }

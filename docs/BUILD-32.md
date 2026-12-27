@@ -1,6 +1,6 @@
 # Build 32 — editor liberation and workflow remediation
 
-Architecture authority: [Baseline 1.2.1](ARCHITECTURE-BASELINE-1.2.1.md). Build 31.7 is the implementation foundation. Build 28 remains the latest accepted physical reference. Build 18 remains the previous development rollback. Build 32.5 is the current automated candidate; no Build 32 candidate has passed CI or physical acceptance yet.
+Architecture authority: [Baseline 1.2.1](ARCHITECTURE-BASELINE-1.2.1.md). Build 31.7 is the implementation foundation. Build 28 remains the latest accepted physical reference. Build 18 remains the previous development rollback. Build 32.6 is the current automated candidate; no Build 32 candidate has passed CI or physical acceptance yet.
 
 ## Implementation increments
 
@@ -14,9 +14,10 @@ Architecture authority: [Baseline 1.2.1](ARCHITECTURE-BASELINE-1.2.1.md). Build 
 | 32F | `6b3a4a9` | Bounded frame inspection to a local PTS window and capped revision-keyed frame cache. |
 | 32G | `7ddaca2` | Added retained session events and streamed ZIP evidence with a manifest and optional source media. |
 | 32H | `65c716beb765e5375ad9079bf3f3cd4fb223e6a6` | Removed export-plan gating from edit eligibility, improved engine defaults, added session export on the result screen and corrected regression coverage. Build number 32.4. |
-| 32H.1 | Pending | Corrected the CI compile error in the draft-edit regression, made diagnostic export cancellable and removed a duplicate report action. Build number 32.5. |
+| 32H.1 | `1b6037d60a4865555f04ff2ef7ef180668319e64` | Corrected the CI compile error in the draft-edit regression, made diagnostic export cancellable and removed a duplicate report action. Build number 32.5; workflow canceled before tests. |
+| 32H.2 | Pending | Corrected the proposed timing test to validate a separate draft without mutating the active recipe. Build number 32.6. |
 
-The previous early CI run on 32.2 (`51558696590`, source `c13881c`) failed. It ran 186 unit cases with eight failures and nine UI cases with two failures. Failures identified outdated planner eligibility expectations, full-range native-validator expectations, unknown color tags in the performance fixture and a report action below the visible result. Run `52055842838` for Build 32.4 (`65c716b`) failed during Swift compilation before tests: `RemediationTests.swift` used nonexistent `CropMode.fill`. Build 32.5 changes this to the existing `.landscape` enum member. CI must still qualify the complete candidate.
+The previous early CI run on 32.2 (`51558696590`, source `c13881c`) failed. It ran 186 unit cases with eight failures and nine UI cases with two failures. Failures identified outdated planner eligibility expectations, full-range native-validator expectations, unknown color tags in the performance fixture and a report action below the visible result. Run `52055842838` for Build 32.4 (`65c716b`) failed during Swift compilation before tests: `RemediationTests.swift` used nonexistent `CropMode.fill`. Build 32.5 (`1b6037d`) passed SDK discovery but its run was canceled before tests after a local review found an incorrect assertion checking the current rather than proposed profile. Build 32.6 fixes the assertion. CI must still qualify the complete candidate.
 
 ## Changed behavior
 

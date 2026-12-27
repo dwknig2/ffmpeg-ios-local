@@ -41,7 +41,9 @@ final class EditorCapabilitiesTests: XCTestCase {
         XCTAssertNil(editor.problem(explicit))
         p.activate(explicit)
         XCTAssertTrue(editor.allows { $0.setRate(nil) })
-        XCTAssertNotNil(editor.problem(editor.project.profile))
+        var keepOriginal = editor.project.profile
+        keepOriginal.setRate(nil)
+        XCTAssertNotNil(editor.problem(keepOriginal))
         p.activate(editor.resetProfile, reset: true)
         XCTAssertEqual(p.profile.rate, MediaRatio(30000, 1001))
         XCTAssertEqual(p.exportEngine, "Apple")

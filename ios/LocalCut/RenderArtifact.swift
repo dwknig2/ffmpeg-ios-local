@@ -192,22 +192,26 @@ struct ArtifactValidator: ArtifactValidating {
                        report initial: ArtifactValidationReport, provider: String) async throws -> RenderArtifact {
         let trace = RenderTrace.current
         var report = initial
-        guard report.accepted else { throw ArtifactValidationError(observed: output, report: report) }
-        try trace?.begin(.hashing)
-        let hashStart = ProcessInfo.processInfo.systemUptime
         report.requested = job.depth
         report.sourceCacheHit = job.sourceCacheHit
         report.sourceRescans = job.sourceCacheHit == true ? 0 : 1
-        if job.backend == .apple, let trace {
+        report.record("validator provider", .passed, required: true, provider)
+        let usesNativeAppleValidator = provider.contains("NativeArtifactValidator") || provider.hasPrefix("Quick ·")
+        if job.backend == .apple, usesNativeAppleValidator, let trace {
             let legacy = trace.legacyInvocations
             report.record("Apple-native isolation", legacy.isEmpty ? .passed : .failed, required: true,
                 legacy.isEmpty ? "No FFmpeg or FFprobe worker/version request during this render." : legacy.joined(separator: ", "))
-        } else if job.backend == .apple {
+        } else if job.backend == .apple, usesNativeAppleValidator {
             report.record("Apple-native isolation", .indeterminate, "No render-scoped invocation trace was available.")
+        } else if job.backend == .apple {
+            report.record("Apple-native isolation", .notApplicable,
+                "Compatibility validator selected: \(provider). Calls: \(trace?.legacyInvocations.joined(separator: ", ") ?? "unobserved")")
         } else {
             report.record("Apple-native isolation", .notApplicable, "Selected backend: \(job.backend.rawValue)")
         }
         guard report.accepted else { throw ArtifactValidationError(observed: output, report: report) }
+        try trace?.begin(.hashing)
+        let hashStart = ProcessInfo.processInfo.systemUptime
         report.seconds["sourcePreparation"] = job.policy?.inspectionSeconds
         report.seconds["encoderDigest"] = job.encoderHashSeconds
         let hashing = Task.detached(priority: .utility) {

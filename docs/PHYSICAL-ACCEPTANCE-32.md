@@ -1,6 +1,6 @@
 # Build 32 owner evaluation · iOS 27.4
 
-Build 32 is a development candidate. Automated simulator and Release runs cannot establish physical performance or external routing. Keep Build 28 installed as the accepted reference and preserve Build 18 as the development rollback.
+Build 32.11 is an automated development candidate at commit `bb2f18d1df3cae0a9e3beff776487a2533f64376`, from [workflow 52072359197](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/52072359197). The [unsigned IPA](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/52072359197/artifacts/17962766046) SHA-256 is `c29ce84f98826b57da4a4e719f4287b09a1ca5267ebcafbd42add754c52886f2`. Automated simulator and Release runs cannot establish physical performance or external routing. Keep Build 28 installed as the accepted reference and preserve Build 18 as the development rollback. No Build 32 physical acceptance is recorded.
 
 1. Verify version, build and installed IPA digest. Record device model, OS, free storage, starting thermal state and source file hashes.
 2. Import a long, variable-rate Android clip. Browse Core Image effects, edit a numeric control and save an incomplete experimental recipe while inspection continues. Confirm no analysis/export begins when opening a field. After inspection, make an invalid codec/color/timing combination, edit a separate adjustment, save, reload and repair it.

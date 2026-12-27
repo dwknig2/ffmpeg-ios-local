@@ -59,3 +59,9 @@ Keep the command console structured, bounded and synchronized with the editor. M
 ## Delivery policy
 
 Use independently recoverable commits and the existing Xcode 27.2 iOS 27 workflow. Verify simulator results, Release interface use, ARM64 package, scenes, embedded frameworks, deployment minimum and archive/IPA hashes. Simulator evidence does not establish physical routing, speed, thermal or HDR behavior. Keep PR #6 draft, its current base and historical rollback points. No signing, entitlement, merge, public release or history changes. Keep LCUT-011 licensing and corresponding-source evidence open.
+
+## Build 32.11 automated checkpoint
+
+Implementation checkpoint `bb2f18d1df3cae0a9e3beff776487a2533f64376` passed [workflow 52072359197](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/52072359197): 189 unit tests passed with one unavailable-model skip, all 9 UI tests passed, the unsigned ARM64 device build passed, 4/4 Release UI tests passed, and the package verifier passed. The unsigned IPA artifact is `17962766046`; the test-results artifact is `17962154673`. Independent extraction and package verification confirmed version 0.3.0/build 32.11, minimum iOS 27.0, ARM64, primary and external scene registration, and embedded framework hashes. The artifact ZIP SHA-256 is `9673f97ebda2d424d414a935a469df2cdb916ce8fa776ad947b3cf53defd053f`; the extracted IPA SHA-256 is `c29ce84f98826b57da4a4e719f4287b09a1ca5267ebcafbd42add754c52886f2`.
+
+This is automated simulator/package evidence only. Build 28 remains the latest physically accepted reference and Build 18 the previous development rollback. Physical routing, long-media responsiveness, thermal behavior and owner acceptance remain open. The release and licensing policy is unchanged.

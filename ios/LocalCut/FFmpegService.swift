@@ -42,6 +42,7 @@ final class NativeFFmpegRunner: FFmpegRunning {
         Self.didStart?(mode)
         #endif
         Self.starts += 1
+        RenderTrace.current?.recordLegacyInvocation("worker.\(mode)")
         let worker = LCFFmpeg(arguments: arguments, probe: mode == .probe, scan: mode == .scan)
         self.worker = worker
         return worker.identifier
@@ -120,6 +121,7 @@ final class FFmpegService {
     private(set) static var versionQueries = 0
     static var version: String {
         versionQueries += 1
+        RenderTrace.current?.recordLegacyInvocation("version")
         #if DEBUG
         didReadVersion?()
         #endif

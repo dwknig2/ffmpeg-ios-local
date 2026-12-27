@@ -61,7 +61,6 @@ final class RemediationTests:XCTestCase {
         let project = EditingProject()
         let studio = StudioCompositionRoot(playback:playback,library:library,project:project,captions:CaptionStore())
         let renderer = studio.renderCoordinator
-        let baseline = HEVCQualification.audit
         var previous:SourceDescriptor?
         for length in [12,120] {
             let url = try XCTUnwrap(Bundle(for:Self.self).url(forResource:"source32-\(length)",withExtension:"mp4"))
@@ -88,7 +87,9 @@ final class RemediationTests:XCTestCase {
                 XCTAssertEqual(artifact.report.performed,depth)
                 XCTAssertEqual(artifact.report.sourceCacheHit,true)
                 XCTAssertEqual(artifact.report.sourceRescans,0)
-                XCTAssertEqual(HEVCQualification.audit,baseline)
+                XCTAssertTrue(artifact.report.criteria.contains {
+                    $0.name == "Apple-native isolation" && $0.outcome == .passed
+                }, artifact.processingEngineVersion)
                 if depth == .quick {
                     XCTAssertNil(artifact.output.video?.decoded)
                     XCTAssertNotNil(artifact.report.seconds["representativeDecode"])

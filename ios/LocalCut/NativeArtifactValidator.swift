@@ -12,18 +12,29 @@ struct NativeArtifactValidator: ArtifactValidating {
             return clock && job.backend == .apple && job.recipe.codec == mode.codec &&
                 job.descriptor.map(mode.matches) == true
         }
-        return clock && supports(source: job.descriptor, engine: job.recipe.engine, codec: job.recipe.codec, removingAudio: job.removesAudio)
+        return clock && supports(source: job.descriptor, engine: job.recipe.engine, codec: job.recipe.codec,
+            color: job.policy?.color, removingAudio: job.removesAudio)
     }
 
-    static func supports(source: SourceDescriptor?, engine: String, codec: String, removingAudio: Bool = false) -> Bool {
+    static func supports(source: SourceDescriptor?, engine: String, codec: String,
+                         color: ColorExecution? = nil, removingAudio: Bool = false) -> Bool {
         guard engine == "Apple", ["H.264","HEVC"].contains(codec),
               let source, source.isNative, let v = source.video,
               ["h264","hevc"].contains(v.codec.value ?? ""), v.bitDepth.value == 8,
-              ["pc","tv"].contains(v.range.value ?? ""),
-              v.primaries.value == "bt709", v.transfer.value == "bt709", v.matrix.value == "bt709",
               v.sideData.value == nil, v.decoded?.firstPTS == 0,
               removingAudio || source.audio == nil || source.audio?.codec.value == "aac" else { return false }
-        return true
+        // A resolved output contract can be validated natively even when source
+        // color tags are absent. Unknown input remains unknown in provenance;
+        // explicit interpretation is represented by ColorExecution and checked
+        // against the actual output below.
+        if let color {
+            return color.pixelFormat == "yuv420p" && color.primaries == "bt709" &&
+                color.transfer == "bt709" && color.matrix == "bt709" && ["pc", "tv"].contains(color.range)
+        }
+        // A coarse query without a resolved output policy cannot infer a color
+        // conversion. It only recognizes directly tagged Rec.709 inputs.
+        return ["pc","tv"].contains(v.range.value ?? "") &&
+            v.primaries.value == "bt709" && v.transfer.value == "bt709" && v.matrix.value == "bt709"
     }
 
     func validate(_ job: RenderJob) async throws -> RenderArtifact {

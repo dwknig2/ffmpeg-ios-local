@@ -198,6 +198,16 @@ struct ArtifactValidator: ArtifactValidating {
         report.requested = job.depth
         report.sourceCacheHit = job.sourceCacheHit
         report.sourceRescans = job.sourceCacheHit == true ? 0 : 1
+        if job.backend == .apple, let trace {
+            let legacy = trace.legacyInvocations
+            report.record("Apple-native isolation", legacy.isEmpty ? .passed : .failed, required: true,
+                legacy.isEmpty ? "No FFmpeg or FFprobe worker/version request during this render." : legacy.joined(separator: ", "))
+        } else if job.backend == .apple {
+            report.record("Apple-native isolation", .indeterminate, "No render-scoped invocation trace was available.")
+        } else {
+            report.record("Apple-native isolation", .notApplicable, "Selected backend: \(job.backend.rawValue)")
+        }
+        guard report.accepted else { throw ArtifactValidationError(observed: output, report: report) }
         report.seconds["sourcePreparation"] = job.policy?.inspectionSeconds
         report.seconds["encoderDigest"] = job.encoderHashSeconds
         let hashing = Task.detached(priority: .utility) {

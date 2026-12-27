@@ -29,7 +29,10 @@ final class ColorTrialTests: XCTestCase {
         await library.waitForInspection()
         let source = try XCTUnwrap(library.sourceDescriptor, library.inspectionStatus)
         XCTAssertTrue(mode.matches(source), String(describing: source.video))
-        XCTAssertEqual(NativeArtifactValidator.supports(source: source, engine: "Apple", codec: mode.codec), mode == .limited)
+        // The coarse query answers whether Apple can inspect and validate this
+        // known Rec.709 source. It does not predict whether a particular writer
+        // will preserve range; that is checked against each actual output.
+        XCTAssertTrue(NativeArtifactValidator.supports(source: source, engine: "Apple", codec: mode.codec))
         project.reset(for: library.duration)
         project.exportEngine = "Apple"
         project.codec = mode.codec
@@ -59,6 +62,10 @@ final class ColorTrialTests: XCTestCase {
             }
             let file = try XCTUnwrap(result, renderer.status)
             defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+            let artifact = try XCTUnwrap(renderer.completedArtifact)
+            XCTAssertTrue(artifact.report.criteria.contains {
+                $0.name == "Apple-native isolation" && $0.outcome == .passed
+            }, renderer.status)
             let output = try XCTUnwrap(renderer.completedArtifact?.output.video)
             XCTAssertEqual(output.bitDepth.value, mode.outputTen ? 10 : 8)
             XCTAssertEqual(output.color.classification, mode == .pq ? .pq : (mode == .hlg ? .hlg : .sdr))

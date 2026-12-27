@@ -79,9 +79,9 @@ struct EditorChoices {
     func canCrop(_ value: CropMode) -> Bool { true }
 
     var canEditExpert: Bool {
-        guard project.exportEngine == "FFmpeg" else { return false }
         // A blank or incomplete command is a draft. Test eligibility separately
-        // so the user can correct it without enabling an invalid render.
+        // so the user can correct it without enabling an invalid render. Parked
+        // engine-specific settings remain editable for later restoration.
         return true
     }
 

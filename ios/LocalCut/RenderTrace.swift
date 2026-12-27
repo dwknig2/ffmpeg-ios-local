@@ -33,6 +33,9 @@ final class RenderTrace {
     private var origin = 0.0
     private var lastTick = 0.0
     private var cancelledAt: Double?
+    private(set) var legacyInvocations: [String] = []
+
+    func recordLegacyInvocation(_ kind: String) { legacyInvocations.append(kind) }
 
     func measure(_ job: RenderJob) {
         let folder = job.stagingDirectory

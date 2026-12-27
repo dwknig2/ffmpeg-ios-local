@@ -91,7 +91,7 @@ final class EditorCapabilitiesTests: XCTestCase {
         XCTAssertTrue(hdr.allows(\.brightness, 0.1))
         XCTAssertTrue(hdr.allows(\.colorPolicy, .sdr709))
         XCTAssertTrue(hdr.allows(\.colorPolicy, .toneMapPQ1000))
-        XCTAssertFalse(hdr.canEditExpert)
+        XCTAssertTrue(hdr.canEditExpert)
         XCTAssertEqual(hdr.resetProfile.options.colorPolicy, .preserve)
     }
 

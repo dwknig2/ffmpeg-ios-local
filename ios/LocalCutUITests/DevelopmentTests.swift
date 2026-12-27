@@ -3,12 +3,30 @@ import XCTest
 /// Identical application entry point, bundled sample and controls in both
 /// simulator configurations. No special launch arguments or injected jobs.
 final class DevelopmentTests: XCTestCase {
+    /// UI cases may share an installed app container. Reuse a ready editor when
+    /// a previous case left media selected; otherwise wait for the landing
+    /// sample to become actionable before tapping during selection startup.
+    private func openWorkingEditor(_ app: XCUIApplication) {
+        let console = app.buttons["processingConsole"]
+        let consoleReady = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND hittable == true"), object: console)
+        if XCTWaiter.wait(for: [consoleReady], timeout: 8) == .completed { return }
+        let example = app.buttons["Open VFR example"]
+        if example.waitForExistence(timeout: 8) {
+            let ready = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "enabled == true AND hittable == true"), object: example)
+            _ = XCTWaiter.wait(for: [ready], timeout: 30)
+            if example.exists && example.isEnabled && example.isHittable { example.tap() }
+        }
+        let editorReady = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND hittable == true"), object: console)
+        XCTAssertEqual(XCTWaiter.wait(for: [editorReady], timeout: 30), .completed, "Editor did not become available")
+    }
+
     func testLocalMeasurementsWithoutModelOrExport() {
         let app = XCUIApplication()
         app.launch()
-        let example = app.buttons["Open VFR example"]
-        XCTAssertTrue(example.waitForExistence(timeout:20))
-        example.tap()
+        openWorkingEditor(app)
         let assistant = app.buttons["Edit assistant"]
         XCTAssertTrue(assistant.waitForExistence(timeout:20))
         let ready = XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:assistant)
@@ -36,7 +54,7 @@ final class DevelopmentTests: XCTestCase {
             if !element.isHittable { app.swipeUp() }
             element.tap()
         }
-        tap("Open VFR example")
+        openWorkingEditor(app)
         tap("processingConsole")
         tap("consoleInput")
         app.typeText("ci add CIExposureAdjust inputEV=0.8")

@@ -57,7 +57,7 @@ struct ExecutionPlan: Codable, Sendable {
     }
 
     static func map(_ graph: OperationGraph, target: Target, hasAudio: Bool) throws -> [Mapping] {
-        guard target.executable else { throw StudioError.message("Unqualified backend: " + target.rawValue) }
+        guard target.executable else { throw StudioError.message("No execution adapter for " + target.rawValue) }
         let apple = target == .apple
         guard (target == .expert) == graph.nodes.contains(where: { $0.step == .expert }) else {
             throw StudioError.message("Expert and standard execution cannot be combined.")
@@ -92,7 +92,7 @@ struct ExecutionPlan: Codable, Sendable {
                 case .preserve: break
                 case .constantRate(let rate):
                     guard rate.numerator <= Int32.max, rate.denominator <= Int32.max else { throw reject("Rate exceeds the encoder clock.") }
-                default: throw reject("Timing operation has no qualified implementation.")
+                default: throw reject("No native timing adapter for this operation.")
                 }
                 adapter = apple ? .compositionClock : .timestampControl
             case .video: adapter = apple ? .nativePreset : (target == .videoToolbox ? .hardwareEncoder : .softwareEncoder)
@@ -111,7 +111,7 @@ struct ExecutionPlan: Codable, Sendable {
                 guard hasAudio && !apple else { throw reject("Audio copy requires an audio stream and FFmpeg.") }
                 adapter = .audioCopy
             case .audio(.remove):
-                guard !apple else { throw reject("Select FFmpeg for audio removal.") }
+                guard !apple else { throw reject("Select the Apple video-only writer under Motion, quality & audio or use FFmpeg.") }
                 adapter = .removeAudio
             case .stripMetadata:
                 guard !apple else { throw reject("Select FFmpeg for metadata removal.") }
@@ -148,8 +148,8 @@ struct ExecutionPlan: Codable, Sendable {
         }
         if recipe.effects?.contains(where: \.enabled) == true {
             guard source.isNative, video.bitDepth.value == 8, video.color.classification == .sdr,
-                  video.transfer.value == "bt709", video.primaries.value == "bt709", video.range.value == "tv" else {
-                throw StudioError.message("Runtime effects require native inspection of limited 8-bit Rec.709 SDR.")
+                  video.transfer.value == "bt709", video.primaries.value == "bt709", ["tv","pc"].contains(video.range.value ?? "") else {
+                throw StudioError.message("Runtime effects require native inspection of 8-bit Rec.709 SDR.")
             }
         }
         let mappings = try map(graph, target: target, hasAudio: source.audio != nil)

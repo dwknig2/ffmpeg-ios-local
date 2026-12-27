@@ -29,7 +29,7 @@ final class ColorTrialTests: XCTestCase {
         await library.waitForInspection()
         let source = try XCTUnwrap(library.sourceDescriptor, library.inspectionStatus)
         XCTAssertTrue(mode.matches(source), String(describing: source.video))
-        XCTAssertFalse(NativeArtifactValidator.supports(source: source, engine: "Apple", codec: mode.codec))
+        XCTAssertEqual(NativeArtifactValidator.supports(source: source, engine: "Apple", codec: mode.codec), mode == .limited)
         project.reset(for: library.duration)
         project.exportEngine = "Apple"
         project.codec = mode.codec

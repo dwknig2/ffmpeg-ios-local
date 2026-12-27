@@ -94,7 +94,7 @@ final class DevelopmentTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         guard tap(app.buttons["Export selected range"]) else { return }
         XCTAssertTrue(app.buttons["Watch result"].waitForExistence(timeout: 60))
-        if !app.buttons["Share last report"].exists { app.swipeUp() }
-        XCTAssertTrue(app.buttons["Share last report"].waitForExistence(timeout: 10))
+        if !app.buttons["shareLastReport"].exists { app.swipeUp() }
+        XCTAssertTrue(app.buttons["shareLastReport"].waitForExistence(timeout: 10))
     }
 }

@@ -60,7 +60,8 @@ struct EditorChoices {
     var hasAudio: Bool { evidence?.source.audio != nil }
     var expert: Bool { project.exportEngine == "FFmpeg" && project.ffmpeg.useCustom }
     var conflict: String? { problem(project.profile) }
-    var canRender: Bool { conflict == nil }
+    /// A loaded source makes rendering available as an action. The executor reports plan errors after the user requests it.
+    var canRender: Bool { evidence != nil }
 
     func problem(_ profile: EngineProfile, crop: CropMode? = nil) -> String? {
         guard let evidence else { return pending }
@@ -71,39 +72,25 @@ struct EditorChoices {
         } catch { return error.localizedDescription }
     }
 
-    func allows(_ change: (inout EngineProfile) -> Void) -> Bool {
-        var proposed = project.profile
-        change(&proposed)
-        return problem(proposed) == nil
-    }
+    /// Editor controls describe a draft. Capability checks happen on preview or execution requests.
+    func allows(_ change: (inout EngineProfile) -> Void) -> Bool { true }
 
-    func allows<T>(_ key: WritableKeyPath<FFmpegOptions, T>, _ value: T) -> Bool {
-        !expert && allows { $0.options[keyPath: key] = value }
-    }
+    func allows<T>(_ key: WritableKeyPath<FFmpegOptions, T>, _ value: T) -> Bool { true }
 
-    func canCrop(_ value: CropMode) -> Bool {
-        !expert && problem(project.profile, crop: value) == nil
-    }
+    func canCrop(_ value: CropMode) -> Bool { true }
 
     var canEditExpert: Bool {
         guard project.exportEngine == "FFmpeg" else { return false }
         // A blank or incomplete command is a draft. Test eligibility separately
         // so the user can correct it without enabling an invalid render.
-        return allows {
-            $0.options.useCustom = true
-            $0.options.customInput = ""
-            $0.options.custom = ExpertPreset.h264Silent.arguments
-        }
+        return true
     }
 
     func proposalProblem(_ proposal: EditRecipeProposal) -> String? {
-        guard project.exportEngine == "FFmpeg", !expert else { return "Select standard FFmpeg controls first." }
-        var proposed = project.profile
-        proposed.options = EditingProject.applying(proposal, to: proposed.options)
-        if proposal.audioDenoise && proposed.options.audio != "Encode" {
-            return "Select AAC audio encoding before applying noise reduction."
+        guard proposal.sharpen.isFinite, (0...1).contains(proposal.sharpen) else {
+            return "Sharpen must be a finite value from zero through one."
         }
-        return problem(proposed)
+        return nil
     }
 
     func defaults(for engine: String) -> EngineProfile {
@@ -139,34 +126,33 @@ struct EditorChoices {
         return results
     }
 
-    var resetProfile: EngineProfile {
-        var candidate = defaults(for: project.exportEngine)
-        // Reset must not manufacture a CFR decision for a variable-rate source.
-        if problem(candidate) != nil {
-            candidate.options.fps = project.ffmpeg.fps
-            candidate.options.fractionalRate = project.ffmpeg.fractionalRate
-            if problem(candidate) != nil { candidate.options.colorPolicy = project.ffmpeg.colorPolicy }
-        }
-        return candidate
-    }
+    var resetProfile: EngineProfile { defaults(for: project.exportEngine) }
 
     /// First switch carries forward compatible settings. Incompatible settings
     /// stay parked and the user reviews the destination profile before switching.
     func destination(_ engine: String) -> EngineProfile {
         if engine == project.exportEngine { return project.profile }
         if let stored = project.inactiveProfile, stored.engine == engine { return stored }
-        var candidate = project.profile
-        candidate.engine = engine
-        if !expert {
-            if engine == "Apple", let codecs = evidence?.appleCodecs, !codecs.contains(candidate.codec),
-               project.origins["codec"] == .source { candidate.codec = defaults(for:engine).codec }
-            return candidate
+        var candidate = defaults(for:engine)
+        // Keep common choices the owner made. Leave backend-specific controls in
+        // the parked profile until that backend becomes active again.
+        let current = project.profile
+        if project.origins["codec"] == .explicit || project.origins["codec"] == .imported || project.origins["codec"] == .assistant {
+            candidate.codec = current.codec
         }
-        candidate = defaults(for: engine)
-        if expert { return candidate }
-        candidate.options.fps = project.ffmpeg.fps
-        candidate.options.fractionalRate = project.ffmpeg.fractionalRate
-        candidate.options.colorPolicy = project.ffmpeg.colorPolicy
+        let timingOrigin = project.origins["timing"]
+        if timingOrigin == .explicit || timingOrigin == .imported || timingOrigin == .assistant {
+            candidate.setRate(current.rate)
+        }
+        let colorOrigin = project.origins["color"]
+        if colorOrigin == .explicit || colorOrigin == .imported || colorOrigin == .assistant {
+            candidate.options.colorPolicy = current.options.colorPolicy
+        }
+        for key:WritableKeyPath<FFmpegOptions,Double> in [\.brightness,\.contrast,\.gamma,\.saturation,\.sharpen] {
+            candidate.options[keyPath:key] = current.options[keyPath:key]
+        }
+        candidate.options.width = current.options.width
+        candidate.options.scaleFilter = current.options.scaleFilter
         return candidate
     }
 }

@@ -45,7 +45,7 @@ struct EnginePicker: View {
             }
             Group {
                 Button("Switch to " + other) {
-                    if current.options == next.options && current.codec == next.codec {
+                    if choices.project.development == nil && current.options == next.options && current.codec == next.codec {
                         activate(next)
                     } else {
                         proposed = next
@@ -60,7 +60,7 @@ struct EnginePicker: View {
             Button("Use " + profile.engine) { activate(profile) }
             Button("Cancel", role: .cancel) {}
         } message: { profile in
-            Text("\(profile.summary). This uses the destination engine’s settings. The current settings are saved for switching back. Trim and crop stay shared.")
+            Text("\(profile.summary). This uses the destination engine’s settings. Standard settings are parked. A video-only writer override ends. Undo restores the previous recipe. Trim and crop stay shared.")
         }
     }
 

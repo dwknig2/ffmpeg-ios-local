@@ -23,8 +23,7 @@ struct EngineProfile: Codable, Sendable, Equatable {
 @MainActor
 @Observable
 final class EditingProject {
-    // Experimental overrides belong only to this editor session. Never serialize
-    // them into an existing per-media preset or another engine's parked profile.
+    // Keep video-only drafts with this recording, outside the legacy engine profile.
     private(set) var origins = [String:SettingOrigin]()
     var bypass = false { didSet { saveRecipe() } }
     private(set) var undoStack = [ProcessingRecipe]()
@@ -275,7 +274,7 @@ final class EditingProject {
             if old.writer?.rate != development?.rate || old.ffmpeg.timingPolicy != ffmpeg.timingPolicy { origins["timing"] = value }
         }
         previous = document()
-        var recipe = document()
+        let recipe = document()
         // Per-media drafts retain writer choices, including unresolved combinations.
         guard let data = try? JSONEncoder().encode(recipe) else { return }
         defaults.set(data, forKey: recipeKey(for: activeMediaID))

@@ -34,7 +34,7 @@ enum NativeOutput {
             value.codec = next.codec
             value.ffmpeg = next.options
         }
-        let oldRate = value.writer == nil ? project.profile.rate : value.writer?.rate
+        let oldRate = value.writer == nil ? EngineProfile(engine:value.exportEngine,codec:value.codec,options:value.ffmpeg).rate : value.writer?.rate
         if preset {
             if value.writer != nil { changes.append("Replace video-only settings with the Apple preset and restore source audio if present.") }
             value.writer = nil
@@ -63,7 +63,10 @@ enum NativeOutput {
                 changes.append("Replace \(old.motion.method.rawValue) with \(writer.motion.method.rawValue).")
             }
             let codec = writer.control.experiment?.codec ?? "H.264"
-            if codec != value.codec { changes.append("Use \(codec) with \(writer.mode.rawValue).") }
+            if codec != value.codec, [.explicit,.imported,.assistant].contains(project.origins["codec"] ?? .explicit) {
+                changes.append("Use \(codec) with \(writer.mode.rawValue).")
+            }
+            value.codec = codec
             if writer.outputWidth != value.writer?.outputWidth, let prior = value.writer?.outputWidth {
                 changes.append("Replace the explicit \(prior) px resize.")
             }

@@ -23,12 +23,12 @@ struct CleanupPanel: View {
                 }
             }
             valueSlider("Strength", value: $project.ffmpeg.strength, range: 0.5...6, step: 0.5)
-                .disabled(project.ffmpeg.denoise == "Off")
             Picker("Temporal window", selection: $project.ffmpeg.temporalWindow) {
                 Text("5 frames").tag(5)
                 Text("9 frames").tag(9)
                 Text("17 frames").tag(17)
-            }.disabled(!["Combined", "Temporal"].contains(project.ffmpeg.denoise))
+            }
+            Text("Temporal window applies to Combined and Temporal. Strength applies when denoising is active.").font(.caption)
             Toggle("Reduce block artifacts", isOn: choices.binding(\.deblock))
             Toggle("Reduce color banding", isOn: choices.binding(\.deband))
             Toggle("Reduce flicker", isOn: choices.binding(\.deflicker))

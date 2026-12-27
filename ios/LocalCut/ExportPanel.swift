@@ -54,6 +54,10 @@ struct ExportPanel: View {
                 Button("Export selected range", action: onExport).buttonStyle(.borderedProminent)
                     .accessibilityHint("Run " + renderer.finalValidation.rawValue + " validation and save in Exports").disabled(!canRender)
             }
+            if choices.evidence == nil { CapabilityNotice(capabilities:capabilities) }
+            if project.exportEngine == "Apple", choices.evidence?.source.video?.range.value == "pc" {
+                Text("Full range · preservation is experimental. A changed output range fails validation. For an explicit conversion use Output color or the video-only range writer above.").font(.caption)
+            }
             if let issue = planMessage {
                 Text(issue).foregroundStyle(.orange)
             } else if project.development != nil {
@@ -174,15 +178,11 @@ private struct ExportSettings: View {
                 Text("Constant quality / CRF").tag("Quality")
                 Text("Target bitrate").tag("Bitrate")
             }
-            .disabled(project.ffmpeg.encoder == "VideoToolbox")
             valueSlider("Quality / CRF", value: $project.ffmpeg.crf, range: 0...40, step: 1)
-                .disabled(project.ffmpeg.encoder == "VideoToolbox" || project.ffmpeg.rateControl == "Bitrate")
             valueSlider("Video kb/s", value: $project.ffmpeg.bitrate, range: 250...20000, step: 250)
-                .disabled(project.ffmpeg.encoder == "Software" && project.ffmpeg.rateControl != "Bitrate")
             Picker("Software preset", selection: $project.ffmpeg.preset) {
                 ForEach(["ultrafast", "veryfast", "fast", "medium", "slow"], id: \.self) { Text($0) }
             }
-            .disabled(project.ffmpeg.encoder == "VideoToolbox")
         }
     }
 
@@ -204,7 +204,6 @@ private struct ExportSettings: View {
                 Text("Area · downscaling").tag("Area")
                 Text("Nearest · pixels").tag("Nearest")
             }
-            .disabled(project.ffmpeg.width == 0)
             Text("Resize preserves aspect ratio. Upscaling adds pixels but cannot recover detail that is not in the source; these are resampling filters, not AI super-resolution.")
                 .font(.caption)
 

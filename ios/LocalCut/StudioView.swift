@@ -328,6 +328,10 @@ struct StudioView: View {
                 Section("Rendered result") {
                     Button { composition.playback.select(.output); composition.playback.play(); panel = nil } label: { Label("Watch result", systemImage: "play.rectangle") }
                     ShareLink(item: result) { Label("Share or save to Files", systemImage: "square.and.arrow.up") }
+                    if let report = composition.renderCoordinator.lastReportURL {
+                        ShareLink("Share last report",item:report).accessibilityIdentifier("shareLastReport")
+                    }
+                    DiagnosticExportAction(studio:composition)
                 }
             }
             ExportPanel(

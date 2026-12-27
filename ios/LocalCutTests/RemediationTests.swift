@@ -16,6 +16,8 @@ final class RemediationTests:XCTestCase {
         pending.binding(\.brightness).wrappedValue = 0.15
         p.effects = try ProcessingAPI.edit("ci add CIExposureAdjust inputEV=0.7",steps:[])
         XCTAssertFalse(pending.canRender)
+        XCTAssertTrue(pending.allows { $0.options.useCustom = true })
+        XCTAssertTrue(pending.canCrop(.fill))
         let document = try ProcessingRecipe.read(p.document().data())
         p.load(for:key,duration:12)
         XCTAssertEqual(p.effects,document.effects)
@@ -25,6 +27,30 @@ final class RemediationTests:XCTestCase {
         XCTAssertNil(p.profile.rate)
         XCTAssertEqual(p.origins["options.brightness"],.explicit)
         XCTAssertEqual(try ColorExecution.resolve(source:MediaColorTests.source(range:"pc"),policy:.preserve,backend:.apple,options:FFmpegOptions()).range,"pc")
+    }
+
+    func testLoadedIncompatibleRecipeStaysEditable() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data([1]).write(to:url)
+        defer { try? FileManager.default.removeItem(at:url) }
+        let selection = MediaSelection(mediaID:UUID(),generation:UUID())
+        let raw:[String:Any] = ["streams":[["index":0,"codec_type":"video","codec_name":"h264","profile":"High","width":320,"height":192,"pix_fmt":"yuv420p","bits_per_raw_sample":"8","time_base":"1/90000","duration":1,"avg_frame_rate":"24/1","color_range":"tv","color_primaries":"bt709","color_transfer":"bt709","color_space":"bt709"]]]
+        let source = try SourceDescriptor(data:JSONSerialization.data(withJSONObject:raw),selection:selection,revision:RenderJob.Revision(source:url))
+        let choices = EditorChoices(project:EditingProject(),evidence:EditorEvidence(source:source,frames:source.decodedFrames,originalPlayable:true,appleCodecs:["H.264"]),pending:"")
+        let project = choices.project
+        project.reset(for:1)
+        project.ffmpeg.useCustom = true
+        project.ffmpeg.customInput = "-r invalid"
+        project.ffmpeg.custom = "unfinished filter"
+        XCTAssertTrue(choices.canRender)
+        XCTAssertNotNil(choices.problem(project.profile))
+        XCTAssertTrue(choices.allows { $0.options.custom = "" })
+        choices.binding(\.brightness).wrappedValue = 0.06
+        choices.binding(\.colorPolicy).wrappedValue = .sdr709
+        XCTAssertEqual(project.ffmpeg.brightness,0.06)
+        XCTAssertEqual(project.ffmpeg.colorPolicy,.sdr709)
+        XCTAssertTrue(project.ffmpeg.useCustom)
+        XCTAssertNotNil(choices.problem(project.profile))
     }
 
     func testTenSecondCrossCodecSamples() async throws {
@@ -49,6 +75,10 @@ final class RemediationTests:XCTestCase {
             previous = source
             project.codec = "H.264"
             project.ffmpeg.fractionalRate = MediaRatio(30000,1001)
+            // The reference camera fixture omits transfer and primaries tags.
+            // Explicit interpretation keeps the benchmark runnable without
+            // manufacturing source evidence or claiming color preservation.
+            project.ffmpeg.colorPolicy = .interpret709
             for depth in [ValidationDepth.quick,.standard] {
                 renderer.sampleValidation = depth
                 let output = await renderer.export(test:true)

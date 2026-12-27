@@ -102,8 +102,8 @@ final class EditorCapabilitiesTests: XCTestCase {
         p.activate(editor.destination("Apple"))
         XCTAssertTrue(editor.canRender)
         XCTAssertFalse(p.ffmpeg.deband)
-        XCTAssertFalse(editor.allows(\.deband, true))
-        XCTAssertFalse(editor.allows(\.denoise, "NLMeans"))
+        XCTAssertTrue(editor.allows(\.deband, true))
+        XCTAssertTrue(editor.allows(\.denoise, "NLMeans"))
         XCTAssertTrue(editor.allows(\.denoise, "HQDN3D"))
         p.ffmpeg.volume = -4
         p.activate(editor.destination("FFmpeg"))

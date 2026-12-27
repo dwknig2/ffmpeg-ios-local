@@ -19,22 +19,16 @@ struct AudioPanel: View {
                 Picker("AAC bitrate", selection: $project.ffmpeg.audioBitrate) {
                     ForEach([64, 96, 128, 160, 192, 256, 320], id: \.self) { Text("\($0) kb/s").tag($0) }
                 }
-                .disabled(project.ffmpeg.audio != "Encode")
                 valueSlider("Gain dB", value: $project.ffmpeg.volume, range: -24...12, step: 1)
-                    .disabled(project.ffmpeg.audio != "Encode" || project.ffmpeg.normalize)
                 Toggle("Normalize loudness (-16 LUFS)", isOn: $project.ffmpeg.normalize)
-                    .disabled(project.ffmpeg.audio != "Encode")
                 Toggle("Reduce background noise", isOn: $project.ffmpeg.audioDenoise)
-                    .disabled(project.ffmpeg.audio != "Encode")
                 valueSlider("Noise reduction (dB)", value: $project.ffmpeg.audioNoiseReduction, range: 6...24, step: 1)
-                    .disabled(project.ffmpeg.audio != "Encode" || !project.ffmpeg.audioDenoise)
                 Picker("Channels", selection: $project.ffmpeg.channels) {
                     Text("Original").tag(0)
                     Text("Mono").tag(1)
                     Text("Stereo").tag(2)
                 }
-                .disabled(project.ffmpeg.audio != "Encode")
-                Text("Noise reduction can remove hiss but may affect music or speech texture. Normalization replaces manual gain.")
+                Text("Gain, channels and processing apply to Encode. Noise reduction can remove hiss but may affect music or speech texture. Normalization replaces manual gain.")
                     .font(.caption)
             }
         }

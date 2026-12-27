@@ -600,7 +600,7 @@ final class RenderCoordinatorTests: XCTestCase {
         await editor.waitForChecks()
         let choices = editor.choices
         XCTAssertTrue(choices.canRender, choices.conflict ?? "")
-        XCTAssertNotNil(choices.problem(choices.destination("Apple")))
+        XCTAssertNil(choices.problem(choices.destination("Apple")))
         for _ in 0..<10 {
             XCTAssertTrue(choices.allows(\.brightness, 0.05))
             XCTAssertFalse(choices.allows(\.deinterlace, "BWDIF 2x"))

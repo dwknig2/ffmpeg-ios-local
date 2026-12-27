@@ -171,7 +171,7 @@ struct EditRecipeAssistant: View {
 
                     let conflict = problem(proposal(suggestion))
                     if let conflict { Text(conflict).foregroundStyle(.orange) }
-                    Button("Apply to FFmpeg controls") {
+                    Button("Apply proposal to recipe") {
                         let edit = proposal(suggestion)
                         guard problem(edit) == nil else { return }
                         onApply(edit)

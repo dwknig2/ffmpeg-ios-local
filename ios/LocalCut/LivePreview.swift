@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreGraphics
 import CoreImage
 import Foundation
 import Observation
@@ -182,10 +183,16 @@ final class LivePreviewCoordinator {
     static func makeComposition(asset: AVAsset, settings: LivePreviewSettings, color: ColorExecution? = nil) async throws -> AVMutableVideoComposition {
         let measurementStart = ProcessInfo.processInfo.systemUptime
         defer { PerformanceSample.logDuration("preview composition", from: measurementStart) }
-        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let tracks: [AVAssetTrack]
+        do { tracks = try await asset.loadTracks(withMediaType: .video) }
+        catch { throw NativeExecutionFailure.failed(component: "AVAsset", operation: "loadTracks(withMediaType:video)", stage: "composition setup", error: error) }
         guard let track = tracks.first else { throw StudioError.message("No video track for live preview.") }
-        let naturalSize = try await track.load(.naturalSize)
-        let preferredTransform = try await track.load(.preferredTransform)
+        let naturalSize: CGSize
+        do { naturalSize = try await track.load(.naturalSize) }
+        catch { throw NativeExecutionFailure.failed(component: "AVAssetTrack", operation: "load(naturalSize)", stage: "composition setup", error: error) }
+        let preferredTransform: CGAffineTransform
+        do { preferredTransform = try await track.load(.preferredTransform) }
+        catch { throw NativeExecutionFailure.failed(component: "AVAssetTrack", operation: "load(preferredTransform)", stage: "composition setup", error: error) }
         let geometry = FrameGeometry(
             natural: naturalSize,
             preferred: preferredTransform,
@@ -224,7 +231,7 @@ final class LivePreviewCoordinator {
             let width = CGFloat(settings.outputWidth)
             composition.renderSize = CGSize(width:width,height:(size.height*width/size.width/2).rounded()*2)
         }
-        if color != nil {
+        if let color, color.policy != .preserve {
             composition.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
             composition.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
             composition.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
@@ -288,11 +295,17 @@ final class LivePreviewCoordinator {
 
     nonisolated static func applyCoreImageAdjustments(_ image: CIImage, settings: LivePreviewSettings) throws -> CIImage {
         func required(_ name: String) throws -> CIFilter {
-            guard let filter = CIFilter(name: name) else { throw StudioError.message("Unavailable Core Image filter: " + name) }
+            guard let filter = CIFilter(name: name) else {
+                throw NativeExecutionFailure.rejected(component: "Core Image", operation: "CIFilter(name:)",
+                    stage: "filter execution", result: "returned nil for discovered filter \(name)", requested: ["filter": name])
+            }
             return filter
         }
         func result(_ filter: CIFilter) throws -> CIImage {
-            guard let image = filter.outputImage else { throw StudioError.message("Core Image filter failed: " + filter.name) }
+            guard let image = filter.outputImage else {
+                throw NativeExecutionFailure.rejected(component: "Core Image", operation: "outputImage",
+                    stage: "filter execution", result: "returned nil for \(filter.name)", requested: ["filter": filter.name])
+            }
             return image
         }
         var output = image
@@ -300,7 +313,7 @@ final class LivePreviewCoordinator {
         if settings.denoise != "Off" {
             let filter = try required("CINoiseReduction")
             filter.setValue(output, forKey: kCIInputImageKey)
-            let strength = min(6, max(0.5, settings.denoiseStrength))
+            let strength = settings.denoiseStrength
             let base = settings.denoise == "NLMeans" || settings.denoise == "Combined" ? 0.025 : 0.012
             filter.setValue(min(0.09, base * strength), forKey: "inputNoiseLevel")
             filter.setValue(0.2, forKey: "inputSharpness")
@@ -310,23 +323,23 @@ final class LivePreviewCoordinator {
         if settings.brightness != 0 || settings.contrast != 1 || settings.saturation != 1 {
             let filter = try required("CIColorControls")
             filter.setValue(output, forKey: kCIInputImageKey)
-            filter.setValue(min(0.2, max(-0.2, settings.brightness)), forKey: kCIInputBrightnessKey)
-            filter.setValue(min(1.5, max(0.5, settings.contrast)), forKey: kCIInputContrastKey)
-            filter.setValue(min(2, max(0, settings.saturation)), forKey: kCIInputSaturationKey)
+            filter.setValue(settings.brightness, forKey: kCIInputBrightnessKey)
+            filter.setValue(settings.contrast, forKey: kCIInputContrastKey)
+            filter.setValue(settings.saturation, forKey: kCIInputSaturationKey)
             output = try result(filter)
         }
 
         if settings.gamma != 1 {
             let filter = try required("CIGammaAdjust")
             filter.setValue(output, forKey: kCIInputImageKey)
-            filter.setValue(min(1.5, max(0.7, settings.gamma)), forKey: "inputPower")
+            filter.setValue(settings.gamma, forKey: "inputPower")
             output = try result(filter)
         }
 
-        if settings.sharpen > 0 {
+        if settings.sharpen != 0 {
             let filter = try required("CISharpenLuminance")
             filter.setValue(output, forKey: kCIInputImageKey)
-            filter.setValue(min(1.5, max(0, settings.sharpen)), forKey: "inputSharpness")
+            filter.setValue(settings.sharpen, forKey: "inputSharpness")
             output = try result(filter)
         }
 
@@ -336,7 +349,7 @@ final class LivePreviewCoordinator {
             let scale = width/output.extent.width
             let height = (output.extent.height*scale/2).rounded()*2
             let vertical = height/output.extent.height
-            guard height >= 2, height <= 4096 else { throw StudioError.message("Invalid scaled height.") }
+            guard height.isFinite, height >= 2 else { throw StudioError.message("Application adapter precondition: scaled composition height must be finite and positive.") }
             let lanczos = try required("CILanczosScaleTransform")
             lanczos.setValue(output.clampedToExtent(),forKey:kCIInputImageKey)
             lanczos.setValue(vertical,forKey:kCIInputScaleKey)

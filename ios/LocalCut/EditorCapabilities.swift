@@ -36,9 +36,8 @@ struct EditorEvidence {
         let target = try ExecutionPlan.select(recipe)
         if target == .apple {
             guard originalPlayable else { throw StudioError.message("Apple needs a playable original. Use FFmpeg for this proxy.") }
-            guard recipe.writerTrial != nil || appleCodecs.contains(recipe.codec) else {
-                throw StudioError.message("Apple’s \(recipe.codec) preset is unavailable for this source. Select an available codec or FFmpeg.")
-            }
+            // Cached preset observations inform defaults only. The framework is
+            // queried again after the owner explicitly starts execution.
         }
         if target == .videoToolbox && hardware[recipe.codec] == nil {
             throw StudioError.message("Check VideoToolbox in FFmpeg Export or select Software.")

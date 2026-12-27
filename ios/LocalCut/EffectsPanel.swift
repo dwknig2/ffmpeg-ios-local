@@ -135,8 +135,8 @@ struct EffectsPanel: View {
     }
 
     private func duplicate(_ step:FilterStep) {
-        guard project.effects.count < 24, let i = project.effects.firstIndex(where:{ $0.id == step.id }) else {
-            issue = "Maximum 24 effects."; return
+        guard let i = project.effects.firstIndex(where:{ $0.id == step.id }) else {
+            issue = "This effect is no longer in the current processing stack."; return
         }
         var copy = step
         copy.id = UUID()

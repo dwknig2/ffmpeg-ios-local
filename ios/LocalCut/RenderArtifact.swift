@@ -130,12 +130,14 @@ struct ArtifactValidator: ArtifactValidating {
     func validate(_ job: RenderJob) async throws -> RenderArtifact {
         try Task.checkCancellation()
         if NativeArtifactValidator.supports(job) { return try await NativeArtifactValidator().validate(job) }
-        if job.recipe.writerTrial != nil {
-            throw StudioError.message("Native writer validation contract unavailable. Check the original source and timing. No compatibility fallback.")
-        }
-        if job.backend == .apple, job.recipe.codec == "HEVC", let source = job.descriptor,
-           HEVCQualification.matches(source) {
-            throw StudioError.message("Missing native HEVC validation clock. Compatibility fallback is disabled.")
+        if job.backend == .apple {
+            var report = ArtifactValidationReport()
+            report.requested = job.depth
+            report.record("Apple-native validator coverage", .indeterminate, required: true,
+                job.recipe.writerTrial != nil
+                    ? "No matching AVAssetReader validation adapter is registered for this native writer contract. No FFprobe or FFmpeg compatibility validator was invoked; staged output remains unpublished."
+                    : "No matching AVAssetReader validation adapter is registered for this source/output contract. No FFprobe or FFmpeg compatibility validator was invoked; staged output remains unpublished.")
+            throw ArtifactValidationError(report: report)
         }
         return try await validateCompatibility(job)
     }

@@ -13,22 +13,36 @@ enum SampleValidation {
     /// display order. Limit the reader to the selected range, including GOP preroll.
     static func timeline(_ job:RenderJob,source:SourceDescriptor) async throws {
         let asset = AVURLAsset(url:job.source)
-        guard let track = try await asset.loadTracks(withMediaType:.video).first,
+        let tracks: [AVAssetTrack]
+        do { tracks = try await asset.loadTracks(withMediaType:.video) }
+        catch { throw NativeExecutionFailure.failed(component: "AVURLAsset", operation: "loadTracks(withMediaType:video)", stage: "sample validation", error: error) }
+        guard let track = tracks.first,
               let base = source.video?.timeBase.value, base.numerator == 1,
               let scale = Int32(exactly:base.denominator), let start = job.recipe.trimStart else {
             throw StudioError.message("Original track clock unavailable for comparison.")
         }
-        let reader = try AVAssetReader(asset:asset)
+        let reader: AVAssetReader
+        do { reader = try AVAssetReader(asset:asset) }
+        catch { throw NativeExecutionFailure.failed(component: "AVAssetReader", operation: "init(asset:)", stage: "sample validation", error: error,
+            source: ["codec": source.video?.codec.value ?? "unknown"]) }
         let output = AVAssetReaderTrackOutput(track:track,outputSettings:[
             kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
         output.alwaysCopiesSampleData = false
-        guard reader.canAdd(output) else { throw StudioError.message("Original timing reader unavailable.") }
+        guard reader.canAdd(output) else {
+            throw NativeExecutionFailure.rejected(component: "AVAssetReader", operation: "canAdd(timing output)",
+                stage: "sample validation", result: "returned false; AVAssetReader.canAdd does not provide NSError",
+                requested: ["timeRangeStart": job.recipe.start.description, "duration": job.recipe.renderDuration(test: job.test).description],
+                source: ["codec": source.video?.codec.value ?? "unknown"])
+        }
         reader.add(output)
         reader.timeRange = CMTimeRange(start:CMTime(value:start.ticks,timescale:1_000_000),
             duration:CMTime(value:job.recipe.renderTicks(test:job.test),timescale:1_000_000))
         let cursor = try TimelinePass.Cursor(TimelinePass(job:job,descriptor:source,output:false))
         defer { reader.cancelReading(); try? cursor.handle.close() }
-        guard reader.startReading() else { throw reader.error ?? StudioError.message("Cannot read source segment.") }
+        guard reader.startReading() else {
+            if let error = reader.error { throw NativeExecutionFailure.failed(component: "AVAssetReader", operation: "startReading()", stage: "sample validation", error: error, source: ["codec": source.video?.codec.value ?? "unknown"]) }
+            throw NativeExecutionFailure.rejected(component: "AVAssetReader", operation: "startReading()", stage: "sample validation", result: "returned false; reader.error is nil", source: ["codec": source.video?.codec.value ?? "unknown"])
+        }
         while let buffer = autoreleasepool(invoking:{output.copyNextSampleBuffer()}) {
             try Task.checkCancellation()
             guard let pts = NativeInspection.ticks(CMSampleBufferGetOutputPresentationTimeStamp(buffer),scale:scale) else {
@@ -51,7 +65,11 @@ enum SampleValidation {
         for position in [0.0,0.5,0.95] {
             try Task.checkCancellation()
             let target = CMTime(seconds:position*seconds,preferredTimescale:60000)
-            let (frame,actual) = try await generator.image(at:target)
+            let generated: (CGImage,CMTime)
+            do { generated = try await generator.image(at:target) }
+            catch { throw NativeExecutionFailure.failed(component: "AVAssetImageGenerator", operation: "image(at:)", stage: "sample validation", error: error,
+                requested: ["presentationTime": target.seconds.description]) }
+            let (frame,actual) = generated
             guard frame.width > 0, frame.height > 0, actual.isNumeric, abs(actual.seconds-target.seconds) <= 0.251 else {
                 throw StudioError.message("Cannot decode sample near \(target.seconds) seconds.")
             }

@@ -42,8 +42,7 @@ struct DevelopmentSettings: Equatable, Codable, Sendable {
 
 extension MediaRatio {
     var writerGrid:Bool {
-        numerator > 0 && denominator > 0 && numerator <= Int32.max && denominator <= Int32.max &&
-            numerator >= denominator && numerator <= 240 * denominator
+        numerator > 0 && denominator > 0 && numerator <= Int32.max && denominator <= Int32.max
     }
 }
 
@@ -126,7 +125,7 @@ struct DevelopmentPanel: View {
                             TextField("Custom CFR · 48/1",text:$customGrid)
                             Button("Set CFR") {
                                 guard let grid = MediaRatio(customGrid), grid.writerGrid else {
-                                    gridError = "Enter numerator/denominator, 1–240 fps."
+                                    gridError = "Enter a positive rational frame rate representable by AVAssetWriter's 32-bit time scale."
                                     return
                                 }
                                 project.development?.rate = grid

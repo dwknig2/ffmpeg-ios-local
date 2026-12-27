@@ -143,19 +143,10 @@ struct ExecutionPlan: Codable, Sendable {
               evidence.scope == .decodedWholeStream, evidence.count > 0, video.timeBase.value != nil else {
             throw StudioError.message("Missing current whole-stream evidence or video clock. Reinspect the source.")
         }
-        if source.isNative, video.sideData.value != nil {
-            throw StudioError.message("Additional HDR metadata requires explicit compatibility inspection.")
-        }
-        if recipe.effects?.contains(where: \.enabled) == true {
-            guard source.isNative, video.bitDepth.value == 8, video.color.classification == .sdr,
-                  video.transfer.value == "bt709", video.primaries.value == "bt709", ["tv","pc"].contains(video.range.value ?? "") else {
-                throw StudioError.message("Runtime effects require native inspection of 8-bit Rec.709 SDR.")
-            }
-        }
         let mappings = try map(graph, target: target, hasAudio: source.audio != nil)
         let options = recipe.options
         let custom = target == .expert
-        if !custom {
+        if !custom && target != .apple {
             guard options.width <= 3840, options.threads <= 16 else {
                 throw StudioError.message("Explicit width above 3840 or thread count above 16 is outside the supported budget.")
             }
@@ -199,7 +190,7 @@ struct ExecutionPlan: Codable, Sendable {
             }
             switch timing {
             case .interpolate(let requested):
-                guard let motion = graph.motion, (25...500).contains(motion.gapMS),
+                guard let motion = graph.motion, motion.gapMS > 0,
                       let writer = graph.writerTrial, writer.experiment == nil,
                       requested.writerGrid else {
                     throw StudioError.message("Select limited AVC video only and an explicit output rate for interpolation.")
@@ -210,22 +201,21 @@ struct ExecutionPlan: Codable, Sendable {
                 if graph.writerTrial != nil && !requested.writerGrid { throw StudioError.message("Writer grid requires 1–240 fps and a 32-bit clock.") }
                 rate = requested
             case .preserve:
-                if let writer = graph.writerTrial, evidence.classification == .irregular {
-                    guard writer.experiment == nil else { throw StudioError.message("Color experiments require uniform source timing. Use limited AVC for VFR preservation.") }
-                    diagnostics.append("Preserve original presentation intervals. No CFR clock.")
+                if evidence.classification == .irregular {
+                    guard source.isNative, evidence.scope == .decodedWholeStream,
+                          evidence.missingPTS == 0, evidence.duplicates == 0,
+                          evidence.discontinuities == 0 else {
+                        throw StudioError.message("Application timing precondition: exact, non-malformed source presentation timestamps are required for preservation. No frame rate was substituted.")
+                    }
+                    diagnostics.append("Pass exact source presentation timing to the selected Apple adapter. Output cadence is verified after execution.")
                     break
                 }
-                if source.isNative, evidence.classification == .irregular, graph.writerTrial == nil,
-                   ["h264","hevc"].contains(video.codec.value ?? ""), video.bitDepth.value == 8,
-                   video.range.value == "tv", video.primaries.value == "bt709", video.transfer.value == "bt709",
-                   video.matrix.value == "bt709", video.sideData.value == nil, video.decoded?.firstPTS == 0,
-                   source.audio == nil || source.audio?.codec.value == "aac" {
-                    diagnostics.append("Use AVVideoComposition source track timing. Verify selected presentation intervals.")
-                    break
+                if evidence.classification == .insufficient {
+                    throw StudioError.message("Application timing precondition: whole-stream timestamp evidence is incomplete. Reinspect the source; no frame rate was substituted.")
                 }
                 guard evidence.classification == .uniformWithinOneTick, let delta = evidence.minimumDelta,
                       delta == evidence.maximumDelta, let base = video.timeBase.value, let interval = MediaRatio(delta, 1) else {
-                    throw StudioError.message("Use FFmpeg to preserve variable or uncertain source timing, or explicitly choose a constant frame rate for Apple.")
+                    throw StudioError.message("Application timing precondition: source cadence is malformed. Choose timestamp repair or an explicit output timing operation; no frame rate was substituted.")
                 }
                 rate = try base.multiplied(by: interval).frameDuration
             default: throw StudioError.message("Unsupported Apple timing policy.")
@@ -233,9 +223,7 @@ struct ExecutionPlan: Codable, Sendable {
             if let rate, Int32(exactly: rate.numerator) == nil { throw StudioError.message("Unsupported Apple clock.") }
             if let control = graph.writerTrial {
                 if let interval = graph.keyInterval {
-                    guard control.experiment == nil, (1...600).contains(interval) else {
-                        throw StudioError.message("Maximum keyframe interval requires AVC and 1–600 frames.")
-                    }
+                    guard interval > 0 else { throw StudioError.message("Maximum keyframe interval must be a positive frame count.") }
                     diagnostics.append("Requested maximum keyframe interval: \(interval)")
                 }
                 let bps = try WriterTrial.resolve(control, source: source, recipe: recipe, rate: rate, test: test)

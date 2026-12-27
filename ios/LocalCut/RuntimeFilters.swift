@@ -59,7 +59,7 @@ enum RuntimeFilters {
                 }
             default: break
             }
-            if kind == .unsupported || !initial.allSatisfy({ $0.isFinite && abs($0) <= 1000000 }) {
+            if kind == .unsupported || !initial.allSatisfy(\.isFinite) {
                 reason = "Needs adapter for " + key + " (" + cls + ")"
                 initial = []
             }
@@ -76,8 +76,8 @@ enum RuntimeFilters {
     }
 
     static func validate(_ steps:[FilterStep]) throws {
-        guard steps.count <= 24, Set(steps.map(\.id)).count == steps.count else {
-            throw StudioError.message("Stack limit is 24 unique effect instances.")
+        guard Set(steps.map(\.id)).count == steps.count else {
+            throw StudioError.message("Effect instance identifiers must be unique.")
         }
         for step in steps where step.enabled {
             guard let spec = index[step.name.lowercased()], spec.id == step.name else {
@@ -93,16 +93,13 @@ enum RuntimeFilters {
                     throw StudioError.message("Singular affine transform.")
                 }
                 for n in values {
-                    var valid = n.isFinite && abs(n) <= 1000000
+                    var valid = n.isFinite
                     switch input.kind {
                     case .toggle,.image: valid = valid && (n == 0 || n == 1)
                     case .integer: valid = valid && n.rounded() == n
                     default: break
                     }
-                    if values.count == 1 {
-                        if key == kCIInputRadiusKey && n > 512 { valid = false }
-                    }
-                    guard valid else { throw StudioError.message("Invalid or excessive \(key) value \(n) for \(spec.id).") }
+                    guard valid else { throw StudioError.message("Invalid \(key) value \(n) for \(spec.id).") }
                 }
             }
         }
@@ -114,8 +111,13 @@ enum RuntimeFilters {
         var current = source
         for step in steps where step.enabled {
             try Task.checkCancellation()
-            guard let spec = index[step.name.lowercased()], let filter = CIFilter(name:spec.id) else {
-                throw StudioError.message("Filter unavailable: " + step.name)
+            guard let spec = index[step.name.lowercased()] else {
+                throw StudioError.message("Application adapter unavailable for Core Image filter \(step.name). Its imported operation is retained.")
+            }
+            guard let filter = CIFilter(name:spec.id) else {
+                throw NativeExecutionFailure.rejected(component: "Core Image", operation: "CIFilter(name:)",
+                    stage: "filter execution", result: "returned nil for runtime-discovered filter \(step.name)",
+                    requested: ["filter": step.name])
             }
             filter.setDefaults()
             if spec.adapter != "generator" { filter.setValue(current,forKey:kCIInputImageKey) }
@@ -136,9 +138,13 @@ enum RuntimeFilters {
                 }
                 filter.setValue(object,forKey:input.id)
             }
-            guard let result = filter.outputImage, !result.extent.isEmpty,
-                  result.extent.isInfinite || result.extent.intersects(canvas) else {
-                throw StudioError.message("No visible output from " + step.name)
+            guard let result = filter.outputImage else {
+                throw NativeExecutionFailure.rejected(component: "Core Image", operation: "outputImage",
+                    stage: "filter execution", result: "returned nil for runtime-discovered filter \(step.name)",
+                    requested: ["filter": step.name])
+            }
+            guard !result.extent.isEmpty, result.extent.isInfinite || result.extent.intersects(canvas) else {
+                throw StudioError.message("Application extent policy found no visible output from " + step.name)
             }
             current = result.cropped(to:canvas)
         }

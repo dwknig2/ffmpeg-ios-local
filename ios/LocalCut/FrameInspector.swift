@@ -54,19 +54,39 @@ struct FrameStudy {
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width:limit,height:limit)
         generator.requestedTimeToleranceAfter = .zero
-        let (cg,actual) = try await withTaskCancellationHandler {
-            try await generator.image(at:time)
-        } onCancel: { generator.cancelAllCGImageGeneration() }
+        let generated: (CGImage,CMTime)
+        do {
+            generated = try await withTaskCancellationHandler {
+                try await generator.image(at:time)
+            } onCancel: { generator.cancelAllCGImageGeneration() }
+        } catch {
+            if error is CancellationError { throw error }
+            throw NativeExecutionFailure.failed(component: "AVAssetImageGenerator", operation: "image(at:)", stage: "frame inspection", error: error,
+                requested: ["presentationTime": time.seconds.description])
+        }
+        let (cg,actual) = generated
         try Task.checkCancellation()
-        guard let track = try await asset.loadTracks(withMediaType:.video).first else { throw StudioError.message("No video") }
-        let reader = try AVAssetReader(asset:asset)
+        let tracks: [AVAssetTrack]
+        do { tracks = try await asset.loadTracks(withMediaType:.video) }
+        catch { throw NativeExecutionFailure.failed(component: "AVURLAsset", operation: "loadTracks(withMediaType:video)", stage: "frame inspection", error: error) }
+        guard let track = tracks.first else { throw StudioError.message("No video") }
+        let reader: AVAssetReader
+        do { reader = try AVAssetReader(asset:asset) }
+        catch { throw NativeExecutionFailure.failed(component: "AVAssetReader", operation: "init(asset:)", stage: "frame inspection", error: error) }
         let output = AVAssetReaderTrackOutput(track:track,outputSettings:nil)
         output.alwaysCopiesSampleData = false
-        guard reader.canAdd(output) else { throw StudioError.message("Cannot enumerate frame positions") }
+        guard reader.canAdd(output) else {
+            throw NativeExecutionFailure.rejected(component: "AVAssetReader", operation: "canAdd(frame output)",
+                stage: "frame inspection", result: "returned false; AVAssetReader.canAdd does not provide NSError",
+                requested: ["output": "compressed presentation sample"])
+        }
         reader.add(output)
         let lower = max(.zero,CMTimeSubtract(actual,CMTime(value:1,timescale:1)))
         reader.timeRange = CMTimeRange(start:lower,end:CMTimeAdd(actual,CMTime(value:1,timescale:1)))
-        guard reader.startReading() else { throw StudioError.message("Cannot read frame clock") }
+        guard reader.startReading() else {
+            if let error = reader.error { throw NativeExecutionFailure.failed(component: "AVAssetReader", operation: "startReading()", stage: "frame inspection", error: error) }
+            throw NativeExecutionFailure.rejected(component: "AVAssetReader", operation: "startReading()", stage: "frame inspection", result: "returned false; reader.error is nil")
+        }
         defer { if reader.status == .reading { reader.cancelReading() } }
         var previous:CMTime?, next:CMTime?, index = 0
         while let buffer = autoreleasepool(invoking:{output.copyNextSampleBuffer()}) {
@@ -88,7 +108,11 @@ struct FrameStudy {
         let processed = try LivePreviewCoordinator.applyCoreImageAdjustments(base,settings:local)
         func image(_ ci:CIImage) throws -> CGImage {
             try Task.checkCancellation()
-            guard let result = context.createCGImage(ci,from:base.extent) else { throw StudioError.message("Frame render failed") }
+            guard let result = context.createCGImage(ci,from:base.extent) else {
+                throw NativeExecutionFailure.rejected(component: "Core Image", operation: "CIContext.createCGImage(_:from:)",
+                    stage: "frame inspection", result: "returned nil for the requested image extent",
+                    requested: ["width": String(Int(base.extent.width)), "height": String(Int(base.extent.height))])
+            }
             return result
         }
         func stats(_ ci:CIImage) -> (String,[Int]) {

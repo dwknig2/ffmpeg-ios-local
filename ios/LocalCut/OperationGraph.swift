@@ -95,11 +95,10 @@ struct OperationGraph: Codable, Sendable, Equatable {
               let scaler = Scaler(rawValue: o.scaleFilter), ["Off", "BWDIF", "BWDIF 2x"].contains(o.deinterlace),
               ["Software", "VideoToolbox"].contains(o.encoder), ["Quality", "Bitrate"].contains(o.rateControl),
               ["ultrafast", "veryfast", "fast", "medium", "slow"].contains(o.preset),
-              (0...40).contains(o.crf), (250...20000).contains(o.bitrate),
-              (0...1).contains(recipe.cropPosition), (0...1.5).contains(o.sharpen),
-              (-0.2...0.2).contains(o.brightness), (0.5...1.5).contains(o.contrast),
-              (0.7...1.5).contains(o.gamma), (0...2).contains(o.saturation),
-              o.width >= 0, o.width.isMultiple(of: 2), o.threads >= 0, o.fps >= 0 else {
+              (recipe.engine == "Apple" || ((0...40).contains(o.crf) && (250...20000).contains(o.bitrate))),
+              (0...1).contains(recipe.cropPosition),
+              o.sharpen.isFinite, o.brightness.isFinite, o.contrast.isFinite, o.gamma.isFinite, o.saturation.isFinite,
+              o.width >= 0, (recipe.engine == "Apple" || o.width.isMultiple(of: 2)), o.threads >= 0, o.fps >= 0 else {
             throw StudioError.message("Invalid video operation or encoder parameter.")
         }
         var video = 0, audio = 0
@@ -116,8 +115,14 @@ struct OperationGraph: Codable, Sendable, Equatable {
         if o.deblock { append(.deblock, to: &video) }
         if writerTrial != nil { append(.timing(recipe.timingPolicy),to:&video) }
         if o.denoise != "Off" {
-            guard let mode = Denoiser(rawValue: o.denoise), (0.5...6).contains(o.strength),
-                  [5, 9, 17].contains(o.temporalWindow) else { throw StudioError.message("Invalid denoise settings.") }
+            guard let mode = Denoiser(rawValue: o.denoise) else { throw StudioError.message("Invalid denoise operation.") }
+            if recipe.engine == "Apple" {
+                guard o.strength.isFinite else { throw StudioError.message("Apple denoise parameter must be finite.") }
+            } else {
+                guard (0.5...6).contains(o.strength), [5, 9, 17].contains(o.temporalWindow) else {
+                    throw StudioError.message("Invalid FFmpeg denoise settings.")
+                }
+            }
             append(.denoise(mode, strength: o.strength, window: o.temporalWindow), to: &video)
         }
         if o.deband { append(.deband, to: &video) }
@@ -126,7 +131,7 @@ struct OperationGraph: Codable, Sendable, Equatable {
             append(.adjust(brightness: o.brightness, contrast: o.contrast, gamma: o.gamma, saturation: o.saturation), to: &video)
         }
         if o.width > 0 && writerTrial == nil { append(.scale(width: o.width, filter: scaler), to: &video) }
-        if o.sharpen > 0 { append(.sharpen(o.sharpen), to: &video) }
+        if o.sharpen != 0 { append(.sharpen(o.sharpen), to: &video) }
         for step in effects where step.enabled { append(.filter(step), to:&video) }
         if writerTrial != nil && o.width > 0 { append(.scale(width:o.width,filter:scaler),to:&video) }
         if writerTrial == nil { append(.timing(recipe.timingPolicy), to: &video) }
@@ -135,9 +140,12 @@ struct OperationGraph: Codable, Sendable, Equatable {
         case "Remove": append(.audio(.remove), to: &audio)
         case "Copy": append(.audio(.copy), to: &audio)
         case "Encode":
-            guard (0...2).contains(o.channels), (64...320).contains(o.audioBitrate),
-                  (-24...12).contains(o.volume), (6...24).contains(o.audioNoiseReduction) else {
-                throw StudioError.message("Invalid audio settings.")
+            guard o.volume.isFinite else { throw StudioError.message("Audio gain must be finite.") }
+            if recipe.engine != "Apple" {
+                guard (0...2).contains(o.channels), (64...320).contains(o.audioBitrate),
+                      (-24...12).contains(o.volume), (6...24).contains(o.audioNoiseReduction) else {
+                    throw StudioError.message("Invalid FFmpeg audio settings.")
+                }
             }
             if o.audioDenoise { append(.reduceNoise(decibels: o.audioNoiseReduction), to: &audio) }
             if o.normalize { append(.normalize, to: &audio) }

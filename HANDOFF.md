@@ -1,10 +1,12 @@
 # Local Cut — rebuild handoff
 
-## Current checkpoint · Build 31.7
+## Current checkpoint · Build 32.12 direct native execution
 
-Automated candidate `770fd08ba844d6913e2155da35e49df4788bddff` passed [run 51265089021](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/51265089021). [Unsigned ARM64](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/51265089021/artifacts/17635253440) · extracted SHA-256 `43322b9b1f416ee4d26d12ed9641589ed996dd1659b12a618c8b2684c413bcfe`. 183 unit passes, one model skip, 9 UI passes, 4 Release repeats. Start with [device evaluation](docs/BUILD-31.md#physical-evaluation), [commands and Files](docs/CONSOLE-31.md) and [runtime inventory](docs/RUNTIME-31.md). Physical acceptance pending. Check long-clip inspection QoS, generated control ergonomics and decoded output on actual hardware. Keep PR #6 draft with the conflicting rewrite/from-feature-request base unchanged.
+Build 32.12 applies the permanent direct-native framework principle to the Build 32 implementation. It removes several app-owned Apple capability guesses, preserves native framework false/nil/error results in failure reports, lets source-preserve color and valid irregular timestamps reach Apple execution, and withholds publication rather than invoking FFmpeg when no native validator covers an Apple output. See [the audit](docs/NATIVE-EXECUTION-32.md) for code changes and remaining adapter/validation boundaries.
 
-[Architecture Baseline 1.2](docs/ARCHITECTURE-BASELINE-1.2.md) now governs. Read [Build 31](docs/BUILD-31.md) and AGENTS.md. Build 30 passed automation but its physical evaluation was interrupted by the usability failure. Do not restore mandatory engine selection. Apple is the default, with FFmpeg preserved under advanced compatibility. Keep development functionality in Release, including partial experiments. Build 28 remains physically accepted. Preserve Build 18 and v0.2.1 Build 4.
+This is an unverified source candidate. The current Linux workspace has no Swift or Xcode toolchain; no compile, test, CI, IPA, simulator or device result is claimed for Build 32.12. Build 32.11 remains the last automated baseline, Build 28 the latest physically accepted reference, and Build 18 the previous development rollback. Keep PR #6 draft on its existing base, preserve the FFmpeg feature freeze, and continue LCUT-011 independently.
+
+[Architecture Baseline 1.2.1](docs/ARCHITECTURE-BASELINE-1.2.1.md) and root [AGENTS.md](AGENTS.md) govern. Use Xcode 27.2 to qualify the exact Build 32.12 implementation before producing a package. The baseline and Build 32.11 workflow evidence later in this file remain historical; they do not qualify 32.12.
 
 ## Continuing direction · Apple-native processing
 
@@ -351,4 +353,10 @@ Build 32.11 automated qualification passed. Implementation checkpoint `bb2f18d1d
 
 The next checkpoint is physical evaluation of Build 32.11 against Build 28 using `docs/PHYSICAL-ACCEPTANCE-32.md`. No Build 32 physical acceptance is recorded. Physical performance, AirPlay/external display, Core Image effect export and exhaustive sample checks remain owner evaluation items. PR #6 remains draft on its existing base. Build 28 remains the accepted physical reference, Build 18 the development rollback, FFmpeg stays frozen, and LCUT-011 obligations remain open.
 
-Build 32 documentation is in `docs/ARCHITECTURE-BASELINE-1.2.1.md`, `docs/BUILD-32.md`, `docs/CURRENT-STATE.md`, `docs/VALIDATION-ARCHITECTURE-32.md`, `docs/RUNTIME-32.md`, `docs/CONSOLE-32.md`, `docs/DISPLAY-ROUTING-32.md`, `docs/REGRESSION-LEDGER-32.md`, `docs/PHYSICAL-ACCEPTANCE-32.md` and `docs/DEPENDENCY-LEDGER-32.md`. The original Build 31/31.7 records and prior physical records remain historical. Keep FFmpeg feature-frozen. LCUT-011 remains open. No merge, retarget, release, signing change or history rewrite.
+### Build 32.12 — permanent direct native framework execution
+
+Build 32.12 updates root `AGENTS.md`, Architecture Baseline 1.2.1 and this handoff with the owner's permanent direct-execution principle. Source changes remove the cached Apple codec rejection, Apple VFR/color assumptions, arbitrary native bitrate/dimension/stack/parameter ceilings and simulator-only VT suppression. Native AVFoundation, AVAssetReader/Writer, VideoToolbox, Core Image, Vision, Metal, MPS and Core Video failures now preserve actual results and available NSError evidence. Apple jobs without a matching native validator do not publish and do not invoke FFmpeg/FFprobe. The remaining adapter and validation boundaries are in `docs/NATIVE-EXECUTION-32.md`.
+
+Build number is `32.12`. The source is not compiled or tested in this Linux workspace because Swift and Xcode are unavailable. Build 32.11's tests and IPA remain historical and do not qualify this increment. Do not perform physical evaluation until the exact 32.12 commit passes the Xcode 27.2 workflow and its unsigned IPA is verified. Build 28 remains the physical reference, Build 18 the development rollback, PR #6 draft and LCUT-011 obligations open.
+
+Build 32 documentation also includes the direct native execution audit at `docs/NATIVE-EXECUTION-32.md`. The original Build 31/31.7 records and prior physical records remain historical. Keep FFmpeg feature-frozen. LCUT-011 remains open. No merge, retarget, release, signing change or history rewrite.

@@ -2,7 +2,16 @@ import Foundation
 
 /// Separate from Exports. Retain evidence, never failed video bytes.
 struct ProcessingFailure: Codable, Sendable {
+    enum Origin: String, Codable, Sendable {
+        case appleFramework
+        case applicationAdapter
+        case artifactValidation
+        case legacyBackend
+        case processing
+    }
+
     let outcome: String
+    let origin: Origin
     let build: String
     let system: String
     let stage: String
@@ -11,6 +20,7 @@ struct ProcessingFailure: Codable, Sendable {
     let audit: String
     let validation: ArtifactValidationReport?
     let observed: SourceDescriptor?
+    let nativeExecutionFailure: NativeExecutionFailure?
 
     func save() throws -> URL {
         let folder = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,

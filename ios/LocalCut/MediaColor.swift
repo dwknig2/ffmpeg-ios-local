@@ -91,6 +91,7 @@ struct ColorExecution: Codable, Sendable, Equatable {
     static func resolve(source: MediaColor, policy: OutputColorPolicy, backend: RenderJob.Backend,
                         options: FFmpegOptions, hardware: VideoToolboxEvidence? = nil) throws -> Self {
         func reject(_ reason: String) -> StudioError { .message("Color policy: " + reason) }
+        if backend == .apple { return try resolveApple(source: source, policy: policy) }
         guard source.classification != .contradictory else { throw reject("Contradictory source metadata requires correction before export.") }
         guard source.unrecognizedTags.isEmpty else { throw reject("Known source color tags are unsupported; they cannot be interpreted as missing metadata.") }
         let hdr = source.classification == .pq || source.classification == .hlg
@@ -149,6 +150,49 @@ struct ColorExecution: Codable, Sendable, Equatable {
             profile: depth == 10 ? "main10" : nil,
             conversion: source.range.value!.rawValue == outputRange ? nil : "scale=in_range=pc:out_range=tv:in_color_matrix=bt709:out_color_matrix=bt709",
             mastering: nil, contentLight: nil, limitations: ["Decoded-sample fixture qualification; physical-device routing/display qualification remains separate."])
+    }
+
+    /// AVFoundation is the authority for the standard Apple path. Preservation
+    /// requests are passed through with source evidence (including unknowns),
+    /// then output inspection decides whether publication criteria passed. This
+    /// adapter only rejects policies it cannot actually execute; it does not use
+    /// device qualification or historical support as a capability proxy.
+    private static func resolveApple(source: MediaColor, policy: OutputColorPolicy) throws -> Self {
+        let range = source.range.value?.rawValue ?? "unknown"
+        let primaries = source.primaries.value?.rawValue ?? "unknown"
+        let transfer = source.transfer.value?.rawValue ?? "unknown"
+        let matrix = source.matrix.value?.rawValue ?? "unknown"
+        let depth = source.bitDepth.value
+        let pixel = depth == 10 && source.chroma.value == "4:2:0" ? "yuv420p10le" :
+            (depth == 8 && source.chroma.value == "4:2:0" ? "yuv420p" : source.pixelFormat.value ?? "unknown")
+        switch policy {
+        case .preserve:
+            return Self(policy: policy, inputRange: range, pixelFormat: pixel, primaries: primaries,
+                transfer: transfer, matrix: matrix, range: range, profile: nil, conversion: nil,
+                mastering: source.mastering.value, contentLight: source.contentLight.value,
+                limitations: ["AVFoundation receives a source-color preservation request. Output tags, depth and metadata remain subject to native artifact inspection; unknown source evidence is not promoted to verified."])
+        case .sdr709:
+            guard source.classification == .sdr, depth == 8, source.chroma.value == "4:2:0",
+                  source.primaries.value == .bt709, source.transfer.value == .bt709,
+                  source.matrix.value == .bt709, source.range.value == .tv else {
+                throw StudioError.message("Application adapter unavailable: the standard AVFoundation export path has no explicit full/limited-range or color-space conversion operation. The requested Rec.709 conversion is retained; choose source preservation or the experimental native range-conversion writer.")
+            }
+            return Self(policy: policy, inputRange: range, pixelFormat: pixel, primaries: primaries,
+                transfer: transfer, matrix: matrix, range: range, profile: nil, conversion: nil,
+                mastering: nil, contentLight: nil,
+                limitations: ["Input already matches limited-range 8-bit Rec.709; no pixel conversion is requested."])
+        case .interpret709:
+            guard source.classification != .pq, source.classification != .hlg,
+                  source.classification != .contradictory, depth == 8 else {
+                throw StudioError.message("Application precondition: explicit Rec.709 interpretation cannot discard known HDR or 10-bit source evidence.")
+            }
+            return Self(policy: policy, inputRange: range, pixelFormat: pixel, primaries: "bt709",
+                transfer: "bt709", matrix: "bt709", range: range, profile: nil,
+                conversion: "metadata interpretation only", mastering: nil, contentLight: nil,
+                limitations: ["Explicit user interpretation changes output color tags; decoded pixel values are not tone-mapped or range-converted."])
+        case .toneMapPQ1000, .hdrPQ, .hdrHLG:
+            throw StudioError.message("Application adapter unavailable: the standard AVAssetExportSession path does not expose the requested tone-map or explicit Main10 output configuration. Select an implemented native writer operation to attempt it; no Apple capability query was available for this preset policy.")
+        }
     }
 
     func x265Metadata() throws -> String? {

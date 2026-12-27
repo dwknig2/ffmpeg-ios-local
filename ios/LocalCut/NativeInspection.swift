@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreGraphics
 import CoreVideo
 import Foundation
 
@@ -12,8 +13,14 @@ enum NativeInspection {
         guard url.isFileURL else { throw StudioError.message("Expected a local recording.") }
         let revision = try RenderJob.Revision(source: url)
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-        let duration = try await asset.load(.duration)
-        let tracks = try await asset.load(.tracks)
+        let validating = rate != nil || job != nil
+        let stage = validating ? "artifact validation" : "source inspection"
+        let duration: CMTime
+        do { duration = try await asset.load(.duration) }
+        catch { throw NativeExecutionFailure.failed(component: "AVURLAsset", operation: "load(duration)", stage: stage, error: error) }
+        let tracks: [AVAssetTrack]
+        do { tracks = try await asset.load(.tracks) }
+        catch { throw NativeExecutionFailure.failed(component: "AVURLAsset", operation: "load(tracks)", stage: stage, error: error) }
         let video = tracks.filter { $0.mediaType == .video }
         let audio = tracks.filter { $0.mediaType == .audio }
         guard video.count == 1, audio.count <= 1 else {
@@ -21,21 +28,28 @@ enum NativeInspection {
         }
         let selected = video + audio
         let container = try MovieBoxes.inspect(url)
-        let validating = rate != nil || job != nil
         if validating || sampleOnly { try validateContainer(url, container: container) }
         var streams: [SourceDescriptor.Stream] = []
         for (index, track) in selected.enumerated() {
             try Task.checkCancellation()
-            let formats = try await track.load(.formatDescriptions)
+            let formats: [CMFormatDescription]
+            do { formats = try await track.load(.formatDescriptions) }
+            catch { throw NativeExecutionFailure.failed(component: "AVAssetTrack", operation: "load(formatDescriptions)", stage: stage, error: error) }
             guard formats.count == 1, let format = formats.first else {
                 throw StudioError.message("Ambiguous track format.")
             }
-            let scale = try await track.load(.naturalTimeScale)
+            let scale: CMTimeScale
+            do { scale = try await track.load(.naturalTimeScale) }
+            catch { throw NativeExecutionFailure.failed(component: "AVAssetTrack", operation: "load(naturalTimeScale)", stage: stage, error: error) }
             guard scale > 0 else { throw StudioError.message("Missing track clock.") }
-            let trackRange = try await track.load(.timeRange)
+            let trackRange: CMTimeRange
+            do { trackRange = try await track.load(.timeRange) }
+            catch { throw NativeExecutionFailure.failed(component: "AVAssetTrack", operation: "load(timeRange)", stage: stage, error: error) }
             // An empty leading edit is not recorded content. Reading the entire
             // movie can synthesize silence or hold the first picture from zero.
-            let segments = try await track.load(.segments)
+            let segments: [AVAssetTrackSegment]
+            do { segments = try await track.load(.segments) }
+            catch { throw NativeExecutionFailure.failed(component: "AVAssetTrack", operation: "load(segments)", stage: stage, error: error) }
             let media = segments.lazy.filter { !$0.isEmpty }
             guard media.dropFirst().first == nil else {
                 throw StudioError.message("Multiple presentation edits require compatibility inspection.")
@@ -44,7 +58,11 @@ enum NativeInspection {
             guard range.start.isNumeric, range.duration.isNumeric, range.duration > .zero else {
                 throw StudioError.message("Unknown track presentation range.")
             }
-            let transform = track.mediaType == .video ? try await track.load(.preferredTransform) : nil
+            let transform: CGAffineTransform?
+            if track.mediaType == .video {
+                do { transform = try await track.load(.preferredTransform) }
+                catch { throw NativeExecutionFailure.failed(component: "AVAssetTrack", operation: "load(preferredTransform)", stage: stage, error: error) }
+            } else { transform = nil }
             let info = try TrackInfo(format, container: container, transform: transform)
             if sampleOnly {
                 streams.append(SourceDescriptor.Stream(native:info,index:index,trackID:track.trackID,
@@ -131,7 +149,10 @@ enum NativeInspection {
                              progress: @escaping Progress) async throws -> Scan {
         try Task.checkCancellation()
         let started = ProcessInfo.processInfo.systemUptime
-        let reader = try AVAssetReader(asset: asset)
+        let reader: AVAssetReader
+        do { reader = try AVAssetReader(asset: asset) }
+        catch { throw NativeExecutionFailure.failed(component: "AVAssetReader", operation: "init(asset:)", stage: stage, error: error,
+            source: ["codec": info.codec, "pixelFormat": info.pixel.value ?? "unknown"]) }
         let interrupt = Interrupt(reader)
         let video = track.mediaType == .video
         var settings: [String: Any]?
@@ -146,10 +167,28 @@ enum NativeInspection {
         }
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
         output.alwaysCopiesSampleData = false
-        guard reader.canAdd(output) else { throw StudioError.message("Native track reader unavailable.") }
+        let requestedPixelFormat = settings.flatMap { $0[kCVPixelBufferPixelFormatTypeKey as String] }
+            .map { String(describing: $0) } ?? "compressed/default"
+        guard reader.canAdd(output) else {
+            throw NativeExecutionFailure.rejected(component: "AVAssetReader", operation: "canAdd(track output)",
+                stage: stage, result: "returned false; AVAssetReader.canAdd does not provide NSError",
+                requested: ["mediaType": video ? "video" : "audio", "decoded": String(decoded),
+                            "pixelFormat": requestedPixelFormat],
+                source: ["codec": info.codec, "dimensions": "\(info.width.value.map(String.init) ?? "unknown")x\(info.height.value.map(String.init) ?? "unknown")",
+                         "pixelFormat": info.pixel.value ?? "unknown"])
+        }
         reader.add(output)
         if range.start > .zero { reader.timeRange = range }
-        guard reader.startReading() else { throw reader.error ?? StudioError.message("Cannot start native reader.") }
+        guard reader.startReading() else {
+            if let error = reader.error {
+                throw NativeExecutionFailure.failed(component: "AVAssetReader", operation: "startReading()", stage: stage,
+                    error: error, requested: ["mediaType": video ? "video" : "audio", "decoded": String(decoded)],
+                    source: ["codec": info.codec, "pixelFormat": info.pixel.value ?? "unknown"])
+            }
+            throw NativeExecutionFailure.rejected(component: "AVAssetReader", operation: "startReading()", stage: stage,
+                result: "returned false; reader.error is nil", requested: ["mediaType": video ? "video" : "audio", "decoded": String(decoded)],
+                source: ["codec": info.codec, "pixelFormat": info.pixel.value ?? "unknown"])
+        }
         return try await withTaskCancellationHandler {
             defer { if reader.status == .reading { reader.cancelReading() } }
             var result = Scan(timing: CadenceEvidence(scope: decoded ? .decodedWholeStream : .compressedWholeStream))
@@ -160,7 +199,12 @@ enum NativeInspection {
                 let more: Bool = try autoreleasepool {
                     guard let sample = output.copyNextSampleBuffer() else { return false }
                     if CMSampleBufferGetNumSamples(sample) == 0 { return true }
-                    guard CMSampleBufferDataIsReady(sample) else { throw StudioError.message("Sample data unavailable.") }
+                    guard CMSampleBufferDataIsReady(sample) else {
+                        throw NativeExecutionFailure.rejected(component: "Core Media", operation: "CMSampleBufferDataIsReady",
+                            stage: stage, result: "returned false for a sample buffer; this API provides no NSError",
+                            requested: ["mediaType": video ? "video" : "audio", "decoded": String(decoded)],
+                            source: ["codec": info.codec, "pixelFormat": info.pixel.value ?? "unknown"])
+                    }
                     if validating {
                         try validatePayload(sample, decoded: decoded, video: video, info: info, main10: main10)
                     }
@@ -264,7 +308,15 @@ enum NativeInspection {
             }
             try Task.checkCancellation()
             guard reader.status == .completed, result.timing.count > 0 else {
-                throw reader.error ?? StudioError.message("Incomplete native scan.")
+                if let error = reader.error {
+                    throw NativeExecutionFailure.failed(component: "AVAssetReader", operation: "copyNextSampleBuffer()", stage: stage,
+                        error: error, requested: ["mediaType": video ? "video" : "audio", "decoded": String(decoded)],
+                        source: ["codec": info.codec, "pixelFormat": info.pixel.value ?? "unknown"])
+                }
+                throw NativeExecutionFailure.rejected(component: "AVAssetReader", operation: "copyNextSampleBuffer()", stage: stage,
+                    result: "ended with status \(reader.status.rawValue) after \(result.timing.count) samples; reader.error is nil",
+                    requested: ["mediaType": video ? "video" : "audio", "decoded": String(decoded)],
+                    source: ["codec": info.codec, "pixelFormat": info.pixel.value ?? "unknown"])
             }
             result.elapsed = ProcessInfo.processInfo.systemUptime - started
             await progress(1)

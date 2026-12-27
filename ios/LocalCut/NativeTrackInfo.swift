@@ -97,7 +97,11 @@ extension NativeInspection {
             switch fourCC(subtype) {
             case "avc1","avc3": codec = "h264"
             case "hvc1","hev1": codec = "hevc"
-            default: throw StudioError.message("Native inspection supports AVC and HEVC video.")
+            // Preserve the framework's actual subtype. AVAssetReader decides
+            // whether it can decode it; this inspector must not make a second
+            // codec capability list. Profile/depth stay unknown unless the
+            // sample entry below provides evidence this adapter understands.
+            default: codec = fourCC(subtype)
             }
             let size = CMVideoFormatDescriptionGetDimensions(format)
             if size.width > 0 { width = .observed(Int(size.width)) }
@@ -125,8 +129,8 @@ extension NativeInspection {
                 }
             }
             let atoms = ext[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms] as? [String:Data]
-            let key = codec == "hevc" ? "hvcC" : "avcC"
-            let config = container.config ?? atoms?[key].map { Array($0.prefix(32)) } ?? []
+            let key: String? = codec == "hevc" ? "hvcC" : (codec == "h264" ? "avcC" : nil)
+            let config = container.config ?? key.flatMap { atoms?[$0].map { Array($0.prefix(32)) } } ?? []
             if codec == "hevc", config.count >= 19, config[0] == 1 {
                 if config.count >= 23 { nalLength = Int(config[21] & 3) + 1 }
                 let id = config[1] & 31

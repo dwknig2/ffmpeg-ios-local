@@ -41,7 +41,7 @@ struct AudioPanel: View {
                 Text(title)
                 Spacer()
                 TextField(title,value:Binding(get:{value.wrappedValue},set:{ n in
-                    if n.isFinite && abs(n) <= 1000000 { value.wrappedValue = n }
+                    if n.isFinite { value.wrappedValue = n }
                 }),format:.number).textFieldStyle(.roundedBorder).frame(width:104)
                     .multilineTextAlignment(.trailing).monospacedDigit()
             }
@@ -51,8 +51,8 @@ struct AudioPanel: View {
 
     private var nativeGainBinding: Binding<Double> {
         Binding(
-            get: { min(0, max(-24, project.ffmpeg.volume)) },
-            set: { project.ffmpeg.volume = min(0, $0) }
+            get: { project.ffmpeg.volume },
+            set: { if $0.isFinite { project.ffmpeg.volume = $0 } }
         )
     }
 }

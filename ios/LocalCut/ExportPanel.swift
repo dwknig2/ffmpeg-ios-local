@@ -66,7 +66,8 @@ struct ExportPanel: View {
                 let native = NativeArtifactValidator.supports(source: source, engine: project.exportEngine, codec: project.codec)
                 let candidate = native && project.codec == "HEVC" && HEVCQualification.matches(source) && project.profile.rate == nil
                 Text(candidate ? "Qualified · " + HEVCQualification.provider :
-                    native ? "Output validation uses Apple frameworks." : "Compatibility validation uses FFprobe and FFmpeg.")
+                    native ? "Output validation uses Apple frameworks." :
+                    project.exportEngine == "Apple" ? "Native validation coverage is incomplete; an attempted Apple output will remain unpublished." : "Compatibility validation uses FFprobe and FFmpeg.")
                     .font(.caption)
             }
             Button("Check export plan") {
@@ -216,7 +217,7 @@ private struct ExportSettings: View {
                 Text(title)
                 Spacer()
                 TextField(title,value:Binding(get:{value.wrappedValue},set:{ number in
-                    if number.isFinite && abs(number) <= 1000000 { value.wrappedValue = number }
+                    if number.isFinite { value.wrappedValue = number }
                 }),format:.number).textFieldStyle(.roundedBorder).frame(width:112).multilineTextAlignment(.trailing)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)

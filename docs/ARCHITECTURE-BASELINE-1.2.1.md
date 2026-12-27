@@ -12,7 +12,19 @@ Preserve originals, project state, prior successful outputs, exclusive publicati
 
 Keep one editing project, portable versioned recipe, ordered operation graph, dependency planner, execution job and export path. SwiftUI, the runtime operation browser, console, Files recipes, assistant proposals and automation are clients of the same model. Apple-native processing is the default. FFmpeg remains available through advanced compatibility controls under its feature freeze.
 
-Discover framework metadata at runtime. Use typed adapters where the framework does not provide safe generic invocation. Keep discovered, implemented, executable, experimentally tried, simulator tested, device checked and physically accepted states distinct. A discovered filter name alone does not make its adapter available.
+Discover framework metadata at runtime. Use typed adapters where the framework does not provide safe generic invocation. Keep discovered, implemented, executable, experimentally tried, simulator tested, device checked and physically accepted states distinct. Maturity is descriptive and does not prevent an executable experiment. A discovered filter name alone does not make its adapter available.
+
+## Direct native framework execution — permanent principle
+
+Apple frameworks are the capability authority. Application code provides thin adapters for resource ownership, configuration translation, buffer handling, timing, lifecycle, cancellation and diagnostics. Do not maintain a parallel application-defined model of presumed AVFoundation, AVAssetReader, AVAssetWriter, VideoToolbox, Core Image, Vision, Metal or MPS capability when the framework can answer at execution time.
+
+Ask the framework at the execution point through its actual APIs, including `canApply`, `canAdd`, supported-property and revision queries, and session creation. Let structurally valid experimental settings reach those APIs. Historical tests, qualification labels, preferred settings and hand-maintained source/codec lists cannot independently reject an operation. Cached results may suggest defaults, but they do not authorize or prohibit a later job.
+
+Keep actual API preconditions, valid parameter types, representable clocks and dimensions, resource safety, cancellation, source integrity and transactional publication. Identify a missing application adapter as such; do not describe it as a native framework limitation. When a native query returns false or nil without NSError, retain that exact result and state that the API supplied no NSError. Do not invent an explanation.
+
+Native failures carry component, operation, stage, result, NSError domain/code/localized description/underlying chain, relevant non-sensitive `userInfo`, requested settings, actual resolved settings only when available, and source/destination format evidence. Keep the failed request intact for adjustment and retry. Avoid generic messages that discard framework evidence.
+
+Output validation remains a data-integrity boundary, not a capability oracle. A validation-coverage gap may prevent staging from publication after an experiment, but it must not silently select another engine or invoke FFprobe/FFmpeg for an Apple job. The report must name the missing native validation adapter and the evidence not established.
 
 Store requested and resolved settings separately. Keep value origins. Park backend-specific settings when switching engines and restore them when switching back. Preserve compatible explicit choices. Resolve routine inferred values automatically. Group consequential changes into one review. Do not make users visit unrelated panels to repair a dependency.
 
@@ -22,7 +34,7 @@ Editing state can be incomplete, incompatible, experimental, imported or tempora
 
 Editing checks remain inexpensive and local. They check representable values, finite numbers, types and graph shape. They do not scan the source, probe an encoder or run a complete execution plan on a slider update, panel render, menu visit or recipe save.
 
-Preview checks only the selected region and operation adapters. Results identify approximation and remain cancellable. Execution rebuilds the graph and resolves hardware, codec, timing, color, audio and resources against current source revision and selection generation. Hard API failures are actionable at the requested action. A loaded but conflicting draft remains editable, and an explicit export attempt returns the plan reason.
+Preview checks only the selected region and operation adapters. Results identify approximation and remain cancellable. Execution rebuilds the graph and resolves adapter dependencies against current source revision and selection generation. It asks native frameworks about capabilities at the operation point instead of treating an application capability table as the framework's answer. Hard API failures are actionable at the requested action. A loaded but conflicting draft remains editable, and an explicit export attempt returns either the exact native result or a named application adapter precondition.
 
 ## Source intent and color
 
@@ -36,7 +48,7 @@ Cache source evidence by source identity, revision and selection generation. Inv
 
 Validation is independent of editing. Quick checks prove a nonempty completed output, core stream information, expected geometry and duration, selected sample decodes and digest. Standard checks verify requested characteristics and applicable output decode and timing. Exhaustive adds full output decode, detailed timeline and requested comparisons or measurements. Record requested depth, actual depth, each check, duration, omissions and reason. Do not call a sample check exhaustive.
 
-Apple-native inspection and validation own supported native exports. Do not invoke FFprobe or FFmpeg in that path. Existing legacy checks remain for compatibility jobs outside native scope. Report the chosen inspector, decoder, filter adapters, encoder, validator and fallback decisions.
+Apple-native inspection and validation own Apple exports. Do not invoke FFprobe or FFmpeg in that path. If native validation coverage is not implemented for a requested output, record the gap and withhold publication without a compatibility fallback. Existing legacy checks remain for FFmpeg compatibility jobs outside native scope. Report the chosen inspector, decoder, filter adapters, encoder and validator.
 
 Keep staging job owned on the destination filesystem. Verify cancellation, ownership, source revision and selection generation immediately before an exclusive atomic publication. Keep earlier completed exports when a later attempt fails. Failed output does not appear as a completed result. Keep per-stage progress and measured cost. Let the owner recheck a published file without encoding it again.
 
@@ -59,6 +71,12 @@ Keep the command console structured, bounded and synchronized with the editor. M
 ## Delivery policy
 
 Use independently recoverable commits and the existing Xcode 27.2 iOS 27 workflow. Verify simulator results, Release interface use, ARM64 package, scenes, embedded frameworks, deployment minimum and archive/IPA hashes. Simulator evidence does not establish physical routing, speed, thermal or HDR behavior. Keep PR #6 draft, its current base and historical rollback points. No signing, entitlement, merge, public release or history changes. Keep LCUT-011 licensing and corresponding-source evidence open.
+
+## Build 32.12 direct-native execution remediation
+
+The permanent execution principle is now in root [AGENTS.md](../AGENTS.md). Build 32.12 removes several application-side Apple capability guesses, routes unsupported native validator coverage to a structured failed validation without invoking FFmpeg, and persists native error evidence in failed-job reports. It also removes arbitrary Core Image numeric/radius and effect-stack caps, permits Apple's adapter to receive source-preserve timing/color requests, and removes simulator-only suppression of the VideoToolbox query. See [the native execution audit](NATIVE-EXECUTION-32.md) for the exact changes, application adapter boundaries and remaining coverage gaps.
+
+Build 32.12 is an unverified development candidate. This Linux workspace has no Swift or Xcode toolchain, so no compile, test, IPA, CI or physical qualification is claimed. The preceding Build 32.11 evidence below remains historical and is not evidence for 32.12.
 
 ## Build 32.11 automated checkpoint
 

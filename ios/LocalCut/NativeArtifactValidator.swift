@@ -20,7 +20,8 @@ struct NativeArtifactValidator: ArtifactValidating {
                          color: ColorExecution? = nil, removingAudio: Bool = false) -> Bool {
         guard engine == "Apple", ["H.264","HEVC"].contains(codec),
               let source, source.isNative, let v = source.video,
-              ["h264","hevc"].contains(v.codec.value ?? ""), v.bitDepth.value == 8,
+              ["h264","hevc"].contains(v.codec.value ?? ""), [8,10].contains(v.bitDepth.value ?? 0),
+              v.color.chroma.value == "4:2:0",
               v.sideData.value == nil, v.decoded?.firstPTS == 0,
               removingAudio || source.audio == nil || source.audio?.codec.value == "aac" else { return false }
         // A resolved output contract can be validated natively even when source
@@ -28,8 +29,10 @@ struct NativeArtifactValidator: ArtifactValidating {
         // explicit interpretation is represented by ColorExecution and checked
         // against the actual output below.
         if let color {
-            return color.pixelFormat == "yuv420p" && color.primaries == "bt709" &&
-                color.transfer == "bt709" && color.matrix == "bt709" && ["pc", "tv"].contains(color.range)
+            return ["yuv420p", "yuv420p10le"].contains(color.pixelFormat) &&
+                ["bt709", "bt2020", "smpte432"].contains(color.primaries) &&
+                ["bt709", "smpte2084", "arib-std-b67", "linear", "iec61966-2-1"].contains(color.transfer) &&
+                ["bt709", "bt2020nc", "bt2020c"].contains(color.matrix) && ["pc", "tv"].contains(color.range)
         }
         // A coarse query without a resolved output policy cannot infer a color
         // conversion. It only recognizes directly tagged Rec.709 inputs.
@@ -135,7 +138,11 @@ struct NativeArtifactValidator: ArtifactValidating {
         }
         let tags = video.decodedColor
         var expectedTags = ["primaries": "bt709", "transfer": "bt709", "matrix": "bt709"]
-        var expectedFormat = policy.color?.range == "pc" ? "420f" : "420v"
+        let tenBit = policy.color?.pixelFormat == "yuv420p10le"
+        let fullRange = policy.color?.range == "pc"
+        var expectedFormat = NativeInspection.fourCC(tenBit
+            ? (fullRange ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+            : (fullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange))
         if let mode = job.recipe.writerTrial?.experiment {
             expectedTags = mode.tags
             expectedFormat = NativeInspection.fourCC(mode.outputFormat)
@@ -143,8 +150,9 @@ struct NativeArtifactValidator: ArtifactValidating {
         let observed = tags == expectedTags
         report.record("decoded format", observed && video.decodedPixelFormat == expectedFormat && video.sideData.value == nil
             ? .passed : .indeterminate, required: true, "Expected \(expectedFormat) \(expectedTags), got \(video.decodedPixelFormat ?? "unknown") \(tags ?? [:])")
-        report.record("display transform", video.displayTransform == [1,0,0,1,0,0] ? .passed : .failed,
-            required: true, "Output pixels must have identity display transform")
+        let expectedTransform = job.recipe.writerTrial == nil ? [1,0,0,1,0,0] : (source.video?.displayTransform ?? [1,0,0,1,0,0])
+        report.record("display transform", video.displayTransform == expectedTransform ? .passed : .failed,
+            required: true, "Expected the transform applied by the selected native writer adapter")
         report.record("audio presence", (job.removesAudio || source.audio == nil) == (output.audio == nil) ? .passed : .failed,
             required: true, "Match requested audio presence")
         if let audio = output.audio {

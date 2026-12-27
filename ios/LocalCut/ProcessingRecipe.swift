@@ -75,9 +75,9 @@ struct ProcessingRecipe: Codable, Sendable, Equatable {
         guard [1,2].contains(value.version ?? 1) else { throw StudioError.message("Unsupported recipe version.") }
         value.version = 2
         let steps = value.effects ?? []
-        guard steps.count <= 24, Set(steps.map(\.id)).count == steps.count,
+        guard Set(steps.map(\.id)).count == steps.count,
               value.writer == nil || value.exportEngine == "Apple" else {
-            throw StudioError.message("Expect at most 24 unique steps and a native writer only on Apple.")
+            throw StudioError.message("Effect identifiers must be unique and a native writer can only be attached to Apple execution.")
         }
         return value
     }

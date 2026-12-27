@@ -146,9 +146,8 @@ struct RestorationChoice {
         copy.development = development
         let recipe = RenderJob.Recipe(project:copy)
         let plan = try evidence.plan(recipe)
-        guard plan.target == .apple, NativeArtifactValidator.supports(source:evidence.source,engine:"Apple",
-                  codec:recipe.codec, removingAudio:development != nil) else {
-            throw StudioError.message("This proposal needs native validation. Choose a supported limited Rec.709 AVC original.")
+        guard plan.target == .apple else {
+            throw StudioError.message("This proposal is configured for Apple execution. Keep the proposal editable and resolve the backend at execution.")
         }
         return plan
     }

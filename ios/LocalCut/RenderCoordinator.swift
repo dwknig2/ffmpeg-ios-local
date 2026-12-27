@@ -30,6 +30,7 @@ final class RenderCoordinator {
     private(set) var completedArtifact: RenderArtifact?
     private(set) var lastReportURL: URL?
     @ObservationIgnored private var validationFailure: ArtifactValidationError?
+    @ObservationIgnored private var lastNativeExecutionFailure: NativeExecutionFailure?
     enum TerminalOutcome: Equatable { case published, failed, cancelled }
     private(set) var lastOutcome: TerminalOutcome?
     @ObservationIgnored private let validator: any ArtifactValidating
@@ -93,6 +94,7 @@ final class RenderCoordinator {
             activeJob = job
             lastReportURL = nil
             validationFailure = nil
+            lastNativeExecutionFailure = nil
             cancellationRequested = false
             stage = .staging
             progress = 0
@@ -129,6 +131,7 @@ final class RenderCoordinator {
     private func run(_ job: RenderJob, trace: RenderTrace) async -> URL? {
         trace.measure(job)
         let output: URL?
+        var nativeExecutionFailure: NativeExecutionFailure?
         do {
             try trace.begin(.staging)
             await Self.recovery.value
@@ -149,11 +152,14 @@ final class RenderCoordinator {
                     throw StudioError.message("Apple export requires the original recording.")
                 }
                 output = await exportWithApple(asset: asset, job: resolved)
+                nativeExecutionFailure = lastNativeExecutionFailure
             case .metal, .mps, .coreML:
-                throw StudioError.message("The selected backend has no qualified executor.")
+                throw StudioError.message("No application execution adapter is registered for \(plan.target.rawValue).")
             }
         } catch {
             if error is CancellationError { cancellationRequested = true }
+            nativeExecutionFailure = error as? NativeExecutionFailure
+            if nativeExecutionFailure != nil { lastNativeExecutionFailure = nativeExecutionFailure }
             if job.backend == .ffmpeg && job.recipe.options.useCustom && !cancellationRequested {
                 result = nil
                 status = "FFmpeg failed: " + error.localizedDescription
@@ -164,10 +170,18 @@ final class RenderCoordinator {
         }
         // Do not release ownership or permit a retry until cleanup completes.
         if output == nil, !cancellationRequested, !Task.isCancelled {
-            let evidence = ProcessingFailure(outcome: "failed", build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
+            let origin: ProcessingFailure.Origin
+            if nativeExecutionFailure != nil || lastNativeExecutionFailure != nil { origin = .appleFramework }
+            else if validationFailure != nil { origin = .artifactValidation }
+            else if job.backend == .apple { origin = .applicationAdapter }
+            else if job.backend == .ffmpeg { origin = .legacyBackend }
+            else { origin = .processing }
+            let evidence = ProcessingFailure(outcome: "failed", origin: origin,
+                build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
                 system: ProcessInfo.processInfo.operatingSystemVersionString, stage: stage.rawValue,
                 message: status, job: activeJob ?? job, audit: HEVCQualification.audit,
-                validation: validationFailure?.report, observed: validationFailure?.observed)
+                validation: validationFailure?.report, observed: validationFailure?.observed,
+                nativeExecutionFailure: nativeExecutionFailure ?? lastNativeExecutionFailure)
             do {
                 lastReportURL = try await Task.detached(priority: .utility) { try evidence.save() }.value
             } catch {
@@ -297,13 +311,40 @@ final class RenderCoordinator {
                 return job.destination
             }
             let preset = AppleExport.preset(recipe.codec)
-            let compatible = try await AppleExport.available(recipe.codec, for: asset)
+            let sourceVideo = job.descriptor?.video
+            let sourceFormat = ["codec": sourceVideo?.codec.value ?? "unknown",
+                "dimensions": "\(sourceVideo?.width.value.map { String($0) } ?? "unknown")x\(sourceVideo?.height.value.map { String($0) } ?? "unknown")",
+                "pixelFormat": sourceVideo?.pixelFormat.value ?? "unknown",
+                "bitDepth": sourceVideo?.bitDepth.value.map { String($0) } ?? "unknown",
+                "range": sourceVideo?.range.value ?? "unknown",
+                "primaries": sourceVideo?.primaries.value ?? "unknown",
+                "transfer": sourceVideo?.transfer.value ?? "unknown",
+                "matrix": sourceVideo?.matrix.value ?? "unknown"]
+            let requestedSettings = ["preset": preset, "codec": recipe.codec, "container": "MP4"]
+            let compatible: Bool
+            do { compatible = try await AppleExport.available(recipe.codec, for: asset) }
+            catch {
+                if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                throw NativeExecutionFailure.failed(component: "AVAssetExportSession",
+                    operation: "determineCompatibility(ofExportPreset:with:outputFileType:)",
+                    stage: "writer capability", error: error,
+                    requested: requestedSettings,
+                    source: sourceFormat, destination: ["container": "MP4", "codec": recipe.codec, "preset": preset])
+            }
             try checkOwnership(job)
             guard compatible else {
-                throw StudioError.message("This encoder preset is unavailable for the source. Try H.264.")
+                throw NativeExecutionFailure.rejected(component: "AVAssetExportSession",
+                    operation: "determineCompatibility(ofExportPreset:with:outputFileType:)",
+                    stage: "writer capability", result: "returned false; the compatibility query provides no NSError",
+                    requested: requestedSettings,
+                    source: sourceFormat, destination: ["container": "MP4", "codec": recipe.codec, "preset": preset])
             }
             guard let session = AVAssetExportSession(asset: asset, presetName: preset) else {
-                throw StudioError.message("Could not create export session.")
+                throw NativeExecutionFailure.rejected(component: "AVAssetExportSession",
+                    operation: "init(asset:presetName:)", stage: "writer creation",
+                    result: "returned nil; initializer provides no NSError",
+                    requested: requestedSettings,
+                    source: sourceFormat, destination: ["container": "MP4", "codec": recipe.codec, "preset": preset])
             }
             exporter = session
             guard let plan = job.executionPlan, plan.target == .apple else { throw StudioError.message("Missing Apple execution plan.") }
@@ -312,7 +353,11 @@ final class RenderCoordinator {
             if let rate = job.policy?.appleRate, let scale = Int32(exactly: rate.numerator) {
                 composition.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
                 composition.frameDuration = CMTime(value: rate.denominator, timescale: scale)
-            } else if job.policy?.timing == .preserve, let track = try await asset.loadTracks(withMediaType:.video).first {
+            } else if job.policy?.timing == .preserve {
+                let tracks: [AVAssetTrack]
+                do { tracks = try await asset.loadTracks(withMediaType:.video) }
+                catch { throw NativeExecutionFailure.failed(component: "AVAsset", operation: "loadTracks(withMediaType:video)", stage: "composition timing setup", error: error) }
+                guard let track = tracks.first else { throw StudioError.message("Application adapter precondition: source video track is absent.") }
                 composition.sourceTrackIDForFrameTiming = track.trackID
             } else { throw StudioError.message("No source track or explicit output clock.") }
             if cancellationRequested { throw CancellationError() }
@@ -360,10 +405,21 @@ final class RenderCoordinator {
             case .cancelled:
                 throw CancellationError()
             default:
-                throw session.error ?? StudioError.message("Export did not complete.")
+                if let error = session.error {
+                    throw NativeExecutionFailure.failed(component: "AVAssetExportSession",
+                        operation: "exportAsynchronously()", stage: "encoding", error: error,
+                        requested: requestedSettings,
+                        source: sourceFormat, destination: ["container": "MP4", "codec": recipe.codec, "preset": preset])
+                }
+                throw NativeExecutionFailure.rejected(component: "AVAssetExportSession",
+                    operation: "exportAsynchronously()", stage: "encoding",
+                    result: "ended with status \(session.status.rawValue); session.error is nil",
+                    requested: requestedSettings,
+                    source: sourceFormat, destination: ["container": "MP4", "codec": recipe.codec, "preset": preset])
             }
         } catch {
             if error is CancellationError { cancellationRequested = true }
+            lastNativeExecutionFailure = error as? NativeExecutionFailure
             status = cancellationRequested || error is CancellationError
                 ? "Export cancelled."
                 : "Export failed: \(error.localizedDescription)"
@@ -418,12 +474,15 @@ final class RenderCoordinator {
     }
 
     static func nativeAudioMix(asset: AVAsset, gainDB: Double) async throws -> AVMutableAudioMix? {
-        let clampedGain = min(0, max(-24, gainDB.isFinite ? gainDB : 0))
-        guard clampedGain < 0 else { return nil }
-        let tracks = try await asset.loadTracks(withMediaType: .audio)
+        guard gainDB.isFinite else { throw StudioError.message("Application precondition: native audio gain must be finite.") }
+        guard gainDB <= 0 else { throw StudioError.message("Application adapter unavailable: AVAudioMix gain reduction is implemented; amplification is not. The requested gain is retained.") }
+        guard gainDB < 0 else { return nil }
+        let tracks: [AVAssetTrack]
+        do { tracks = try await asset.loadTracks(withMediaType: .audio) }
+        catch { throw NativeExecutionFailure.failed(component: "AVAsset", operation: "loadTracks(withMediaType:audio)", stage: "audio mix setup", error: error) }
         guard let track = tracks.first else { return nil }
         let parameters = AVMutableAudioMixInputParameters(track: track)
-        parameters.setVolume(Float(pow(10, clampedGain / 20)), at: .zero)
+        parameters.setVolume(Float(pow(10, gainDB / 20)), at: .zero)
         let mix = AVMutableAudioMix()
         mix.inputParameters = [parameters]
         return mix

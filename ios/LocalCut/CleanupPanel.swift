@@ -52,7 +52,7 @@ struct CleanupPanel: View {
                 Text(title)
                 Spacer()
                 TextField(title,value:Binding(get:{value.wrappedValue},set:{ n in
-                    if n.isFinite && abs(n) <= 1000000 { value.wrappedValue = n }
+                    if n.isFinite { value.wrappedValue = n }
                 }),format:.number).textFieldStyle(.roundedBorder).frame(width:104)
                     .multilineTextAlignment(.trailing).monospacedDigit()
             }

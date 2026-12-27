@@ -33,7 +33,7 @@ enum ColorTrial: String, Codable, Sendable, CaseIterable {
         let requiredTransfer = self == .tone ? "smpte2084" : tags["transfer"]!
         guard matches(source), recipe.options.colorPolicy == policy, recipe.codec == codec,
               recipe.timingPolicy == .preserve else {
-            throw StudioError.message("Unqualified input or output policy for " + rawValue + ". Use " + (inputTen ? "limited Main10 HEVC" : "full-range 8-bit AVC") + " with " + (requiredTransfer) + ", no supplemental metadata and original timing.")
+            throw StudioError.message("Application adapter precondition for \(rawValue): this experimental pixel path is currently parameterized for \(inputTen ? "limited 10-bit 4:2:0" : "full-range 8-bit 4:2:0") input, \(requiredTransfer) transfer where applicable, no supplemental metadata, and preserved timing. Framework capability was not queried for this mismatched input; the recipe is retained.")
         }
         return ColorExecution(policy: policy, inputRange: inputTen ? "tv" : "pc",
             pixelFormat: outputTen ? "yuv420p10le" : "yuv420p", primaries: tags["primaries"]!,

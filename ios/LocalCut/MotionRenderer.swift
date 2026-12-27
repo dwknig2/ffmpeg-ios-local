@@ -11,11 +11,7 @@ enum MotionMethod: String, Codable, CaseIterable, Sendable {
     case adaptive = "Adaptive block motion"
 
     static var capabilities: String {
-        #if targetEnvironment(simulator)
-        let vt = false
-        #else
         let vt = VTFrameRateConversionConfiguration.isSupported
-        #endif
         let gpu = MTLCreateSystemDefaultDevice()
         let mps = gpu.map { MPSSupportsMTLDevice($0) } ?? false
         return "VT frame conversion: \(vt ? "available" : "unavailable") · Vision flow revisions: \(VNGenerateOpticalFlowRequest.supportedRevisions.count) · Metal: \(gpu?.name ?? "unavailable") · MPS: \(mps). Format and session support checked at execution."
@@ -30,9 +26,9 @@ struct MotionSettings: Codable, Equatable, Sendable {
     var occlusionLimit:Int?
 
     func validate() throws {
-        guard (25...500).contains(gapMS), (1...255).contains(cutLimit ?? 58),
+        guard gapMS > 0, (0...255).contains(cutLimit ?? 58),
               (0...100).contains(confidencePercent ?? 35), (0...255).contains(occlusionLimit ?? 36) else {
-            throw StudioError.message("Motion needs a 25–500 ms gap, 1–255 cut, 0–100% confidence and 0–255 occlusion threshold.")
+            throw StudioError.message("Motion gap must be positive; cut and occlusion thresholds use 0–255 and confidence uses 0–100%.")
         }
     }
 }
@@ -77,8 +73,11 @@ final class MotionRenderer {
             kCVPixelBufferHeightKey as String: height, kCVPixelBufferPixelFormatTypeKey as String: format,
             kCVPixelBufferMetalCompatibilityKey as String: true, kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String:Any]]
         var buffers: CVPixelBufferPool?
-        guard CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &buffers) == kCVReturnSuccess, let buffers else {
-            throw StudioError.message("Cannot create interpolation buffers.")
+        let poolStatus = CVPixelBufferPoolCreate(nil, nil, attrs as CFDictionary, &buffers)
+        guard poolStatus == kCVReturnSuccess, let buffers else {
+            throw NativeExecutionFailure.rejected(component: "Core Video", operation: "CVPixelBufferPoolCreate",
+                stage: "interpolation setup", result: "returned CVReturn \(poolStatus)",
+                requested: ["pixelFormat": NativeInspection.fourCC(format), "width": String(width), "height": String(height)])
         }
         pool = buffers
         manifest = directory?.appendingPathComponent("frames.csv")
@@ -88,19 +87,28 @@ final class MotionRenderer {
             try log?.seekToEnd()
         }
         if settings.method == .toolbox {
-            #if targetEnvironment(simulator)
-            throw StudioError.message("VideoToolbox frame-rate conversion requires a supported physical device.")
-            #else
-            guard VTFrameRateConversionConfiguration.isSupported,
-                  let setup = VTFrameRateConversionConfiguration(frameWidth: width, frameHeight: height,
-                    usePrecomputedFlow: false, qualityPrioritization: .quality, revision: VTFrameRateConversionConfiguration.defaultRevision),
-                  setup.supportedPixelFormats.contains(format) else {
-                throw StudioError.message("VT interpolation unavailable for this device, size or 420v format. Choose Adaptive or Blend explicitly.")
+            guard VTFrameRateConversionConfiguration.isSupported else {
+                throw NativeExecutionFailure.rejected(component: "VideoToolbox", operation: "VTFrameRateConversionConfiguration.isSupported",
+                    stage: "interpolation capability", result: "returned false; the query provides no NSError",
+                    requested: ["width": String(width), "height": String(height), "pixelFormat": NativeInspection.fourCC(format)])
+            }
+            guard let setup = VTFrameRateConversionConfiguration(frameWidth: width, frameHeight: height,
+                usePrecomputedFlow: false, qualityPrioritization: .quality, revision: VTFrameRateConversionConfiguration.defaultRevision) else {
+                throw NativeExecutionFailure.rejected(component: "VideoToolbox", operation: "VTFrameRateConversionConfiguration.init(frameWidth:frameHeight:usePrecomputedFlow:qualityPrioritization:revision:)",
+                    stage: "interpolation configuration", result: "returned nil; initializer provides no NSError",
+                    requested: ["width": String(width), "height": String(height), "pixelFormat": NativeInspection.fourCC(format)])
+            }
+            guard setup.supportedPixelFormats.contains(format) else {
+                throw NativeExecutionFailure.rejected(component: "VideoToolbox", operation: "supportedPixelFormats.contains",
+                    stage: "interpolation configuration", result: "returned false for requested pixel format \(NativeInspection.fourCC(format)); supportedPixelFormats = [\(setup.supportedPixelFormats.map(NativeInspection.fourCC).joined(separator: ","))]",
+                    requested: ["width": String(width), "height": String(height), "pixelFormat": NativeInspection.fourCC(format)])
             }
             let session = VTFrameProcessor()
-            try session.startSession(configuration: setup)
+            do { try session.startSession(configuration: setup) }
+            catch { throw NativeExecutionFailure.failed(component: "VTFrameProcessor", operation: "startSession(configuration:)",
+                stage: "interpolation session", error: error,
+                requested: ["width": String(width), "height": String(height), "pixelFormat": NativeInspection.fourCC(format)]) }
             processor = session
-            #endif
         }
         if settings.method == .vision { metal = try VisionSynthesis(width: width, height: height) }
     }
@@ -147,29 +155,43 @@ final class MotionRenderer {
         guard t.isFinite, t > 0, t < 1 else { throw StudioError.message("Invalid interpolation fraction.") }
         var image: CVPixelBuffer?
         let limit = [kCVPixelBufferPoolAllocationThresholdKey as String: 12] as CFDictionary
+        var poolStatus: CVReturn = kCVReturnWouldExceedAllocationThreshold
         for _ in 0..<200 {
             try Task.checkCancellation()
-            let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limit, &image)
-            if status == kCVReturnSuccess { break }
-            guard status == kCVReturnWouldExceedAllocationThreshold else { break }
+            poolStatus = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil, pool, limit, &image)
+            if poolStatus == kCVReturnSuccess { break }
+            guard poolStatus == kCVReturnWouldExceedAllocationThreshold else { break }
             try await Task.sleep(for: .milliseconds(5))
         }
-        guard let out = image else { throw StudioError.message("Writer retained all interpolation buffers. Try a lower rate or resolution.") }
+        guard let out = image else {
+            throw NativeExecutionFailure.rejected(component: "Core Video", operation: "CVPixelBufferPoolCreatePixelBufferWithAuxAttributes",
+                stage: "frame interpolation buffer allocation", result: "returned CVReturn \(poolStatus) after bounded pool backpressure",
+                requested: ["width": String(CVPixelBufferGetWidth(a)), "height": String(CVPixelBufferGetHeight(a)),
+                            "pixelFormat": NativeInspection.fourCC(CVPixelBufferGetPixelFormatType(a))])
+        }
         CVBufferPropagateAttachments(a, out)
         switch config.method {
         case .toolbox:
-            #if targetEnvironment(simulator)
-            throw StudioError.message("VideoToolbox interpolation is unavailable in the simulator.")
-            #else
             guard let processor, let first = VTFrameProcessorFrame(buffer: a, presentationTimeStamp: left),
                   let next = VTFrameProcessorFrame(buffer: b, presentationTimeStamp: right),
                   let dest = VTFrameProcessorFrame(buffer: out, presentationTimeStamp: target),
                   let params = VTFrameRateConversionParameters(sourceFrame: first, nextFrame: next, opticalFlow: nil,
                     interpolationPhase: [Float(t)], submissionMode: .random, destinationFrames: [dest]) else {
-                throw StudioError.message("VideoToolbox rejected the selected frame pair or phase.")
+                throw NativeExecutionFailure.rejected(component: "VideoToolbox", operation: "VTFrameRateConversionParameters.init",
+                    stage: "frame interpolation", result: "returned nil; frame/parameter initializer provides no NSError",
+                    requested: ["leftPTS": left.seconds.description, "rightPTS": right.seconds.description,
+                                "targetPTS": target.seconds.description, "phase": String(t)],
+                    source: ["pixelFormat": NativeInspection.fourCC(CVPixelBufferGetPixelFormatType(a)),
+                             "dimensions": "\(CVPixelBufferGetWidth(a))x\(CVPixelBufferGetHeight(a))"])
             }
-            let _: any VTFrameProcessorParameters = try await processor.process(parameters: params)
-            #endif
+            do { let _: any VTFrameProcessorParameters = try await processor.process(parameters: params) }
+            catch { throw NativeExecutionFailure.failed(component: "VTFrameProcessor", operation: "process(parameters:)",
+                stage: "frame interpolation", error: error,
+                requested: ["leftPTS": left.seconds.description, "rightPTS": right.seconds.description,
+                            "targetPTS": target.seconds.description, "phase": String(t)],
+                source: ["pixelFormat": NativeInspection.fourCC(CVPixelBufferGetPixelFormatType(a)),
+                         "dimensions": "\(CVPixelBufferGetWidth(a))x\(CVPixelBufferGetHeight(a))"])
+            }
         case .vision:
             guard let metal else { throw StudioError.message("Vision synthesis unavailable.") }
             try await metal.apply(a, b, out, phase: Float(t))

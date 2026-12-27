@@ -16,18 +16,19 @@ enum WriterTrial {
             return nil
         }
 
-        func bitrate(width: Int, height: Int, rate: MediaRatio) throws -> Int {
+        func bitrate(width: Int, height: Int, rate: MediaRatio?) throws -> Int {
             switch self {
             case .copyFullRange: throw StudioError.message("Stream copy has no rate control.")
             case .averageBitrate(let bits), .color(_, let bits):
-                guard (64_000...80_000_000).contains(bits) else { throw StudioError.message("Unsupported target bitrate. Enter 64 to 80000 kbit/s.") }
+                guard bits > 0 else { throw StudioError.message("AVAssetWriter bitrate must be a positive integer number of bits per second.") }
                 return bits
             case .quality(let level):
+                guard let rate else { throw StudioError.message("Quality-derived bitrate needs a known rational output rate. Choose bitrate control or establish output timing.") }
                 // Explicit bits-per-pixel tiers for AVC. No constant-quality promise.
                 let bpp: Double = level == .compact ? 0.08 : (level == .balanced ? 0.2 : 0.5)
                 let target = Double(width) * Double(height) * Double(rate.numerator) * bpp / Double(rate.denominator)
-                guard target.isFinite, target <= 80_000_000 else { throw StudioError.message("Quality exceeds writer budget.") }
-                return max(64_000, Int(target.rounded()))
+                guard target.isFinite, target >= 1, target < Double(Int.max) else { throw StudioError.message("The requested quality-derived bitrate is outside the representable AVAssetWriter setting range.") }
+                return max(1, Int(target.rounded()))
             }
         }
     }
@@ -42,38 +43,44 @@ enum WriterTrial {
             _ = try mode.plan(source, recipe: recipe)
         } else {
             guard recipe.codec == "H.264", recipe.options.colorPolicy == .preserve,
-                  source.video?.codec.value == "h264", source.video?.range.value == "tv",
+                  source.video?.range.value == "tv",
                   source.video?.bitDepth.value == 8, source.video?.decodedPixelFormat == "420v",
                   source.video?.primaries.value == "bt709", source.video?.matrix.value == "bt709",
                   source.video?.transfer.value == "bt709",
                   source.video?.decodedColor == ["primaries":"bt709", "matrix":"bt709", "transfer":"bt709"] else {
-                throw StudioError.message("Writer requires limited AVC Rec.709.")
+                throw StudioError.message("The current native writer adapter requests decoded 8-bit limited-range Rec.709 frames and writes AVC. The source codec is left to AVAssetReader.")
             }
         }
-        guard recipe.engine == "Apple", recipe.options.audio == "Remove",
-              source.isNative, let video = source.video, video.decoded?.firstPTS == 0,
-              video.displayTransform == [1,0,0,1,0,0], let w = video.width.value, let h = video.height.value,
-              w > 0, h > 0, w <= 4096, h <= 4096, let estimate = rate ?? video.averageRate.value,
-              let duration = source.duration.value, recipe.end <= duration + 0.000001 else {
-            throw StudioError.message("Requires an identity transform, qualified source format, known clock and explicit audio removal.")
+        guard recipe.engine == "Apple" else { throw StudioError.message("This writer adapter is registered for Apple execution only.") }
+        guard recipe.options.audio == "Remove" else { throw StudioError.message("The current AVAssetWriter adapter has no audio input adapter; choose audio removal or use the standard Apple export adapter.") }
+        guard source.isNative, let video = source.video else { throw StudioError.message("The current writer adapter requires an Apple-inspected original video track.") }
+        guard video.decoded?.firstPTS == 0 else { throw StudioError.message("The current writer adapter writes source presentation times directly and requires source presentation to begin at zero. The configuration is retained for adjustment.") }
+        guard let w = video.width.value, let h = video.height.value, w > 0, h > 0 else {
+            throw StudioError.message("The current writer adapter needs known source dimensions to construct its pixel-buffer path.")
+        }
+        guard let duration = source.duration.value, recipe.end <= duration + 0.000001 else {
+            throw StudioError.message("The requested range exceeds the measured source duration.")
         }
         if recipe.timingPolicy == .preserve && (recipe.trimStart?.ticks != 0 || abs(recipe.renderDuration(test: test) - duration) > 0.000001) {
             throw StudioError.message("Preservation needs the entire source. Restore full trim and export the selected range, or choose AVC with explicit CFR.")
         }
         if control == .copyFullRange { return nil }
         let size = try dimensions(w,h,recipe:recipe)
-        return try control.bitrate(width:size.0,height:size.1,rate:estimate)
+        return try control.bitrate(width:size.0,height:size.1,rate:rate ?? video.averageRate.value)
     }
 
     static func dimensions(_ width:Int,_ height:Int,recipe:RenderJob.Recipe) throws -> (Int,Int) {
         let w = recipe.options.width
         guard w != 0 else { return (width,height) }
-        guard width > 0, (16...3840).contains(w), w.isMultiple(of:2),
-              recipe.writerTrial?.experiment == nil, recipe.options.scaleFilter == "Lanczos" else {
-            throw StudioError.message("Choose an even AVC Lanczos width from 16–3840.")
+        guard width > 0, w > 0, recipe.writerTrial?.experiment == nil,
+              recipe.options.scaleFilter == "Lanczos" else {
+            throw StudioError.message("The current scaling adapter needs a positive output width and Lanczos selection.")
         }
-        let h = Int((Double(height)*Double(w)/Double(width)/2).rounded())*2
-        guard (16...4096).contains(h) else { throw StudioError.message("Choose a width giving 16–4096 lines.") }
+        let heightValue = (Double(height) * Double(w) / Double(width)).rounded()
+        guard heightValue.isFinite, heightValue >= 1, heightValue < Double(Int.max) else {
+            throw StudioError.message("The aspect-preserving output height is outside the representable pixel-buffer range.")
+        }
+        let h = Int(heightValue)
         return (w,h)
     }
 
@@ -88,7 +95,10 @@ enum WriterTrial {
         let rate = policy.appleRate
         let resolved = try resolve(control, source: source, recipe: job.recipe, rate: rate, test: job.test)
         let asset = AVURLAsset(url: job.source)
-        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+        let tracks: [AVAssetTrack]
+        do { tracks = try await asset.loadTracks(withMediaType: .video) }
+        catch { throw NativeExecutionFailure.failed(component: "AVURLAsset", operation: "loadTracks(withMediaType:video)", stage: "source preparation", error: error) }
+        guard let track = tracks.first else {
             throw StudioError.message("Missing video.")
         }
         if control == .copyFullRange {
@@ -96,15 +106,28 @@ enum WriterTrial {
             return nil
         }
         guard let bps = resolved else { throw StudioError.message("Missing bitrate.") }
-        let reader = try AVAssetReader(asset: asset)
+        let reader: AVAssetReader
+        do { reader = try AVAssetReader(asset: asset) }
+        catch { throw NativeExecutionFailure.failed(component: "AVAssetReader", operation: "init(asset:)", stage: "source decoding setup", error: error,
+            source: ["codec": v.codec.value ?? "unknown", "dimensions": "\(width)x\(height)"]) }
         let frames = AVAssetReaderTrackOutput(track: track, outputSettings: [
             kCVPixelBufferMetalCompatibilityKey as String: true,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
             kCVPixelBufferPixelFormatTypeKey as String: control.experiment?.inputFormat ?? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
         frames.alwaysCopiesSampleData = false
-        guard reader.canAdd(frames) else { throw StudioError.message("Reader cannot decode the selected video format.") }
+        guard reader.canAdd(frames) else {
+            throw NativeExecutionFailure.rejected(component: "AVAssetReader", operation: "canAdd(video output)",
+                stage: "source decoding", result: "returned false; AVAssetReader.canAdd does not provide NSError",
+                requested: ["output": "decoded CVPixelBuffer", "pixelFormat": "\(control.experiment?.inputFormat ?? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)"],
+                source: ["codec": v.codec.value ?? "unknown", "dimensions": "\(width)x\(height)", "pixelFormat": v.pixelFormat.value ?? "unknown"])
+        }
         reader.add(frames)
-        let writer = try AVAssetWriter(outputURL: job.stagedURL, fileType: .mp4)
+        let writer: AVAssetWriter
+        do { writer = try AVAssetWriter(outputURL: job.stagedURL, fileType: .mp4) }
+        catch { throw NativeExecutionFailure.failed(component: "AVAssetWriter", operation: "init(outputURL:fileType:)", stage: "writer creation", error: error,
+            requested: ["container": "MP4", "codec": control.experiment?.codec ?? "H.264"],
+            source: ["codec": v.codec.value ?? "unknown", "dimensions": "\(width)x\(height)"],
+            destination: ["container": "MP4", "codec": control.experiment?.codec ?? "H.264"]) }
         writer.movieTimeScale = 1_000_000
         if control.experiment == .full {
             guard let rate, v.decoded?.minimumDelta == v.decoded?.maximumDelta else {
@@ -126,13 +149,21 @@ enum WriterTrial {
                 AVVideoProfileLevelKey: kVTProfileLevel_H264_High_AutoLevel as String,
                 AVVideoAverageBitRateKey: bps, AVVideoAllowFrameReorderingKey: job.recipe.allowReordering ?? false]
         ]
+        control.experiment?.configure(&settings, bitrate: bps)
         if let interval = job.recipe.keyInterval, var compression = settings[AVVideoCompressionPropertiesKey] as? [String:Any] {
             compression[AVVideoMaxKeyFrameIntervalKey] = interval
             settings[AVVideoCompressionPropertiesKey] = compression
         }
-        control.experiment?.configure(&settings, bitrate: bps)
+        let requestedSettings = ["codec": control.experiment?.codec ?? "H.264",
+            "profile": control.experiment?.outputTen == true ? kVTProfileLevel_HEVC_Main10_AutoLevel as String : kVTProfileLevel_H264_High_AutoLevel as String,
+            "width": String(size.0), "height": String(size.1), "bitrate": String(bps),
+            "frameReordering": String(job.recipe.allowReordering ?? false)]
         guard writer.canApply(outputSettings: settings, forMediaType: .video) else {
-            throw StudioError.message("Unavailable writer profile or rate control. Try a lower bitrate or another compatible source.")
+            throw NativeExecutionFailure.rejected(component: "AVAssetWriter", operation: "canApply(outputSettings:forMediaType:)",
+                stage: "writer configuration", result: "returned false; AVAssetWriter.canApply does not provide NSError",
+                requested: requestedSettings,
+                source: ["codec": v.codec.value ?? "unknown", "dimensions": "\(width)x\(height)", "decodedPixelFormat": v.decodedPixelFormat ?? "unknown"],
+                destination: ["container": "MP4", "codec": control.experiment?.codec ?? "H.264", "dimensions": "\(size.0)x\(size.1)", "pixelFormat": control.experiment.map { NativeInspection.fourCC($0.outputFormat) } ?? "framework-selected"])
         }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         let cfr: MediaRatio?
@@ -151,15 +182,29 @@ enum WriterTrial {
             kCVPixelBufferIOSurfacePropertiesKey as String:[String:Any]()]
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,
             sourcePixelBufferAttributes:processor == nil ? nil : attributes)
-        input.transform = try await track.load(.preferredTransform)
-        guard writer.canAdd(input) else { throw StudioError.message("Cannot add video.") }
+        do { input.transform = try await track.load(.preferredTransform) }
+        catch { throw NativeExecutionFailure.failed(component: "AVAssetTrack", operation: "load(preferredTransform)", stage: "writer configuration", error: error,
+            requested: requestedSettings, source: ["dimensions": "\(width)x\(height)"]) }
+        guard writer.canAdd(input) else {
+            throw NativeExecutionFailure.rejected(component: "AVAssetWriter", operation: "canAdd(video input)",
+                stage: "writer configuration", result: "returned false; AVAssetWriter.canAdd does not provide NSError",
+                requested: requestedSettings,
+                source: ["codec": v.codec.value ?? "unknown", "dimensions": "\(width)x\(height)"],
+                destination: ["container": "MP4", "codec": control.experiment?.codec ?? "H.264", "dimensions": "\(size.0)x\(size.1)"])
+        }
         writer.add(input)
         defer {
             if reader.status == .reading { reader.cancelReading() }
             if writer.status == .writing { writer.cancelWriting() }
         }
-        guard reader.startReading() else { throw reader.error ?? StudioError.message("Reader failed.") }
-        guard writer.startWriting() else { throw writer.error ?? StudioError.message("Writer failed.") }
+        guard reader.startReading() else {
+            if let error = reader.error { throw NativeExecutionFailure.failed(component: "AVAssetReader", operation: "startReading()", stage: "source decoding", error: error, requested: requestedSettings, source: ["codec": v.codec.value ?? "unknown"]) }
+            throw NativeExecutionFailure.rejected(component: "AVAssetReader", operation: "startReading()", stage: "source decoding", result: "returned false; reader.error is nil", requested: requestedSettings, source: ["codec": v.codec.value ?? "unknown"])
+        }
+        guard writer.startWriting() else {
+            if let error = writer.error { throw NativeExecutionFailure.failed(component: "AVAssetWriter", operation: "startWriting()", stage: "encoding", error: error, requested: requestedSettings, destination: ["container": "MP4", "codec": "H.264"]) }
+            throw NativeExecutionFailure.rejected(component: "AVAssetWriter", operation: "startWriting()", stage: "encoding", result: "returned false; writer.error is nil", requested: requestedSettings, destination: ["container": "MP4", "codec": "H.264"])
+        }
         writer.startSession(atSourceTime: .zero)
         let cut = CMTime(value: job.recipe.trimStart!.ticks, timescale: 1_000_000)
         let end = CMTime(value: job.recipe.renderTicks(test: job.test), timescale: 1_000_000)
@@ -169,7 +214,11 @@ enum WriterTrial {
         func append(_ buffer: CVPixelBuffer, at position: CMTime) async throws {
             while !input.isReadyForMoreMediaData {
                 try Task.checkCancellation()
-                guard writer.status == .writing else { throw writer.error ?? StudioError.message("Writer stopped.") }
+                guard writer.status == .writing else {
+                    if let error = writer.error { throw NativeExecutionFailure.failed(component: "AVAssetWriter", operation: "readyForMoreMediaData", stage: "encoding", error: error, requested: requestedSettings) }
+                    throw NativeExecutionFailure.rejected(component: "AVAssetWriter", operation: "readyForMoreMediaData", stage: "encoding",
+                        result: "writer status is \(writer.status.rawValue); writer.error is nil", requested: requestedSettings)
+                }
                 try await Task.sleep(for: .milliseconds(2))
             }
             try Task.checkCancellation()
@@ -178,7 +227,8 @@ enum WriterTrial {
                 processed = try autoreleasepool { try processor.render(buffer,pool:adaptor.pixelBufferPool) }
             } else { processed = try control.experiment?.process(buffer) ?? buffer }
             guard adaptor.append(processed, withPresentationTime: position) else {
-                throw writer.error ?? StudioError.message("Video append failed.")
+                if let error = writer.error { throw NativeExecutionFailure.failed(component: "AVAssetWriter", operation: "append(_:withPresentationTime:)", stage: "encoding", error: error, requested: requestedSettings, destination: ["container": "MP4", "codec": "H.264"]) }
+                throw NativeExecutionFailure.rejected(component: "AVAssetWriter", operation: "append(_:withPresentationTime:)", stage: "encoding", result: "returned false; writer.error is nil", requested: requestedSettings, destination: ["container": "MP4", "codec": "H.264"])
             }
             emitted += 1
         }
@@ -215,7 +265,10 @@ enum WriterTrial {
             if decoded == 1 || decoded % 64 == 0 { await progress(Double(decoded) / Double(v.decoded?.count ?? 1)) }
         }
         guard reader.status == .completed, decoded == v.decoded?.count else {
-            throw reader.error ?? StudioError.message("Incomplete source video.")
+            if let error = reader.error { throw NativeExecutionFailure.failed(component: "AVAssetReader", operation: "decoded sample enumeration", stage: "source decoding", error: error, requested: requestedSettings) }
+            throw NativeExecutionFailure.rejected(component: "AVAssetReader", operation: "decoded sample enumeration", stage: "source decoding",
+                result: "ended with status \(reader.status.rawValue) after \(decoded) decoded samples; expected \(v.decoded.map { String($0.count) } ?? "unknown"); reader.error is nil",
+                requested: requestedSettings)
         }
         try await drain(before: CMTimeAdd(cut, end))
         try timeline?.finish()
@@ -225,7 +278,10 @@ enum WriterTrial {
         try Task.checkCancellation()
         await writer.finishWriting()
         try Task.checkCancellation()
-        guard writer.status == .completed else { throw writer.error ?? StudioError.message("Incomplete writer output.") }
+        guard writer.status == .completed else {
+            if let error = writer.error { throw NativeExecutionFailure.failed(component: "AVAssetWriter", operation: "finishWriting()", stage: "encoding", error: error, requested: requestedSettings, destination: ["container": "MP4", "codec": "H.264"]) }
+            throw NativeExecutionFailure.rejected(component: "AVAssetWriter", operation: "finishWriting()", stage: "encoding", result: "completed with status \(writer.status.rawValue); writer.error is nil", requested: requestedSettings, destination: ["container": "MP4", "codec": "H.264"])
+        }
         await progress(1)
         return try renderer?.finish()
     }
@@ -243,14 +299,23 @@ private final class WriterEffects {
         try Task.checkCancellation()
         var destination: CVPixelBuffer?
         let limits = [kCVPixelBufferPoolAllocationThresholdKey as String:12] as CFDictionary
-        guard let pool, CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil,pool,limits,&destination) == kCVReturnSuccess,
-              let destination else { throw StudioError.message("Writer effect pool exhausted.") }
+        guard let pool else { throw StudioError.message("Application adapter precondition: writer effect pixel-buffer pool is absent.") }
+        let poolStatus = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil,pool,limits,&destination)
+        guard poolStatus == kCVReturnSuccess, let destination else {
+            throw NativeExecutionFailure.rejected(component: "Core Video", operation: "CVPixelBufferPoolCreatePixelBufferWithAuxAttributes",
+                stage: "Core Image frame processing", result: "returned CVReturn \(poolStatus)",
+                requested: ["outputWidth": String(settings.outputWidth), "pixelFormat": "32BGRA"])
+        }
         let source = CIImage(cvPixelBuffer:input,options:[.colorSpace:space])
         let result = try LivePreviewCoordinator.applyCoreImageAdjustments(source,settings:settings)
         let target = CIRenderDestination(pixelBuffer:destination)
         target.colorSpace = space
-        let task = try context.startTask(toRender:result,to:target)
-        _ = try task.waitUntilCompleted()
+        let task: CIRenderTask
+        do { task = try context.startTask(toRender:result,to:target) }
+        catch { throw NativeExecutionFailure.failed(component: "Core Image", operation: "CIContext.startTask(toRender:to:)", stage: "Core Image frame processing", error: error) }
+        do { _ = try task.waitUntilCompleted() }
+        catch { throw NativeExecutionFailure.failed(component: "Core Image", operation: "CIRenderTask.waitUntilCompleted()", stage: "Core Image frame processing", error: error,
+            requested: ["outputWidth": String(settings.outputWidth), "effects": String(settings.effects.count)]) }
         try Task.checkCancellation()
         return destination
     }

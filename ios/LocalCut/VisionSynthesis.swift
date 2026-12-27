@@ -12,28 +12,59 @@ final class VisionSynthesis {
     let blur: MPSImageGaussianBlur
     let guides: [MTLTexture]
     private var fields: [CVPixelBuffer] = []
-    private let failure = StudioError.message("Vision flow requires full-resolution RG32F, Metal and MPS. Try Adaptive or Blend.")
 
     init(width: Int, height: Int) throws {
-        guard let gpu = MTLCreateSystemDefaultDevice(), MPSSupportsMTLDevice(gpu),
-              let q = gpu.makeCommandQueue(), !VNGenerateOpticalFlowRequest.supportedRevisions.isEmpty else {
-            throw StudioError.message("Vision flow or Metal Performance Shaders unavailable.")
+        guard let gpu = MTLCreateSystemDefaultDevice() else {
+            throw NativeExecutionFailure.rejected(component: "Metal", operation: "MTLCreateSystemDefaultDevice()",
+                stage: "processor setup", result: "returned nil; Metal does not provide NSError")
+        }
+        guard MPSSupportsMTLDevice(gpu) else {
+            throw NativeExecutionFailure.rejected(component: "Metal Performance Shaders", operation: "MPSSupportsMTLDevice(device)",
+                stage: "processor setup", result: "returned false; MPS support query does not provide NSError",
+                requested: ["device": gpu.name])
+        }
+        guard let q = gpu.makeCommandQueue() else {
+            throw NativeExecutionFailure.rejected(component: "Metal", operation: "makeCommandQueue()",
+                stage: "processor setup", result: "returned nil; Metal does not provide NSError",
+                requested: ["device": gpu.name])
+        }
+        let revisions = VNGenerateOpticalFlowRequest.supportedRevisions
+        guard !revisions.isEmpty else {
+            throw NativeExecutionFailure.rejected(component: "Vision", operation: "VNGenerateOpticalFlowRequest.supportedRevisions",
+                stage: "processor setup", result: "returned an empty revision list",
+                requested: ["width": String(width), "height": String(height)])
         }
         var textures: CVMetalTextureCache?
-        guard CVMetalTextureCacheCreate(nil,nil,gpu,nil,&textures) == kCVReturnSuccess, let textures,
-              let function = try gpu.makeLibrary(source: Self.source, options: nil).makeFunction(name:"warp") else {
-            throw StudioError.message("Cannot initialize the Metal interpolation pipeline.")
+        let cacheStatus = CVMetalTextureCacheCreate(nil,nil,gpu,nil,&textures)
+        guard cacheStatus == kCVReturnSuccess, let textures else {
+            throw NativeExecutionFailure.rejected(component: "Core Video / Metal", operation: "CVMetalTextureCacheCreate",
+                stage: "processor setup", result: "returned CVReturn \(cacheStatus)",
+                requested: ["width": String(width), "height": String(height), "device": gpu.name])
         }
-        device = gpu
-        queue = q
-        cache = textures
-        pipeline = try gpu.makeComputePipelineState(function: function)
+        let library: MTLLibrary
+        do { library = try gpu.makeLibrary(source: Self.source, options: nil) }
+        catch { throw NativeExecutionFailure.failed(component: "Metal", operation: "makeLibrary(source:options:)",
+            stage: "processor setup", error: error, requested: ["device": gpu.name]) }
+        guard let function = library.makeFunction(name:"warp") else {
+            throw NativeExecutionFailure.rejected(component: "Metal", operation: "makeFunction(name:)",
+                stage: "processor setup", result: "returned nil for function warp", requested: ["device": gpu.name])
+        }
+        let compute: MTLComputePipelineState
+        do { compute = try gpu.makeComputePipelineState(function: function) }
+        catch { throw NativeExecutionFailure.failed(component: "Metal", operation: "makeComputePipelineState(function:)",
+            stage: "processor setup", error: error, requested: ["device": gpu.name]) }
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width:width, height:height, mipmapped:false)
         desc.usage = [.shaderRead,.shaderWrite]
         desc.storageMode = .private
         guard let a = gpu.makeTexture(descriptor: desc), let b = gpu.makeTexture(descriptor: desc) else {
-            throw StudioError.message("Insufficient memory for motion guidance.")
+            throw NativeExecutionFailure.rejected(component: "Metal", operation: "makeTexture(descriptor:)",
+                stage: "processor setup", result: "returned nil for motion guidance texture allocation",
+                requested: ["pixelFormat": "r16Float", "width": String(width), "height": String(height), "device": gpu.name])
         }
+        device = gpu
+        queue = q
+        cache = textures
+        pipeline = compute
         guides = [a,b]
         blur = MPSImageGaussianBlur(device:gpu, sigma:1.2)
         blur.edgeMode = .clamp
@@ -47,11 +78,19 @@ final class VisionSynthesis {
             let request = VNGenerateOpticalFlowRequest(targetedCVPixelBuffer:b)
             request.computationAccuracy = .high
             request.outputPixelFormat = kCVPixelFormatType_TwoComponent32Float
-            try VNImageRequestHandler(cvPixelBuffer:a, options:[:]).perform([request])
+            do { try VNImageRequestHandler(cvPixelBuffer:a, options:[:]).perform([request]) }
+            catch { throw NativeExecutionFailure.failed(component: "Vision", operation: "VNImageRequestHandler.perform(opticalFlow)",
+                stage: "optical-flow analysis", error: error,
+                requested: ["revision": String(request.revision), "pixelFormat": NativeInspection.fourCC(CVPixelBufferGetPixelFormatType(a)),
+                            "width": String(CVPixelBufferGetWidth(a)), "height": String(CVPixelBufferGetHeight(a))]) }
             guard let image = request.results?.first?.pixelBuffer,
                   CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_TwoComponent32Float,
                   CVPixelBufferGetWidth(image) == CVPixelBufferGetWidth(a),
-                  CVPixelBufferGetHeight(image) == CVPixelBufferGetHeight(a) else { throw failure }
+                  CVPixelBufferGetHeight(image) == CVPixelBufferGetHeight(a) else {
+                throw NativeExecutionFailure.rejected(component: "Vision", operation: "optical-flow result inspection",
+                    stage: "optical-flow analysis", result: "result pixel buffer was absent or did not match requested RG32F geometry",
+                    requested: ["pixelFormat": "rg32f", "width": String(CVPixelBufferGetWidth(a)), "height": String(CVPixelBufferGetHeight(a))])
+            }
             return image
         }
     }
@@ -66,12 +105,20 @@ final class VisionSynthesis {
             let w = planar ? CVPixelBufferGetWidthOfPlane(image, plane) : CVPixelBufferGetWidth(image)
             let h = planar ? CVPixelBufferGetHeightOfPlane(image, plane) : CVPixelBufferGetHeight(image)
             var temp: CVMetalTexture?
-            guard CVMetalTextureCacheCreateTextureFromImage(nil,cache,image,nil,format,w,h,plane,&temp) == kCVReturnSuccess,
-                  let temp, let result = CVMetalTextureGetTexture(temp) else { throw failure }
+            let status = CVMetalTextureCacheCreateTextureFromImage(nil,cache,image,nil,format,w,h,plane,&temp)
+            guard status == kCVReturnSuccess, let temp, let result = CVMetalTextureGetTexture(temp) else {
+                throw NativeExecutionFailure.rejected(component: "Core Video / Metal", operation: "CVMetalTextureCacheCreateTextureFromImage",
+                    stage: "frame synthesis", result: "returned CVReturn \(status) or no MTLTexture",
+                    requested: ["pixelFormat": String(describing: format), "width": String(w), "height": String(h), "plane": String(plane)])
+            }
             retained.append(temp)
             return result
         }
-        guard let cmd = queue.makeCommandBuffer() else { throw failure }
+        guard let cmd = queue.makeCommandBuffer() else {
+            throw NativeExecutionFailure.rejected(component: "Metal", operation: "makeCommandBuffer()",
+                stage: "frame synthesis", result: "returned nil; Metal does not provide NSError",
+                requested: ["device": device.name])
+        }
         if fresh {
             for (i, frame) in [a,b].enumerated() {
                 blur.encode(commandBuffer:cmd, sourceTexture:try texture(frame,.r8Unorm), destinationTexture:guides[i])
@@ -81,7 +128,11 @@ final class VisionSynthesis {
         for plane in 0...1 {
             let fmt: MTLPixelFormat = plane == 0 ? .r8Unorm : .rg8Unorm
             let left = try texture(a,fmt,plane), right = try texture(b,fmt,plane), dest = try texture(out,fmt,plane)
-            guard let encoder = cmd.makeComputeCommandEncoder() else { throw failure }
+            guard let encoder = cmd.makeComputeCommandEncoder() else {
+                throw NativeExecutionFailure.rejected(component: "Metal", operation: "makeComputeCommandEncoder()",
+                    stage: "frame synthesis", result: "returned nil; Metal does not provide NSError",
+                    requested: ["device": device.name, "phase": String(phase)])
+            }
             encoder.setComputePipelineState(pipeline)
             for (i,tex) in [left,right,f,r,guides[0],guides[1],dest].enumerated() { encoder.setTexture(tex,index:i) }
             var t = phase
@@ -95,7 +146,12 @@ final class VisionSynthesis {
         }
         withExtendedLifetime(retained) {}
         try Task.checkCancellation()
-        guard cmd.status == .completed else { throw cmd.error ?? failure }
+        guard cmd.status == .completed else {
+            if let error = cmd.error { throw NativeExecutionFailure.failed(component: "Metal", operation: "MTLCommandBuffer completion", stage: "frame synthesis", error: error, requested: ["phase": String(phase), "device": device.name]) }
+            throw NativeExecutionFailure.rejected(component: "Metal", operation: "MTLCommandBuffer completion",
+                stage: "frame synthesis", result: "ended with status \(cmd.status.rawValue); MTLCommandBuffer.error is nil",
+                requested: ["phase": String(phase), "device": device.name])
+        }
     }
 
     private static let source = """

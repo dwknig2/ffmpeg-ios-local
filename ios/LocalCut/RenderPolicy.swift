@@ -23,12 +23,10 @@ struct RenderPolicy: Codable, Sendable {
         var reused = false
         let source: SourceDescriptor
         let trace = RenderTrace.current
-        if request.recipe.writerTrial != nil && request.descriptor?.isNative == false {
-            throw StudioError.message("Reinspect the original with Apple before using the native writer.")
-        }
-        if target == .apple && request.descriptor?.isNative != false {
+        if target == .apple {
             try request.verifySource()
             if let cached = request.descriptor, cached.selection == request.selection,
+               cached.isNative,
                cached.revision == request.revision, cached.streams.allSatisfy({ $0.scanProfile != nil && $0.decoded?.scope == .decodedWholeStream }) {
                 reused = true
                 source = cached

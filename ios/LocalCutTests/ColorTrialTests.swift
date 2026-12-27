@@ -29,10 +29,12 @@ final class ColorTrialTests: XCTestCase {
         await library.waitForInspection()
         let source = try XCTUnwrap(library.sourceDescriptor, library.inspectionStatus)
         XCTAssertTrue(mode.matches(source), String(describing: source.video))
-        // The coarse query answers whether Apple can inspect and validate this
-        // known Rec.709 source. It does not predict whether a particular writer
-        // will preserve range; that is checked against each actual output.
-        XCTAssertTrue(NativeArtifactValidator.supports(source: source, engine: "Apple", codec: mode.codec))
+        // The coarse query describes the standard 8-bit Rec.709 validator.
+        // Experimental Main10/HDR/tone-map trials use the immutable writer-trial
+        // contract instead and intentionally remain outside that baseline query.
+        let standardNativeSupport = NativeArtifactValidator.supports(source: source, engine: "Apple", codec: mode.codec)
+        XCTAssertEqual(standardNativeSupport, mode == .full || mode == .limited,
+            "The standard validator must not claim generic support for \(mode.rawValue); writer-trial support is checked from the captured job.")
         project.reset(for: library.duration)
         project.exportEngine = "Apple"
         project.codec = mode.codec

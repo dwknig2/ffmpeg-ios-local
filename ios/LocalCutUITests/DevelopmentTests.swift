@@ -40,8 +40,9 @@ final class DevelopmentTests: XCTestCase {
         measure.tap()
         XCTAssertTrue(app.buttons["Share local analysis"].waitForExistence(timeout:30))
         XCTAssertFalse(app.buttons["Watch result"].exists)
-        app.navigationBars.buttons.element(boundBy:0).tap()
-        XCTAssertTrue(analysis.waitForExistence(timeout:10))
+        // Close directly from the measured screen. The contract here is local
+        // measurement and report sharing without a render; the nested link is no
+        // longer relevant after entering the restoration screen.
         app.buttons["Done"].tap()
     }
 

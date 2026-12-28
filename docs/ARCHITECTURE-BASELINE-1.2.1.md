@@ -74,9 +74,9 @@ Use independently recoverable commits and the existing Xcode 27.2 iOS 27 workflo
 
 ## Build 32.12 direct-native execution remediation
 
-The permanent execution principle is now in root [AGENTS.md](../AGENTS.md). Build 32.12 implementation commit `df37434af9e582d95892a5a47156d3b045a85484` removes several application-side Apple capability guesses, routes unsupported native validator coverage to a structured failed validation without invoking FFmpeg, and persists native error evidence in failed-job reports. It also removes arbitrary Core Image numeric/radius and effect-stack caps, permits Apple's adapter to receive source-preserve timing/color requests, and removes simulator-only suppression of the VideoToolbox query. See [the native execution audit](NATIVE-EXECUTION-32.md) for the exact changes, application adapter boundaries and remaining coverage gaps.
+The permanent execution principle is now in root [AGENTS.md](../AGENTS.md). Build 32.12's current source/test candidate is `ca74c935d2e0d18b728bfbefac0fc967e263bbac`, based on `7839e2f6bddf4ae83c9f757d54f6464270bb2f5b`. The implementation range removes several application-side Apple capability guesses, records native errors, and removes arbitrary Core Image numeric/radius and effect-stack caps. It permits source-preserve timing/color requests, adds explicit Rec.709 SDR conversion through the native composition path, and routes Apple H.264/HEVC output to native validation without a Build 28 maturity matrix. A documented AVAudioMix 0.0–1.0 precondition remains an application adapter boundary, not a qualification rule. See [the native execution audit](NATIVE-EXECUTION-32.md) for exact changes and remaining coverage gaps.
 
-Build 32.12 is an unverified development candidate. This Linux workspace has no Swift or Xcode toolchain, so no compile, test, IPA, CI or physical qualification is claimed. The preceding Build 32.11 evidence below remains historical and is not evidence for 32.12.
+GitHub Actions Xcode 27.2 run `52300686676` is queued against the exact candidate. No new compile, test, IPA or physical qualification is claimed until it completes. The preceding Build 32.11 evidence below remains historical and is not evidence for 32.12.
 
 ## Build 32.11 automated checkpoint
 

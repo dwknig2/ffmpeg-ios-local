@@ -6,6 +6,8 @@ Baseline [Build 22](NATIVE-INSPECTION.md) at `d590d3ac3a9ddbb68364202a84eecece4d
 
 The Export panel and `ArtifactValidator` use the same `NativeArtifactValidator.supports` predicate. The job also needs a resolved Apple rate. Routing is fixed before reading output. Unsupported jobs keep the existing compatibility validator. A missing or failed native check cannot trigger a legacy retry. Only the comparison test deliberately uses both validators.
 
+> **Build 32.12 update:** The scope above records the original Build 23 Phase 2 gate and remains historical. Current Apple validator routing no longer encodes that Build 28 qualification matrix. A native-inspected Apple job targeting H.264 or HEVC selects `NativeArtifactValidator`; it then checks the immutable job's actual output evidence and requested criteria. Unknown properties can produce indeterminate validation and prevent publication. Apple jobs do not fall through to FFprobe or FFmpeg.
+
 | Boundary | Native case | Outside the gate |
 | --- | --- | --- |
 | Source | Native inspection of one H.264 track, 8-bit limited Rec.709 with identified primaries, transfer and matrix, no reported extra HDR side data, first decoded video PTS zero. Optional single AAC track. One nonempty edit segment per track. | HEVC input, high depth, full range, unknown tags, extra reported HDR data, nonzero video start, other audio codecs and compatibility inspection |

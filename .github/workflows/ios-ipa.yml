@@ -27,7 +27,7 @@ jobs:
         with:
           ruby-version: '3.3'
       - name: Install pinned Fastlane
-        run: gem install fastlane --version 2.242.0 --no-document
+        run: gem install fastlane --version 2.243.0 --no-document
       - name: Install project generator
         run: brew install xcodegen
       - name: Test pinned FFmpeg package promotion validation

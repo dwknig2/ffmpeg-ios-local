@@ -31,7 +31,7 @@ The Apple path uses AVAssetExportSession's system-managed HEVC/highest-quality p
 
 Remaining product work includes broader playback/import compatibility, richer library/network sources, and a multiple-clip timeline. FFmpeg-only settings still require test renders instead of live-preview parity. There are no placeholder feature buttons for those unimplemented modules.
 
-On macOS: install Xcode, Ruby 3.3, Fastlane 2.242.0 (`gem install fastlane --version 2.242.0`), and XcodeGen (`brew install xcodegen`); run `python3 ios/fetch_ffmpeg.py`, then `cd ios && xcodegen generate`. From the repository root, use `fastlane ios test` with `IOS_SIMULATOR_DESTINATION='platform=iOS Simulator,id=<simulator-udid>'` or `fastlane ios unsigned_app` to build the unsigned device app. The GitHub Actions workflow uses the same Fastlane lanes, then packages and verifies the unsigned IPA. No signing credentials or provisioning profiles are used. Tests live in LocalCutTests. Linux cannot compile Apple frameworks, so the macOS Actions result is the build authority.
+On macOS: install Xcode, Ruby 3.3, Fastlane 2.243.0 (`gem install fastlane --version 2.243.0`), and XcodeGen (`brew install xcodegen`); run `python3 ios/fetch_ffmpeg.py`, then `cd ios && xcodegen generate`. From the repository root, use `fastlane ios test` with `IOS_SIMULATOR_DESTINATION='platform=iOS Simulator,id=<simulator-udid>'` or `fastlane ios unsigned_app` to build the unsigned device app. The GitHub Actions workflow uses the same Fastlane lanes, then packages and verifies the unsigned IPA. No signing credentials or provisioning profiles are used. Tests live in LocalCutTests. Linux cannot compile Apple frameworks, so the macOS Actions result is the build authority.
 
 ## Native FFmpeg editing/export (0.2)
 

@@ -50,7 +50,7 @@ struct NativeExecutionFailure: Error, LocalizedError, Codable, Sendable {
 /// Bounded, redacted NSError evidence. Retain the native domain, code,
 /// description and a short underlying-error chain without persisting paths,
 /// credentials or arbitrary framework objects from userInfo.
-struct NativeErrorEvidence: Codable, Sendable {
+final class NativeErrorEvidence: Codable, Sendable {
     let domain: String
     let code: Int
     let localizedDescription: String

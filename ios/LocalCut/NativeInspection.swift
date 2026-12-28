@@ -148,6 +148,7 @@ enum NativeInspection {
                              decoded: Bool, rate: MediaRatio?, validating: Bool, main10: Bool, cursor: TimelinePass.Cursor?, scale: Int32, range: CMTimeRange, info: TrackInfo,
                              progress: @escaping Progress) async throws -> Scan {
         try Task.checkCancellation()
+        let stage = validating ? "artifact validation" : "source inspection"
         let started = ProcessInfo.processInfo.systemUptime
         let reader: AVAssetReader
         do { reader = try AVAssetReader(asset: asset) }

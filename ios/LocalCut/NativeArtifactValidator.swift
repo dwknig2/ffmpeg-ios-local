@@ -6,38 +6,23 @@ import CoreVideo
 @MainActor
 struct NativeArtifactValidator: ArtifactValidating {
     static func supports(_ job: RenderJob) -> Bool {
-        var clock = job.policy?.appleRate != nil
-        if job.policy?.timing == .preserve { clock = true }
+        guard job.backend == .apple, job.recipe.engine == "Apple",
+              job.descriptor?.isNative == true, job.policy != nil,
+              ["H.264", "HEVC"].contains(job.recipe.codec) else { return false }
         if let mode = job.recipe.writerTrial?.experiment {
-            return clock && job.backend == .apple && job.recipe.codec == mode.codec &&
-                job.descriptor.map(mode.matches) == true
+            return job.recipe.codec == mode.codec
         }
-        return clock && supports(source: job.descriptor, engine: job.recipe.engine, codec: job.recipe.codec,
-            color: job.policy?.color, removingAudio: job.removesAudio)
+        return true
     }
 
     static func supports(source: SourceDescriptor?, engine: String, codec: String,
-                         color: ColorExecution? = nil, removingAudio: Bool = false) -> Bool {
-        guard engine == "Apple", ["H.264","HEVC"].contains(codec),
-              let source, source.isNative, let v = source.video,
-              ["h264","hevc"].contains(v.codec.value ?? ""), [8,10].contains(v.bitDepth.value ?? 0),
-              v.color.chroma.value == "4:2:0",
-              v.sideData.value == nil, v.decoded?.firstPTS == 0,
-              removingAudio || source.audio == nil || source.audio?.codec.value == "aac" else { return false }
-        // A resolved output contract can be validated natively even when source
-        // color tags are absent. Unknown input remains unknown in provenance;
-        // explicit interpretation is represented by ColorExecution and checked
-        // against the actual output below.
-        if let color {
-            return ["yuv420p", "yuv420p10le"].contains(color.pixelFormat) &&
-                ["bt709", "bt2020", "smpte432"].contains(color.primaries) &&
-                ["bt709", "smpte2084", "arib-std-b67", "linear", "iec61966-2-1"].contains(color.transfer) &&
-                ["bt709", "bt2020nc", "bt2020c"].contains(color.matrix) && ["pc", "tv"].contains(color.range)
-        }
-        // A coarse query without a resolved output policy cannot infer a color
-        // conversion. It only recognizes directly tagged Rec.709 inputs.
-        return ["pc","tv"].contains(v.range.value ?? "") &&
-            v.primaries.value == "bt709" && v.transfer.value == "bt709" && v.matrix.value == "bt709"
+                         color _: ColorExecution? = nil, removingAudio _: Bool = false) -> Bool {
+        // This selects the native validator adapter, not a qualified input matrix.
+        // AVAssetReader performs input decoding and the validator inspects the
+        // actual staged output. Unknown source properties remain validation
+        // evidence; they are not a reason to route Apple work to a legacy tool.
+        engine == "Apple" && ["H.264", "HEVC"].contains(codec) &&
+            source?.isNative == true && source?.video != nil
     }
 
     func validate(_ job: RenderJob) async throws -> RenderArtifact {

@@ -24,7 +24,7 @@ final class HEVCQualificationTests: XCTestCase {
         try await super.tearDown()
     }
 
-    func testBuild28GateExcludesMain10HDRAndOtherBackends() async throws {
+    func testNativeValidatorRoutingDoesNotEncodeTheBuild28QualificationMatrix() async throws {
         let selection = MediaSelection(mediaID: UUID(), generation: UUID())
         let source = try await NativeInspection.read(movie(), selection: selection)
         XCTAssertTrue(NativeArtifactValidator.supports(source: source, engine: "Apple", codec: "HEVC"))
@@ -32,7 +32,8 @@ final class HEVCQualificationTests: XCTestCase {
         XCTAssertTrue(NativeArtifactValidator.supports(source: source, engine: "Apple", codec: "H.264"))
         for name in ["pq22", "hlg22", "main1027", "pq27", "hlg27"] {
             let hdr = try await NativeInspection.read(movie(name), selection: selection)
-            XCTAssertFalse(NativeArtifactValidator.supports(source: hdr, engine: "Apple", codec: "HEVC"))
+            XCTAssertTrue(NativeArtifactValidator.supports(source: hdr, engine: "Apple", codec: "HEVC"),
+                "The native validator inspects actual output; maturity and color combination are reported separately.")
         }
     }
 

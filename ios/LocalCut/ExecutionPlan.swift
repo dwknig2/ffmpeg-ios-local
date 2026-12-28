@@ -98,7 +98,7 @@ struct ExecutionPlan: Codable, Sendable {
             case .video: adapter = apple ? .nativePreset : (target == .videoToolbox ? .hardwareEncoder : .softwareEncoder)
             case .gain(let db):
                 guard hasAudio else { throw reject("Source has no audio.") }
-                guard !apple || db <= 0 else { throw reject("Native gain cannot amplify. Choose FFmpeg.") }
+                guard !apple || db <= 0 else { throw reject("AVMutableAudioMixInputParameters.setVolume accepts normalized volume from 0 through 1; this request exceeds unity and has no registered native amplification adapter. The requested gain is retained.") }
                 adapter = apple ? .nativeAudioMix : .audioFilters
             case .reduceNoise, .normalize:
                 guard hasAudio && !apple else { throw reject("Requires an audio stream and FFmpeg.") }

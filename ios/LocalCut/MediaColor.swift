@@ -172,15 +172,19 @@ struct ColorExecution: Codable, Sendable, Equatable {
                 mastering: source.mastering.value, contentLight: source.contentLight.value,
                 limitations: ["AVFoundation receives a source-color preservation request. Output tags, depth and metadata remain subject to native artifact inspection; unknown source evidence is not promoted to verified."])
         case .sdr709:
-            guard source.classification == .sdr, depth == 8, source.chroma.value == "4:2:0",
-                  source.primaries.value == .bt709, source.transfer.value == .bt709,
-                  source.matrix.value == .bt709, source.range.value == .tv else {
-                throw StudioError.message("Application adapter unavailable: the standard AVFoundation export path has no explicit full/limited-range or color-space conversion operation. The requested Rec.709 conversion is retained; choose source preservation or the experimental native range-conversion writer.")
+            guard source.classification == .sdr else {
+                throw StudioError.message("Application precondition: Rec.709 SDR conversion needs identified SDR input. Unknown or HDR input requires an explicit interpretation or tone-map operation.")
             }
-            return Self(policy: policy, inputRange: range, pixelFormat: pixel, primaries: primaries,
-                transfer: transfer, matrix: matrix, range: range, profile: nil, conversion: nil,
+            let alreadyMatches = depth == 8 && source.chroma.value == "4:2:0" &&
+                source.primaries.value == .bt709 && source.transfer.value == .bt709 &&
+                source.matrix.value == .bt709 && source.range.value == .tv
+            return Self(policy: policy, inputRange: range, pixelFormat: "yuv420p", primaries: "bt709",
+                transfer: "bt709", matrix: "bt709", range: "tv", profile: nil,
+                conversion: alreadyMatches ? nil : "Core Image Rec.709 output color space; AVFoundation limited-range SDR encode",
                 mastering: nil, contentLight: nil,
-                limitations: ["Input already matches limited-range 8-bit Rec.709; no pixel conversion is requested."])
+                limitations: [alreadyMatches
+                    ? "Input already matches limited-range 8-bit Rec.709; no pixel conversion is requested."
+                    : "Explicit Rec.709 SDR conversion is applied through the native Core Image and AVFoundation export path; output samples and tags must pass artifact validation."])
         case .interpret709:
             guard source.classification != .pq, source.classification != .hlg,
                   source.classification != .contradictory, depth == 8 else {

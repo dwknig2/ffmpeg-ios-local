@@ -7,7 +7,8 @@ import CoreImage
 final class RuntimeTests: XCTestCase {
     func testWorkspaceAndGrid() async throws {
         XCTAssertTrue(try XCTUnwrap(MediaRatio("48000/1001")).writerGrid)
-        XCTAssertFalse(try XCTUnwrap(MediaRatio("241/1")).writerGrid)
+        XCTAssertTrue(try XCTUnwrap(MediaRatio("241/1")).writerGrid)
+        XCTAssertFalse(try XCTUnwrap(MediaRatio("2147483648/1")).writerGrid)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false)
         defer { try? FileManager.default.removeItem(at:root) }

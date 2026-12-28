@@ -29,12 +29,10 @@ final class ColorTrialTests: XCTestCase {
         await library.waitForInspection()
         let source = try XCTUnwrap(library.sourceDescriptor, library.inspectionStatus)
         XCTAssertTrue(mode.matches(source), String(describing: source.video))
-        // The coarse query describes the standard 8-bit Rec.709 validator.
-        // Experimental Main10/HDR/tone-map trials use the immutable writer-trial
-        // contract instead and intentionally remain outside that baseline query.
+        // Validator routing selects the native inspector for this Apple job.
+        // It must not encode the old Build 28 maturity matrix.
         let standardNativeSupport = NativeArtifactValidator.supports(source: source, engine: "Apple", codec: mode.codec)
-        XCTAssertEqual(standardNativeSupport, mode == .full || mode == .limited,
-            "The standard validator must not claim generic support for \(mode.rawValue); writer-trial support is checked from the captured job.")
+        XCTAssertTrue(standardNativeSupport, "Native validation routing is independent of qualification status for \(mode.rawValue).")
         project.reset(for: library.duration)
         project.exportEngine = "Apple"
         project.codec = mode.codec
@@ -77,7 +75,9 @@ final class ColorTrialTests: XCTestCase {
             project.ffmpeg.colorPolicy = mode == .tone ? .preserve : .toneMapPQ1000
             let mismatch = await renderer.export(test: false)
             XCTAssertNil(mismatch)
-            XCTAssertTrue(renderer.status.contains("Unqualified"), renderer.status)
+            XCTAssertTrue(renderer.status.contains("Application adapter precondition"), renderer.status)
+            XCTAssertEqual(renderer.lastOutcome, .failed)
+            XCTAssertEqual(renderer.completedArtifact?.job.id, artifact.job.id)
             XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
         }
     }

@@ -111,9 +111,14 @@ final class LivePreviewTests: XCTestCase {
         let audioMix = try await RenderCoordinator.nativeAudioMix(asset: asset, gainDB: options.volume)
         XCTAssertNotNil(audioMix, "Apple export should apply native volume reduction")
         let unityAudioMix = try await RenderCoordinator.nativeAudioMix(asset: asset, gainDB: 0)
-        let amplificationAudioMix = try await RenderCoordinator.nativeAudioMix(asset: asset, gainDB: 6)
+        do {
+            _ = try await RenderCoordinator.nativeAudioMix(asset: asset, gainDB: 6)
+            XCTFail("The AVAudioMix setVolume API cannot represent a value above unity.")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("AVMutableAudioMixInputParameters.setVolume"), error.localizedDescription)
+            XCTAssertTrue(error.localizedDescription.contains("0...1"), error.localizedDescription)
+        }
         XCTAssertNil(unityAudioMix, "Unity gain does not need an audio mix")
-        XCTAssertNil(amplificationAudioMix, "Apple native gain does not amplify")
         let session = try XCTUnwrap(AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality))
         let output = folder.appendingPathComponent("native-export-result.mp4")
         session.outputURL = output

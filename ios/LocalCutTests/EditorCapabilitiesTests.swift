@@ -17,35 +17,45 @@ final class EditorCapabilitiesTests: XCTestCase {
         video["color_transfer"] = transfer
         var streams = [video]
         if audio { streams.append(["index": 1, "codec_type": "audio", "codec_name": "aac"]) }
-        let descriptor = try SourceDescriptor(data: JSONSerialization.data(withJSONObject: ["streams": streams]),
-            selection: selection, revision: RenderJob.Revision(source: url))
+        var packetTiming = CadenceEvidence(scope: .compressedWholeStream)
         var cadence = CadenceEvidence(scope: .decodedWholeStream)
-        for t: Int64 in [0, 3003, variable ? 9009 : 6006] { cadence.consume(pts: t, dts: t) }
+        for t: Int64 in [0, 3003, variable ? 9009 : 6006] {
+            packetTiming.consume(pts: t, dts: t)
+            cadence.consume(pts: t, dts: t)
+        }
+        var videoStream = SourceDescriptor.Stream(index: 0, fields: video, timestamps: [], packetTiming: packetTiming)
+        videoStream.decoded = cadence
+        let audioStreams = streams.dropFirst().enumerated().map { item in
+            SourceDescriptor.Stream(index: item.offset + 1, fields: item.element, timestamps: [])
+        }
+        let descriptor = SourceDescriptor(selection: selection, revision: try RenderJob.Revision(source: url),
+            format: .unknown, duration: .observed(3), start: .observed(0), streams: [videoStream] + audioStreams)
         let evidence = EditorEvidence(source: descriptor, frames: [0: cadence], originalPlayable: !proxy, appleCodecs: presets)
         let project = EditingProject()
         project.reset(for: 3)
         return (EditorChoices(project: project, evidence: evidence, pending: "Checking"), url)
     }
 
-    func testAppleVFRRequiresExplicitChoiceAndResetKeepsIt() async throws {
+    func testAppleVFRPreservesSourceTimingByDefaultAndAllowsExplicitCFR() async throws {
         let (editor, _) = try fixture(variable: true)
         let p = editor.project
         let apple = editor.destination("Apple")
         XCTAssertTrue(editor.canRender)
-        XCTAssertTrue(try XCTUnwrap(editor.problem(apple)).contains("variable"))
+        XCTAssertNil(editor.problem(apple))
         p.activate(apple)
-        XCTAssertFalse(editor.resolutions.isEmpty)
+        XCTAssertTrue(editor.resolutions.isEmpty)
         XCTAssertNil(p.profile.rate)
         var explicit = apple
         explicit.setRate(MediaRatio(30000, 1001))
         XCTAssertNil(editor.problem(explicit))
         p.activate(explicit)
-        XCTAssertTrue(editor.allows { $0.setRate(nil) })
+        XCTAssertEqual(p.profile.rate, MediaRatio(30000, 1001))
         var keepOriginal = editor.project.profile
         keepOriginal.setRate(nil)
-        XCTAssertNotNil(editor.problem(keepOriginal))
+        XCTAssertNil(editor.problem(keepOriginal))
+        p.activate(keepOriginal)
         p.activate(editor.resetProfile, reset: true)
-        XCTAssertEqual(p.profile.rate, MediaRatio(30000, 1001))
+        XCTAssertNil(p.profile.rate)
         XCTAssertEqual(p.exportEngine, "Apple")
         XCTAssertTrue(editor.canRender)
         p.activate(editor.destination("FFmpeg"))

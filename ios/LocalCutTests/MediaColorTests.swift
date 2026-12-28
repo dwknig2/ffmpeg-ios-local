@@ -23,7 +23,10 @@ final class MediaColorTests: XCTestCase {
         XCTAssertEqual(plan.pixelFormat, "yuv420p10le")
         XCTAssertEqual(plan.profile, "main10")
         XCTAssertThrowsError(try ColorExecution.resolve(source: pq, policy: .sdr709, backend: .ffmpeg, options: options))
-        XCTAssertThrowsError(try ColorExecution.resolve(source: pq, policy: .preserve, backend: .apple, options: options))
+        let nativePreserve = try ColorExecution.resolve(source: pq, policy: .preserve, backend: .apple, options: options)
+        XCTAssertEqual(nativePreserve.pixelFormat, "yuv420p10le")
+        XCTAssertEqual(nativePreserve.transfer, "smpte2084")
+        XCTAssertEqual(nativePreserve.policy, .preserve)
         options.encoder = "VideoToolbox"
         XCTAssertThrowsError(try ColorExecution.resolve(source: pq, policy: .preserve, backend: .ffmpeg, options: options))
         options.encoder = "Software"; options.codec = "H.264"

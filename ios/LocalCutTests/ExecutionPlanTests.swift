@@ -42,7 +42,9 @@ final class ExecutionPlanTests: XCTestCase {
         XCTAssertNil(a.arguments)
         XCTAssertThrowsError(try plan(p, scope: .packetSample))
         XCTAssertThrowsError(try plan(p, gap: true))
-        XCTAssertThrowsError(try plan(p, depth: 10))
+        let tenBit = try plan(p, depth: 10)
+        XCTAssertEqual(tenBit.color?.pixelFormat, "yuv420p10le")
+        XCTAssertEqual(tenBit.color?.policy, .preserve)
         p.ffmpeg.deblock = true
         XCTAssertThrowsError(try plan(p)) { XCTAssertTrue($0.localizedDescription.contains("deblock")) }
         p.ffmpeg.deblock = false

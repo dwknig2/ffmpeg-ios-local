@@ -475,14 +475,17 @@ final class RenderCoordinator {
 
     static func nativeAudioMix(asset: AVAsset, gainDB: Double) async throws -> AVMutableAudioMix? {
         guard gainDB.isFinite else { throw StudioError.message("Application precondition: native audio gain must be finite.") }
-        guard gainDB <= 0 else { throw StudioError.message("Application adapter unavailable: AVAudioMix gain reduction is implemented; amplification is not. The requested gain is retained.") }
+        let volume = pow(10, gainDB / 20)
+        guard volume <= 1 else {
+            throw StudioError.message("Application precondition: AVMutableAudioMixInputParameters.setVolume uses normalized volume in the documented 0...1 range; requested \(gainDB) dB maps to \(volume), above unity. No native amplification adapter is registered.")
+        }
         guard gainDB < 0 else { return nil }
         let tracks: [AVAssetTrack]
         do { tracks = try await asset.loadTracks(withMediaType: .audio) }
         catch { throw NativeExecutionFailure.failed(component: "AVAsset", operation: "loadTracks(withMediaType:audio)", stage: "audio mix setup", error: error) }
         guard let track = tracks.first else { return nil }
         let parameters = AVMutableAudioMixInputParameters(track: track)
-        parameters.setVolume(Float(pow(10, gainDB / 20)), at: .zero)
+        parameters.setVolume(Float(volume), at: .zero)
         let mix = AVMutableAudioMix()
         mix.inputParameters = [parameters]
         return mix

@@ -11,10 +11,15 @@ enum MotionMethod: String, Codable, CaseIterable, Sendable {
     case adaptive = "Adaptive block motion"
 
     static var capabilities: String {
+        #if targetEnvironment(simulator)
+        let vt = "unavailable: VideoToolbox frame-rate conversion is not declared for the iOS Simulator SDK"
+        #else
         let vt = VTFrameRateConversionConfiguration.isSupported
+            ? "available" : "unavailable: VideoToolbox reported isSupported=false"
+        #endif
         let gpu = MTLCreateSystemDefaultDevice()
         let mps = gpu.map { MPSSupportsMTLDevice($0) } ?? false
-        return "VT frame conversion: \(vt ? "available" : "unavailable") · Vision flow revisions: \(VNGenerateOpticalFlowRequest.supportedRevisions.count) · Metal: \(gpu?.name ?? "unavailable") · MPS: \(mps). Format and session support checked at execution."
+        return "VT frame conversion: \(vt) · Vision flow revisions: \(VNGenerateOpticalFlowRequest.supportedRevisions.count) · Metal: \(gpu?.name ?? "unavailable") · MPS: \(mps). Format and session support checked at execution."
     }
 }
 
@@ -87,6 +92,11 @@ final class MotionRenderer {
             try log?.seekToEnd()
         }
         if settings.method == .toolbox {
+            #if targetEnvironment(simulator)
+            throw NativeExecutionFailure.unavailable(component: "VideoToolbox", operation: "VTFrameRateConversionConfiguration",
+                stage: "interpolation capability", reason: "the VideoToolbox frame-rate-conversion declarations are unavailable in the iOS Simulator SDK",
+                requested: ["width": String(width), "height": String(height), "pixelFormat": NativeInspection.fourCC(format)])
+            #else
             guard VTFrameRateConversionConfiguration.isSupported else {
                 throw NativeExecutionFailure.rejected(component: "VideoToolbox", operation: "VTFrameRateConversionConfiguration.isSupported",
                     stage: "interpolation capability", result: "returned false; the query provides no NSError",
@@ -109,6 +119,7 @@ final class MotionRenderer {
                 stage: "interpolation session", error: error,
                 requested: ["width": String(width), "height": String(height), "pixelFormat": NativeInspection.fourCC(format)]) }
             processor = session
+            #endif
         }
         if settings.method == .vision { metal = try VisionSynthesis(width: width, height: height) }
     }
@@ -172,6 +183,12 @@ final class MotionRenderer {
         CVBufferPropagateAttachments(a, out)
         switch config.method {
         case .toolbox:
+            #if targetEnvironment(simulator)
+            throw NativeExecutionFailure.unavailable(component: "VideoToolbox", operation: "VTFrameRateConversionParameters.init",
+                stage: "frame interpolation", reason: "the VideoToolbox frame-rate-conversion declarations are unavailable in the iOS Simulator SDK",
+                requested: ["leftPTS": left.seconds.description, "rightPTS": right.seconds.description,
+                            "targetPTS": target.seconds.description, "phase": String(t)])
+            #else
             guard let processor, let first = VTFrameProcessorFrame(buffer: a, presentationTimeStamp: left),
                   let next = VTFrameProcessorFrame(buffer: b, presentationTimeStamp: right),
                   let dest = VTFrameProcessorFrame(buffer: out, presentationTimeStamp: target),
@@ -192,6 +209,7 @@ final class MotionRenderer {
                 source: ["pixelFormat": NativeInspection.fourCC(CVPixelBufferGetPixelFormatType(a)),
                          "dimensions": "\(CVPixelBufferGetWidth(a))x\(CVPixelBufferGetHeight(a))"])
             }
+            #endif
         case .vision:
             guard let metal else { throw StudioError.message("Vision synthesis unavailable.") }
             try await metal.apply(a, b, out, phase: Float(t))

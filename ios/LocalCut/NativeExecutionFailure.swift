@@ -7,6 +7,7 @@ struct NativeExecutionFailure: Error, LocalizedError, Codable, Sendable {
     enum Origin: String, Codable, Sendable {
         case frameworkRejection
         case frameworkError
+        case frameworkUnavailable
     }
 
     let origin: Origin
@@ -37,6 +38,14 @@ struct NativeExecutionFailure: Error, LocalizedError, Codable, Sendable {
         Self(origin: .frameworkError, component: component, operation: operation, stage: stage,
              result: "threw an error", nativeError: NativeErrorEvidence(error),
              requestedSettings: requested, resolvedSettings: resolved,
+             sourceFormat: source, destinationFormat: destination)
+    }
+
+    static func unavailable(component: String, operation: String, stage: String, reason: String,
+                            requested: [String: String] = [:], source: [String: String] = [:],
+                            destination: [String: String] = [:]) -> Self {
+        Self(origin: .frameworkUnavailable, component: component, operation: operation, stage: stage,
+             result: reason, nativeError: nil, requestedSettings: requested, resolvedSettings: nil,
              sourceFormat: source, destinationFormat: destination)
     }
 

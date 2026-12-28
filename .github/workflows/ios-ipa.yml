@@ -52,6 +52,19 @@ jobs:
             -only-testing:LocalCutUITests/DevelopmentTests CODE_SIGNING_ALLOWED=NO
           xcrun xcresulttool get test-results summary --path build/DevelopmentUI.xcresult | \
             python3 -c 'import json,sys; s=json.load(sys.stdin); print(s); assert s["passedTests"] >= 4 and s["failedTests"] == 0'
+      - name: Export Release UI test evidence
+        if: always()
+        run: |
+          set +e
+          mkdir -p build/release-test-evidence
+          if [ -d build/DevelopmentUI.xcresult ]; then
+            xcrun xcresulttool get test-results summary --path build/DevelopmentUI.xcresult > build/release-test-evidence/summary.json
+            xcrun xcresulttool get test-results tests --path build/DevelopmentUI.xcresult > build/release-test-evidence/tests.json
+            xcrun xcresulttool get test-results activities --path build/DevelopmentUI.xcresult --test-id 'LocalCutUITests/DevelopmentTests/testVideoOnlyWriterFromLandingScreen()' > build/release-test-evidence/video-only-activities.json
+          fi
+          if [ -f build/DevelopmentUI.xcresult/Info.plist ]; then
+            cp build/DevelopmentUI.xcresult/Info.plist build/release-test-evidence/Info.plist
+          fi
       - name: Package unsigned IPA
         run: |
           mkdir -p build/package/Payload
@@ -69,7 +82,10 @@ jobs:
         if: always()
         with:
           name: iOS-test-results
-          path: build/TestResults.xcresult
+          path: |
+            build/TestResults.xcresult
+            build/DevelopmentUI.xcresult
+            build/release-test-evidence
           if-no-files-found: ignore
   publish:
     needs: build

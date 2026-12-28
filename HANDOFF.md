@@ -2,7 +2,7 @@
 
 ## Current checkpoint · Build 32.12 direct native execution
 
-Build 32.12 applies the permanent direct-native framework principle to the Build 32 implementation. It removes several app-owned Apple capability guesses, preserves native framework false/nil/error results in failure reports, lets source-preserve color and valid irregular timestamps reach Apple execution, and withholds publication rather than invoking FFmpeg when no native validator covers an Apple output. See [the audit](docs/NATIVE-EXECUTION-32.md) for code changes and remaining adapter/validation boundaries.
+Build 32.12 implementation commit is `df37434af9e582d95892a5a47156d3b045a85484`, based on `7839e2f6bddf4ae83c9f757d54f6464270bb2f5b`. It applies the permanent direct-native framework principle to the Build 32 implementation. It removes several app-owned Apple capability guesses, preserves native framework false/nil/error results in failure reports, lets source-preserve color and valid irregular timestamps reach Apple execution, and withholds publication rather than invoking FFmpeg when no native validator covers an Apple output. See [the audit](docs/NATIVE-EXECUTION-32.md) for code changes and remaining adapter/validation boundaries.
 
 This is an unverified source candidate. The current Linux workspace has no Swift or Xcode toolchain; no compile, test, CI, IPA, simulator or device result is claimed for Build 32.12. Build 32.11 remains the last automated baseline, Build 28 the latest physically accepted reference, and Build 18 the previous development rollback. Keep PR #6 draft on its existing base, preserve the FFmpeg feature freeze, and continue LCUT-011 independently.
 

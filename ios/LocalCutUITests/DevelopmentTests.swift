@@ -58,7 +58,12 @@ final class DevelopmentTests: XCTestCase {
         tap("processingConsole")
         tap("consoleInput")
         app.typeText("ci add CIExposureAdjust inputEV=0.8")
-        tap("Run")
+        let run = app.buttons["Run"]
+        let runReady = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND enabled == true AND hittable == true"), object: run)
+        XCTAssertEqual(XCTWaiter.wait(for: [runReady], timeout: 10), .completed,
+                       "Console Run button is not accessible after entering a command")
+        run.tap()
         tap("Done")
         tap("Effects")
         app.swipeUp()

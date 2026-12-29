@@ -358,8 +358,6 @@ final class RenderCoordinator {
             let renderSize = composition.renderSize
 
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            session.outputURL = url
-            session.outputFileType = .mp4
             session.videoComposition = composition
             session.shouldOptimizeForNetworkUse = true
             if let audioMix = try await Self.nativeAudioMix(asset: asset, gainDB: recipe.options.volume) {
@@ -376,9 +374,6 @@ final class RenderCoordinator {
                 for await state in session.states(updateInterval: 0.15) {
                     guard !Task.isCancelled else { return }
                     if case .exporting(let value) = state { self.report(Double(value.fractionCompleted)) }
-                    if case .completed = state { return }
-                    if case .failed = state { return }
-                    if case .cancelled = state { return }
                 }
             }
             do {

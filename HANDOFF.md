@@ -1,6 +1,11 @@
 # Local Cut — rebuild handoff
 
-## Current checkpoint · Build 32.12 direct native execution
+## Current checkpoint · Build 32.13 SDK modernization in CI
+
+Implementation commits: `626c9d4` and `4a4a99d`; Build 32.13.1 UI-test locator correction `7e590262a5d950ed8a42eb753f9df3a2107f3930`. Current Xcode 27.2 workflow `52470947820` is in progress. The primary Apple export now calls `AVAssetExportSession.export(to:as:)`, consumes its async state sequence for progress and follows task cancellation. The first run exposed an invalid assumption about export-state terminal cases and was corrected. The next run found the UI test searching `Run` as an accessibility identifier even though SwiftUI exposes it as a button label. Build 32.13.1 corrects that locator and adds a visible/enabled assertion. Results and IPA are pending.
+
+SDK review confirms the simulator SDK lacks the VideoToolbox frame-conversion declaration. Simulator reports API unavailability at compile-target level; device code performs the runtime query. Correct the conflicting historical sentence in Build 32 documentation. Full reader/writer modernization and complete application-versus-framework attribution remain outstanding. Build 32.12 remains the latest qualified automated baseline until this run passes. Build 28 remains latest physical acceptance.
+
 
 Build 32.12 source/test candidate `ca74c935d2e0d18b728bfbefac0fc967e263bbac`, based on `7839e2f6bddf4ae83c9f757d54f6464270bb2f5b`, passed Xcode 27.2 workflow [52308766114](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/52308766114) against workflow head `fcbceeb0e61f2970f087e6e0a5f6308984c23f28`. The workflow installed Fastlane 2.243.0, passed 189 unit tests (one expected unavailable-model skip), 9/9 normal UI tests, 4/4 Release UI tests, built unsigned ARM64, packaged and independently verified the IPA. [Download IPA artifact 18057354341](https://github.com/dwknig2/ffmpeg-ios-local/actions/runs/52308766114/artifacts/18057354341); ZIP SHA-256 `24f3fec1f4ba9441ba9c2177e6e048e1e1ccdcc471d0b85c07452c92cc9db423`, contained IPA SHA-256 `fd90af3351c4fda90582189172e45a0b53a983e21e90defc6f8a45a4a903cef1`. Full hashes and artifacts are in [the Build 32 record](docs/BUILD-32.md#build-3212-automated-qualification).
 

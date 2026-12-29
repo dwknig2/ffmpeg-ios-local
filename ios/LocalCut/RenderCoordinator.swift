@@ -68,7 +68,6 @@ final class RenderCoordinator {
     @ObservationIgnored private let playback: PlaybackController
     @ObservationIgnored private let capabilities: EditorCapabilities?
     @ObservationIgnored private let ffmpeg = FFmpegService()
-    @ObservationIgnored private var exporter: AVAssetExportSession?
 
     init(library: MediaLibraryStore, project: EditingProject, playback: PlaybackController, validator: any ArtifactValidating = ArtifactValidator(), capabilities: EditorCapabilities? = nil) {
         self.capabilities = capabilities
@@ -240,9 +239,6 @@ final class RenderCoordinator {
         activeTrace?.cancelRequested()
         activeTrace?.native("Cancellation requested")
         execution?.cancel()
-        if let exporter {
-            exporter.cancelExport()
-        }
         ffmpeg.cancel()
     }
 
@@ -293,7 +289,6 @@ final class RenderCoordinator {
         playback.pause()
         UIApplication.shared.isIdleTimerDisabled = true
         defer {
-            exporter = nil
             UIApplication.shared.isIdleTimerDisabled = false
         }
 
@@ -346,7 +341,6 @@ final class RenderCoordinator {
                     requested: requestedSettings,
                     source: sourceFormat, destination: ["container": "MP4", "codec": recipe.codec, "preset": preset])
             }
-            exporter = session
             guard let plan = job.executionPlan, plan.target == .apple else { throw StudioError.message("Missing Apple execution plan.") }
             let nativeSettings = plan.graph.previewSettings(recipe)
             let composition = try await LivePreviewCoordinator.makeComposition(asset: asset, settings: nativeSettings, color: job.policy?.color)
@@ -378,17 +372,28 @@ final class RenderCoordinator {
             )
             status = "Exporting \(recipe.codec)… Keep Local Cut open."
             try checkOwnership(job)
-            // Status remains observable even if AVFoundation delays the completion block.
-            // This independent monitor must survive cancellation until the writer stops.
-            session.exportAsynchronously {}
             let monitor = Task { @MainActor in
-                while [.unknown, .waiting, .exporting].contains(session.status) {
-                    if self.cancellationRequested { session.cancelExport() }
-                    self.report(Double(session.progress))
-                    try? await Task.sleep(for: .milliseconds(150))
+                for await state in session.states(updateInterval: 0.15) {
+                    guard !Task.isCancelled else { return }
+                    if case .exporting(let value) = state { self.report(Double(value.fractionCompleted)) }
+                    if case .completed = state { return }
+                    if case .failed = state { return }
+                    if case .cancelled = state { return }
                 }
             }
-            await monitor.value
+            do {
+                try await session.export(to: url, as: .mp4)
+                monitor.cancel()
+                await monitor.value
+            } catch {
+                monitor.cancel()
+                await monitor.value
+                if Task.isCancelled || cancellationRequested { throw CancellationError() }
+                throw NativeExecutionFailure.failed(component: "AVAssetExportSession",
+                    operation: "export(to:as:)", stage: "encoding", error: error,
+                    requested: requestedSettings,
+                    source: sourceFormat, destination: ["container": "MP4", "codec": recipe.codec, "preset": preset])
+            }
             try checkOwnership(job)
             switch session.status {
             case .completed:
@@ -407,12 +412,12 @@ final class RenderCoordinator {
             default:
                 if let error = session.error {
                     throw NativeExecutionFailure.failed(component: "AVAssetExportSession",
-                        operation: "exportAsynchronously()", stage: "encoding", error: error,
+                        operation: "export(to:as:)", stage: "encoding", error: error,
                         requested: requestedSettings,
                         source: sourceFormat, destination: ["container": "MP4", "codec": recipe.codec, "preset": preset])
                 }
                 throw NativeExecutionFailure.rejected(component: "AVAssetExportSession",
-                    operation: "exportAsynchronously()", stage: "encoding",
+                    operation: "export(to:as:)", stage: "encoding",
                     result: "ended with status \(session.status.rawValue); session.error is nil",
                     requested: requestedSettings,
                     source: sourceFormat, destination: ["container": "MP4", "codec": recipe.codec, "preset": preset])

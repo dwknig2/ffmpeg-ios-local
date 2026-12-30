@@ -1,0 +1,42 @@
+name: macOS VNC & SSH Access
+
+on:
+  workflow_dispatch:
+
+jobs:
+  vnc-session:
+    runs-on: macos-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create Admin User & Enable VNC
+        env:
+          VNC_PASSWORD: ${{ secrets.VNC_PASSWORD }}
+        run: |
+          # Create a dedicated admin account so Screen Sharing doesn't reject the passwordless runner user
+          sudo sysadminctl -addUser devadmin -fullName "Dev Admin" -password "$VNC_PASSWORD" -admin
+
+          # Enable Apple Remote Desktop / VNC legacy authentication on port 5900
+          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
+            -activate \
+            -configure -access -on \
+            -clientopts -setvnclegacy -vnclegacy yes \
+            -clientopts -setvncpw -vncpw "$VNC_PASSWORD" \
+            -restart -agent -privs -all
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          hostname: github-macos-runner
+
+      - name: Print Connection Info & Keep Alive
+        run: |
+          echo "Tailscale IP: $(tailscale ip -4)"
+          echo "Connect via VNC to $(tailscale ip -4):5900 using user 'devadmin' and your VNC_PASSWORD."
+          sleep 7000

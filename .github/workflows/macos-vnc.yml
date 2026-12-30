@@ -1,42 +1,49 @@
-name: macOS VNC & SSH Access
+name: macOS Native Screen Sharing (Tailscale)
 
 on:
   workflow_dispatch:
 
 jobs:
-  vnc-session:
+  macos-desktop:
     runs-on: macos-latest
     timeout-minutes: 120
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Create Admin User & Enable VNC
-        env:
-          VNC_PASSWORD: ${{ secrets.VNC_PASSWORD }}
-        run: |
-          # Create a dedicated admin account so Screen Sharing doesn't reject the passwordless runner user
-          sudo sysadminctl -addUser devadmin -fullName "Dev Admin" -password "$VNC_PASSWORD" -admin
-
-          # Enable Apple Remote Desktop / VNC legacy authentication on port 5900
-          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
-            -activate \
-            -configure -access -on \
-            -clientopts -setvnclegacy -vnclegacy yes \
-            -clientopts -setvncpw -vncpw "$VNC_PASSWORD" \
-            -restart -agent -privs -all
+        uses: actions/checkout@v7
 
       - name: Connect to Tailscale
-        uses: tailscale/github-action@v3
+        uses: tailscale/github-action@v4
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
-          hostname: github-macos-runner
+          args: --accept-dns=false --ssh
 
-      - name: Print Connection Info & Keep Alive
+      - name: Enable Native Screen Sharing & Wake Display
+        env:
+          MAC_USER_PASSWORD: ${{ secrets.MAC_USER_PASSWORD }}
         run: |
+          # 1. Create a dedicated admin user for native macOS authentication
+          sudo sysadminctl -addUser devadmin -fullName "Dev Administrator" -password "$MAC_USER_PASSWORD" -admin
+          sudo createhomedir -c -u devadmin
+
+          # 2. Enable native Apple Screen Sharing / Remote Management
+          KICKSTART="/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart"
+          sudo $KICKSTART -activate -configure -access -on -allowAccessFor -allUsers -privs -all -restart -agent
+          sudo launchctl load -w /System/Library/LaunchDaemons/com.apple.screensharing.plist || true
+
+          # 3. Prevent sleep and wake the virtual framebuffer so WindowServer renders
+          sudo pmset -a sleep 0 displaysleep 0 disksleep 0 disablesleep 1
+          caffeinate -u -t 10 &
+
+          # 4. Print connection info
+          echo "=========================================="
           echo "Tailscale IP: $(tailscale ip -4)"
-          echo "Connect via VNC to $(tailscale ip -4):5900 using user 'devadmin' and your VNC_PASSWORD."
-          sleep 7000
+          echo "User: devadmin"
+          echo "=========================================="
+
+      - name: Keep Runner Alive for Visual Session
+        run: |
+          echo "Native Screen Sharing is active on port 5900."
+          sleep 6600
